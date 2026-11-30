@@ -257,6 +257,24 @@ export const listShopProducts = asyncHandler(async (req, res) => {
   }
   // in-stock first, keeping the chosen order within each part
   cards.sort((a, b) => Number(b.inStock) - Number(a.inStock));
+  // a collection theme's pinned tees first (?pin=slug1,slug2 — Collection themes, 1 Dec 2026), in the admin's order
+  const pins = String(req.query.pin || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 12);
+  if (pins.length) {
+    // (a Men's + Women's card is pinned by either one's slug; and a design pinned on one style — Oversized — leads on
+    //  the others too: matched by its design name, "AYYAPPA · English Saranam – Men's" = "english saranam")
+    const designName = (n) => norm(String(n || "").split(" · ").slice(1).join(" · ").replace(/\s*[–-]\s*(men'?s|women'?s)\b.*$/i, "") || n);
+    const pinned = await ReadyDesign.find({ slug: { $in: pins } }).select("slug name").lean();
+    const nameAt = new Map();
+    for (const r of pinned) {
+      const n = designName(r.name);
+      const i = pins.indexOf(r.slug);
+      if (n && (!nameAt.has(n) || nameAt.get(n) > i)) nameAt.set(n, i);
+    }
+    const slugsOf = (c) => [c.readyDesignSlug, ...(c.pair || []).map((x) => x.p?.readyDesignSlug)].filter(Boolean);
+    const at = (c) =>
+      Math.min(pins.length, nameAt.get(designName(c.brandname)) ?? pins.length, ...slugsOf(c).map((sl) => (pins.indexOf(sl) < 0 ? pins.length : pins.indexOf(sl))));
+    cards.sort((a, b) => at(a) - at(b)); // (a stable sort: the rest keep their order)
+  }
   // a collection's "Make your own" tee (the plain GTA tee a customer puts their own photo on, 23 Nov 2026) comes first
   const ownTee = (c) => Number(/·\s*make your own\s*$/i.test(c.brandname || ""));
   cards.sort((a, b) => ownTee(b) - ownTee(a));

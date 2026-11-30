@@ -1359,3 +1359,68 @@ sit lower than the back one. Built on the working copy of `feature/vector-print`
 - Code: `frontend/src/studio/neckDip.js` (new), `Room3D.jsx` (`useTeeGeometry`), `teeModel.js`, `AreaThumb.jsx`,
   `designRoom.css`. Tests: `frontend/tests/neckDip.test.mjs` (6, on the real model files).
 - **Owner question:** is 3 cm deeper right, or a little more or less? (`neckDip.by`, one number for each tee.)
+
+## Collection themes — each Shop your IDENTEE collection gets its own look (1 Dec 2026)
+
+Branch `feature/collection-themes` (from main 3874e96). Not committed, not live. Built from the owner-approved mock
+(Theme Studio v2) and the list "these are enough build it".
+
+- **Admin → Shop your IDENTEE → Collection themes** (`/admin/shop-themes`, `pages/admin/shop/ThemeStudioPage.jsx`,
+  tabs in `ThemeTabs.jsx`). A list of collections (Plain look / Draft / Live / Waiting for its dates), then one
+  collection's editor:
+  - **Start:** 6 free ready-made looks + the admin's own saved looks + "the AI's theme"; or the AI makes the whole
+    theme, or 3 choices to pick from.
+  - **AI:** whole theme (with or without a new banner), new words / banner / colours only, rewrite shorter / more
+    festive / Tamil / Malayalam / Hindi, "tell the AI" with mood chips. The cost shows on each button and is recorded
+    on the AI usage page (kind "theme"). When tees were added after the AI's theme, a notice offers to refresh it
+    (or "keep it as it is").
+  - **Colours & font** (6 colours with a live readability check, heading font, heading size), **Banner** (AI picture /
+    own upload / plain colour, words left or centre, height, focus, darkness, gentle zoom), **Words** (banner words,
+    selling points, filter bar title, closing line, Make-your-own and Story boxes, up to 6 questions).
+  - All settings adds **Sections** (on/off + order), **Cards & effects** (card style, corners, back on hover,
+    pattern, moving effect), **Offer** (strip with coupon and end date, days-left countdown, hides itself after the
+    date), **Tees** (spotlight tee, up to 12 pinned tees, default order), **Where it shows** (collection page, Shop
+    home card, each tee's page; Google/WhatsApp share title + text and the share link).
+  - **Publish:** the page check (hard: words/button readable — Publish waits; soft: small words, heading length for
+    a phone, tagline, offer dates, banner, share words) with Fix buttons; publish now or on dates (festival
+    examples); earlier versions with Restore; private preview link for a phone; copy to another collection's draft;
+    save as a ready-made look; back to the plain look.
+  - Undo / redo (Ctrl+Z / Ctrl+Y), Simple / All settings, the draft saves itself.
+  - **Preview:** the REAL shop page in a frame (laptop 1280 px or phone 390 px), showing the draft as it changes
+    (postMessage to `utils/useShopTheme.js`); Collection page / Shop home / Tee page / Before-after slider (the two
+    pages scroll together).
+- **Shop:** `CollectionPage.jsx` draws the theme's sections around the shop's own tee grid (`components/shop/theme/`);
+  the Shop home card (`ReadyMadePage.jsx`) and a strip on tee pages (`ReadyDesignPage.jsx`). Pinned tees come first
+  (`?pin=` in `shopController.js`). No theme = the page exactly as before.
+- **Server:** `models/shopThemeModel.js` (draft, live, schedule, versions ≤20, preview token, the tees the AI saw),
+  `utils/shopTheme.js` (cleanTheme — every value checked; the page check), `services/shopThemeService.js` (the AI
+  looks at a 4×4 sheet of the tees; banner 16:9 2K → 1920×1080 in uploads/shop-themes), `controllers/
+  shopThemeController.js`. Public: `GET /api/shop/themes` (cached 60 s, cleared on publish), `/themes/preview/:token`,
+  `/themes/share/:key` (WhatsApp preview, then the collection). Admin routes under `/api/studio/shop/themes`.
+- **Tests:** `server/tests/shopTheme.test.mjs` (8), `frontend/tests/themeLook.test.mjs` (4: presets readable, the
+  website's check = the server's, offer days). Full suites: server 300/300, frontend 384+4. Both websites build.
+- **Browser check (1 Dec, laptop test DB, watched):** list → editor; ready-made look, words, offer strip
+  (countdown), pinned tees, Where it shows, Shop home card, tee page strip, before/after (slider + scroll together),
+  page check blocks Publish (words 1.2) → Fix → Undo, publish → customer page themed (title = share title), Use the
+  plain look → customer page plain, Restore a version; customer pages at 375 / 360 / 1440, admin at 375 + 1440.
+  Fixed during the check: pins now match by design name (a design pinned on Oversized leads on Round Neck too);
+  the preview frame's messages went to the wrong address on the laptop (scroll together failed); the Shop home card
+  was 488 px in a 400 px column and its button words were unreadable; the editor's top bar hid under the admin
+  heading; phone buttons ≥ 40 px and typing boxes 16 px.
+- **Real AI run (1 Dec, owner's yes, laptop):** "Make the whole theme" on AYYAPPA — 44 s, ₹5.45 (one 2K banner:
+  a misty forest hill shrine path with lamps, no words or people; Marcellus, temple arches, gold frames). It made up
+  fabric facts ("100% Breathable Cotton", "pure black cotton"), so every AI prompt now has a facts rule
+  (`factsRule` in `services/shopThemeService.js`: no fabric / material / quality / fabric-colour claims; selling points
+  only from true facts — customizable with name, words or a photo; printed one by one when ordered; the collection's
+  real styles), and the page check warns (never blocks) when any words make such a claim. Checked with "New words"
+  (₹0.2): "Custom names and photos · Printed just for you · Round neck and oversized", no claims, 9 of 9 checks fine.
+- **GTA check (1 Dec, laptop, real AI):** 3 choices, New colours, Shorter, More festive, Tamil, Malayalam, Hindi and
+  "Tell the AI" all worked at ₹0.2 each (₹1.8 in all; the ask kept the banner, so no ₹5.5 picture). Game and brand
+  names (e.g. "Vice City") are ALLOWED — the owner's call: no block, no AI retry, no "never use brand names" rule.
+  Free parts checked on GTA: own banner upload, words centre / tall / darkness, Sections off / on / move up,
+  cards (framed, square corners), palm-lines pattern, sparkles, a FAQ question, spotlight tee, save + use + delete a
+  ready-made look (asks first), copy to AYYAPPA (asks first; spotlight and pins start empty), publish on future
+  dates (customers still see the plain page) and on dates that include today (themed, after the 1-minute cache),
+  the new-tees notice + "Keep it as it is" (gone after reload). Customer GTA page with the theme fine at 375 / 360 /
+  1440 (the GTA "Put yourself in GTA" box and "Ready GTA style designs" heading read well on the dark theme).
+  Small fixes: the spotlight list has a name for screen readers; the dates toast says a change can take a minute.

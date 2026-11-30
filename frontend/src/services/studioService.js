@@ -57,5 +57,26 @@ const saveShopCollections = async (body) => (await axios.put(`${API}/shop/collec
 const shopStyles = async () => (await axios.get(`${API}/shop/styles`, auth())).data;
 const saveShopStyle = async (key, body) => (await axios.put(`${API}/shop/styles/${encodeURIComponent(key)}`, body, auth())).data;
 
-const studioService = { shopTees, shopBulk, saveShopCollections, shopStyles, saveShopStyle, getSetup, makePicture, changePicture, improve, plan, printCheck, printPack, enlarge, listDesigns, getDesign, saveDesign, publish, modelPhotos, removeModelPhoto, removeDesign, act };
+// Collection themes (1 Dec 2026): Admin → Shop your IDENTEE → Collection themes (server: controllers/shopThemeController.js)
+const T = (key) => `${API}/shop/themes/${encodeURIComponent(key)}`;
+const themes = async () => (await axios.get(`${API}/shop/themes`, auth())).data;
+const theme = async (key) => (await axios.get(T(key), auth())).data;
+const saveTheme = async (key, t) => (await axios.put(T(key), { theme: t }, auth())).data;
+const publishTheme = async (key, t, schedule) => (await axios.post(`${T(key)}/publish`, { theme: t, schedule }, auth())).data;
+const plainTheme = async (key) => (await axios.post(`${T(key)}/plain`, {}, auth())).data;
+const restoreTheme = async (key, index) => (await axios.post(`${T(key)}/restore`, { index }, auth())).data;
+const copyTheme = async (key, to, t) => (await axios.post(`${T(key)}/copy`, { to, theme: t }, auth())).data;
+const keepTheme = async (key) => (await axios.post(`${T(key)}/keep`, {}, auth())).data;
+const themePreviewLink = async (key, t, renew = false) => (await axios.post(`${T(key)}/preview-link`, { theme: t, renew }, auth())).data;
+const uploadThemeBanner = async (key, file) => {
+  const form = new FormData();
+  form.append("image", file);
+  return (await axios.post(`${T(key)}/banner`, form, auth())).data;
+};
+// { mode: all | three | words | banner | colours | short | festive | ta | ml | hi | ask, ask, theme, banner } → { theme | choices, cost }
+const aiTheme = async (key, body) => (await axios.post(`${T(key)}/ai`, body, { ...auth(), timeout: 180000 })).data;
+const saveThemeTemplate = async (name, look) => (await axios.post(`${API}/shop/theme-templates`, { name, look }, auth())).data;
+const deleteThemeTemplate = async (i) => (await axios.delete(`${API}/shop/theme-templates/${i}`, auth())).data;
+
+const studioService = { themes, theme, saveTheme, publishTheme, plainTheme, restoreTheme, copyTheme, themePreviewLink, keepTheme, uploadThemeBanner, aiTheme, saveThemeTemplate, deleteThemeTemplate, shopTees, shopBulk, saveShopCollections, shopStyles, saveShopStyle, getSetup, makePicture, changePicture, improve, plan, printCheck, printPack, enlarge, listDesigns, getDesign, saveDesign, publish, modelPhotos, removeModelPhoto, removeDesign, act };
 export default studioService;

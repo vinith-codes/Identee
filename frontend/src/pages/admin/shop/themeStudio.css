@@ -1,0 +1,182 @@
+/* Admin → Shop your IDENTEE → Collection themes (1 Dec 2026) — on top of shopManage.css */
+
+/* the list of collections */
+.ts-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.ts-col { display: grid; grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: auto auto; gap: 4px 14px; padding: 12px; border-radius: 16px; border: 1px solid #ECE4D2;
+  background: #fff; color: #15130F; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+.ts-col:hover { border-color: #C9A24B; }
+.ts-col:focus-visible { outline: 2px solid #C9A24B; outline-offset: 2px; }
+.ts-col-pic { grid-row: 1 / 3; aspect-ratio: 4 / 5; border-radius: 10px; overflow: hidden; background: #F4F0E6; }
+.ts-col-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ts-col-body { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.ts-col-body b { font-size: 16px; }
+.ts-col-body small { color: #71695B; }
+.ts-col-go { align-self: end; font-weight: 800; font-size: 13px; color: #A07E2C; }
+.ts-pill { justify-self: start; display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; background: #F1ECE2; color: #5B544A; }
+.ts-pill.live { background: #E3F1DE; color: #2F6B2A; }
+.ts-pill.draft { background: #FFF1CC; color: #7A5500; }
+.ts-pill.scheduled { background: #E4ECFA; color: #2B4C8C; }
+.ts-sw { display: inline-flex; gap: 3px; }
+.ts-sw i { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .15); }
+
+/* the editor's top bar */
+.ts-page { max-width: 1500px; gap: 12px; }
+.ts-bar { position: sticky; top: 66px; z-index: 5; /* under the admin's own heading bar (66 px, sticky) */ display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 14px;
+  background: rgba(255, 255, 255, .96); border: 1px solid #ECE4D2; backdrop-filter: blur(6px); }
+.ts-bar-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.ts-bar-name b { font-size: 18px; }
+.ts-bar-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ts-save { color: #71695B; font-weight: 600; }
+.ts-save.failed { color: #A3301F; }
+.ts-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: #F1ECE2; gap: 2px; flex-wrap: wrap; }
+.ts-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: #5B544A; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.ts-seg button[aria-pressed="true"] { background: #15130F; color: #F0D585; }
+.ts-seg button:disabled { opacity: .4; cursor: default; }
+.ts-seg button:focus-visible { outline: 2px solid #C9A24B; outline-offset: 1px; }
+.ts-busy { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: #FFF6DF; color: #6B4B05; font-weight: 700; }
+.ts-spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid #E6CF92; border-top-color: #8A6510; animation: ts-spin .8s linear infinite; flex: none; }
+@keyframes ts-spin { to { transform: rotate(360deg); } }
+.ts-panes { display: none; justify-self: start; }
+
+/* settings on the left, the preview on the right */
+.ts-layout { display: grid; grid-template-columns: minmax(330px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.ts-side { display: grid; gap: 10px; min-width: 0; }
+.ts-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ts-tabs button { position: relative; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid #DDD3BE; background: #fff; color: #3F3A31; font: inherit;
+  font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.ts-tabs button[aria-current="page"] { background: #15130F; border-color: #15130F; color: #F0D585; }
+.ts-tabs button:focus-visible { outline: 2px solid #C9A24B; outline-offset: 2px; }
+.ts-tabs em { margin-left: 6px; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #C9822B; color: #fff;
+  font-style: normal; font-size: 11px; }
+.ts-dot { position: absolute; top: 3px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #D9480F; }
+.ts-panel { display: grid; gap: 12px; min-width: 0; max-height: calc(100vh - 250px); overflow: auto; padding: 2px 4px 12px 2px; }
+.ts-main { display: grid; gap: 10px; min-width: 0; position: sticky; top: 150px; }
+.ts-viewbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.ts-where-note { margin: 0; padding: 8px 12px; border-radius: 10px; background: #FFF6DF; color: #6B4B05; font-size: 13px; font-weight: 600; }
+.ts-help { margin: 0; color: #71695B; font-size: 12.5px; line-height: 1.5; }
+
+/* the preview frames */
+.ts-frame-box { position: relative; overflow: hidden; border-radius: 14px; border: 1px solid #DDD3BE; background: #F4F0E6; min-width: 0; }
+.ts-frame { position: absolute; top: 0; border: 0; background: #fff; transform-origin: 0 0; }
+.ts-frame.phone { box-shadow: 0 0 0 1px #DDD3BE, 0 10px 30px rgba(0, 0, 0, .12); }
+.ts-compare { display: grid; gap: 8px; min-width: 0; }
+.ts-compare-stack { position: relative; min-width: 0; }
+.ts-compare-line { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: #C9A24B; pointer-events: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); }
+.ts-tag { position: absolute; top: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(21, 19, 15, .85); color: #F0D585; font-size: 12px; font-weight: 800; pointer-events: none; }
+.ts-tag.l { left: 10px; }
+.ts-tag.r { right: 10px; }
+.ts-compare-slider { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 700; color: #5B544A; }
+.ts-compare-slider input { flex: 1; accent-color: #15130F; }
+
+/* the tabs' parts */
+.ts-grp { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: #fff; border: 1px solid #ECE4D2; min-width: 0; }
+.ts-grp-t { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.ts-grp-t b { font-size: 14px; }
+.ts-grp-t small { color: #71695B; }
+.ts-grp input[type="range"] { width: 100%; accent-color: #15130F; }
+.ts-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.ts-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ts-choice { display: flex; flex-wrap: wrap; gap: 6px; }
+.ts-choice button, .ts-chip { min-height: 34px; padding: 0 12px; border-radius: 10px; border: 1.5px solid #DDD3BE; background: #fff; color: #3F3A31; font: inherit;
+  font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.ts-chip { border-radius: 999px; border-style: dashed; }
+.ts-choice button[aria-pressed="true"] { border-color: #15130F; background: #15130F; color: #F0D585; }
+.ts-choice button:focus-visible, .ts-chip:focus-visible { outline: 2px solid #C9A24B; outline-offset: 2px; }
+.ts-ai { border-color: #8A6510; color: #6B4B05; background: #FFF9EA; }
+.ts-ai small { font-weight: 600; opacity: .85; }
+.ts-field { display: grid; gap: 4px; min-width: 0; font-size: 12px; font-weight: 700; color: #71695B; }
+.ts-field > span { display: flex; justify-content: space-between; gap: 8px; }
+.ts-field em { font-style: normal; font-weight: 600; }
+.ts-field em.bad { color: #A3301F; }
+.ts-field input:not([type="file"]), .ts-field textarea, .ts-select, .ts-input { width: 100%; min-height: 38px; padding: 8px 11px; border-radius: 10px; border: 1px solid #DDD3BE;
+  background: #fff; color: #15130F; font: inherit; font-size: 13.5px; font-weight: 500; }
+.ts-field textarea { resize: vertical; line-height: 1.45; }
+.ts-input { flex: 1 1 180px; width: auto; }
+.ts-select { flex: 1 1 200px; width: auto; }
+.ts-field small { font-weight: 500; }
+.ts-page input:focus-visible, .ts-page textarea:focus-visible, .ts-page select:focus-visible { outline: 2px solid #C9A24B; outline-offset: 1px; }
+.ts-notice { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: #FFF1CC; border: 1px solid #E6CF92; color: #5A3F00; line-height: 1.45; }
+
+.ts-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ts-preset, .ts-preset-use { display: grid; gap: 5px; padding: 10px; border-radius: 12px; border: 1.5px solid #ECE4D2; background: #FBF9F4; color: #15130F; font: inherit;
+  text-align: left; cursor: pointer; min-width: 0; }
+.ts-preset.is-own { position: relative; padding: 0; border: 0; background: none; }
+.ts-preset-use { width: 100%; height: 100%; }
+.ts-preset b { font-size: 15px; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
+.ts-preset small { color: #71695B; font-size: 11.5px; }
+.ts-preset[aria-pressed="true"], .ts-preset-use[aria-pressed="true"] { border-color: #15130F; box-shadow: 0 0 0 1px #15130F; }
+.ts-x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid #DDD3BE; background: #fff; color: #A3301F; font-weight: 800; cursor: pointer; }
+
+.ts-choices { display: grid; gap: 8px; }
+.ts-choice-card { display: grid; gap: 6px; padding: 14px; border-radius: 12px; border: 2px solid; text-align: left; font: inherit; cursor: pointer; }
+.ts-choice-card small { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; }
+.ts-choice-card b { font-size: 20px; font-weight: 400; line-height: 1.15; }
+.ts-choice-card span { font-size: 13px; line-height: 1.4; }
+.ts-choice-card em { justify-self: start; padding: 6px 12px; border-radius: 999px; font-style: normal; font-weight: 800; font-size: 12px; }
+.ts-choice-card:focus-visible { outline: 3px solid #C9A24B; outline-offset: 2px; }
+
+.ts-colours { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.ts-colours label { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px; border-radius: 10px; border: 1px solid #ECE4D2; cursor: pointer; }
+.ts-colours input { width: 38px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; flex: none; }
+.ts-colours span { display: grid; font-size: 12.5px; font-weight: 700; min-width: 0; }
+.ts-colours span b { font-weight: 500; color: #71695B; font-size: 11.5px; }
+.ts-check { display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; }
+.ts-check .good { color: #2F6B2A; }
+.ts-check .bad { color: #A3301F; }
+.ts-fontsample { padding: 10px 12px; border-radius: 10px; background: #FBF9F4; font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.ts-banner-thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; border: 1px solid #ECE4D2; }
+
+.ts-faq { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px dashed #ECE4D2; }
+.ts-sec { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 10px; background: #FBF9F4; }
+.ts-chk { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer; line-height: 1.35; }
+.ts-chk input { width: 18px; height: 18px; accent-color: #15130F; flex: none; }
+.ts-chk small { color: #71695B; font-weight: 500; }
+.ts-mv { display: inline-flex; gap: 4px; }
+.ts-mv button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid #DDD3BE; background: #fff; font-weight: 800; cursor: pointer; }
+.ts-mv button:disabled { opacity: .35; cursor: default; }
+
+.ts-tees { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 420px; overflow: auto; }
+.ts-tee { position: relative; display: grid; gap: 4px; padding: 6px; border-radius: 10px; border: 1.5px solid #ECE4D2; background: #fff; cursor: pointer; font-size: 11.5px;
+  font-weight: 600; line-height: 1.25; min-width: 0; }
+.ts-tee.on { border-color: #15130F; }
+.ts-tee input { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; accent-color: #15130F; }
+.ts-tee img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 6px; background: #F4F0E6; }
+.ts-tee span { overflow-wrap: anywhere; }
+.ts-tee small { display: block; color: #71695B; font-weight: 500; }
+.ts-tee em { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #15130F; color: #F0D585;
+  font-style: normal; font-weight: 800; }
+
+.ts-link { flex: 1 1 200px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: #F4F0E6; font-size: 12px; overflow-wrap: anywhere; }
+.ts-checks { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.ts-checks li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.ts-checks li.ok { background: #EEF7EA; color: #2F6B2A; }
+.ts-checks li.ok::before { content: "✓"; margin-right: 2px; }
+.ts-checks li.bad { background: #FFF1E6; color: #8A3A12; }
+.ts-checks li span { flex: 1; }
+.ts-vers { display: grid; gap: 6px; }
+.ts-vers > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border-radius: 10px; background: #FBF9F4; font-size: 13px; }
+
+/* phones and small laptops: one column, Settings | Preview */
+@media (max-width: 900px) {
+  .ts-panes { display: inline-flex; }
+  .ts-layout { grid-template-columns: minmax(0, 1fr); }
+  .ts-layout.show-settings .ts-main { display: none; }
+  .ts-layout.show-preview .ts-side { display: none; }
+  .ts-panel { max-height: none; overflow: visible; }
+  .ts-main { position: static; }
+  .ts-bar { position: static; }
+  /* fingers: buttons at least 40 px; typing boxes 16 px (smaller makes an iPhone zoom in) */
+  .ts-seg button, .ts-tabs button, .ts-choice button, .ts-chip, .ts-mv button, .ts-page .sm-btn { min-height: 40px; }
+  .ts-mv button { width: 40px; }
+  .ts-field input:not([type="file"]), .ts-field textarea, .ts-select, .ts-input { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .ts-col { grid-template-columns: 76px minmax(0, 1fr); }
+  .ts-two, .ts-colours { grid-template-columns: minmax(0, 1fr); }
+  .ts-bar-acts { width: 100%; }
+  .ts-bar-acts .sm-btn { padding: 0 10px; }
+  .ts-viewbar .ts-seg button { padding: 0 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ts-spin { animation-duration: 2.4s; }
+}

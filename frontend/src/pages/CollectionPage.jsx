@@ -6,6 +6,8 @@
 // (24 Nov 2026, the owner: "think as a user and implement proper navigation") the tees show straight away, with
 // All styles · Oversized · Round Neck tabs over them (no card per style to tap through first), and a chip per
 // collection under the heading goes to another collection in one tap. (25 Nov 2026: the heading box is gone.)
+// (1 Dec 2026) a collection with a published theme (Admin → Shop your IDENTEE → Collection themes) is drawn in it:
+// its banner, words and sections around the same tee grid — components/shop/theme/ThemeParts.jsx.
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import shopService from "../services/shopService";
@@ -17,6 +19,9 @@ import { SHOPS } from "../utils/shopNames";
 import { collectionInfo } from "../utils/shopRules";
 import TrendBanner from "../components/shop/TrendBanner";
 import useTrend from "../utils/useTrend";
+import useShopTheme from "../utils/useShopTheme";
+import { ThemeCss, ThemedCollection } from "../components/shop/theme/ThemeParts";
+import { themeShell } from "../utils/themeLook";
 
 const C = { ink: "#15130F" };
 
@@ -81,6 +86,18 @@ export default function CollectionPage() {
     };
   }, [key, shop.open]);
 
+  // the collection's theme (null = the plain look); the page's title is its share title
+  const theme = useShopTheme(key);
+  const themed = Boolean(found && theme?.where?.page);
+  useEffect(() => {
+    if (!themed || !theme.seo?.title) return undefined;
+    const before = document.title;
+    document.title = theme.seo.title;
+    return () => {
+      document.title = before;
+    };
+  }, [themed, theme?.seo?.title]);
+
   if (!shop.open) return <div style={{ minHeight: "70vh", background: "#fff" }}>{shop.known && <ShopComingSoon />}</div>;
 
   if (found === false) {
@@ -96,44 +113,61 @@ export default function CollectionPage() {
     );
   }
 
+  const gridProps = themed ? { defaultSort: theme.sort === "featured" ? "" : theme.sort, pin: theme.pinned.join(",") } : {};
+  const perks = (
+    <p className="sh-perks">
+      <span>✎ Every tee can be customized: change the words, add your name or a photo.</span>
+      <span>Free shipping on {SHOPS.shop.name} tees</span>
+    </p>
+  );
+  const grid = !found ? null : trend ? (
+    // a trend's collection (GTA, 24 Nov 2026): the ready designs show straight away, big, a tab per tee
+    <>
+      {starts?.length > 0 && <TrendBanner trend={trend} starts={starts} />}
+      <ShopGrid
+        key={key}
+        collection={key}
+        collectionName={info.name}
+        defaultStyle={firstStyle}
+        lineTabs
+        hideOwn
+        {...gridProps}
+        heading={
+          <div id="designs" className="sh-ready-head">
+            <h2>Ready {trend.name} designs</h2>
+            <p>
+              {(trend.backs || []).length} designs, printed big on the back with the GTA logo on the front. Tap one to see it — you can still add
+              your name or change it.
+            </p>
+          </div>
+        }
+      />
+    </>
+  ) : (
+    // (25 Nov 2026: Oversized · Round Neck tabs, no "All styles" mixing the same design in every style)
+    <ShopGrid key={key} collection={key} collectionName={info.name} defaultStyle={firstStyle} lineTabs {...gridProps} />
+  );
+  const shell = themed ? themeShell(theme) : { className: undefined, style: { background: "#fff" } };
+
   return (
-    <div style={{ minHeight: "100vh", background: "#fff" }}>
+    <div className={shell.className} style={{ minHeight: "100vh", ...shell.style }}>
       {/* (25 Nov 2026, the owner: "after i click ayyapan this should not be seen") no dark heading box: the page starts with
           the tees; the title stays for screen readers and search engines only */}
       <h1 className="sh-sr-only">{found ? `${info.name} · ${SHOPS.shop.name}` : SHOPS.shop.name}</h1>
 
       <div className="sh-wrap" style={{ maxWidth: 1280, margin: "0 auto", padding: "20px 20px 64px" }}>
         <style>{SHOP_CSS}</style>
+        {themed && <ThemeCss />}
         <Link to="/ready-made" className="sh-backlink" onClick={goBack} aria-label="Back">
           <span aria-hidden="true">←</span> Back
         </Link>
-        <p className="sh-perks">
-          <span>✎ Every tee can be customized: change the words, add your name or a photo.</span>
-          <span>Free shipping on {SHOPS.shop.name} tees</span>
-        </p>
-        {found && trend && starts?.length > 0 && <TrendBanner trend={trend} starts={starts} />}
-        {found && trend ? (
-          // a trend's collection (GTA, 24 Nov 2026): the ready designs show straight away, big, a tab per tee
-          <ShopGrid
-            key={key}
-            collection={key}
-            collectionName={info.name}
-            defaultStyle={firstStyle}
-            lineTabs
-            hideOwn
-            heading={
-              <div id="designs" className="sh-ready-head">
-                <h2>Ready {trend.name} designs</h2>
-                <p>
-                  {(trend.backs || []).length} designs, printed big on the back with the GTA logo on the front. Tap one to see it — you can still add
-                  your name or change it.
-                </p>
-              </div>
-            }
-          />
+        {themed ? (
+          <ThemedCollection theme={theme} grid={grid} top={perks} />
         ) : (
-          // (25 Nov 2026: Oversized · Round Neck tabs, no "All styles" mixing the same design in every style)
-          found && <ShopGrid key={key} collection={key} collectionName={info.name} defaultStyle={firstStyle} lineTabs />
+          <>
+            {perks}
+            {grid}
+          </>
         )}
       </div>
     </div>

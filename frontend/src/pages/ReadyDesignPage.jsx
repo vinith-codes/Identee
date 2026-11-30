@@ -25,6 +25,8 @@ import { collectionInfo, collectionLink, collectionOf } from "../utils/shopRules
 import shopService from "../services/shopService";
 import { gridQuery, isOwnTee, moreFrom, neighbours, teeHref, walkList } from "../utils/shopNav";
 import { Crumbs } from "../components/shop/ShopTrail";
+import useShopTheme from "../utils/useShopTheme";
+import { ThemeCss, ThemeTeeStrip } from "../components/shop/theme/ThemeParts";
 import ProductCard from "../components/shop/ProductCard";
 import { SHOP_CSS } from "../components/shop/shopStyles";
 import TrendPhotoBox from "../components/shop/TrendPhotoBox";
@@ -117,6 +119,8 @@ export default function ReadyDesignPage() {
   // its collection's tees of its style
   const from = location.state?.from;
   const key = collectionOf(design?.name);
+  // its collection's theme, when the admin set it to show on tee pages (Collection themes, 1 Dec 2026): a strip on top
+  const teeTheme = useShopTheme(key);
   const fromGrid = gridQuery(from?.to);
   // (a tee switched to another style on its page walks that style's tees, 25 Nov 2026)
   const sameGrid = Boolean(fromGrid && key && fromGrid.collection === key && (!fromGrid.style || !design?.style || fromGrid.style === design.style));
@@ -297,6 +301,12 @@ export default function ReadyDesignPage() {
 
   return (
     <Page>
+      {key && teeTheme?.where?.tee && (
+        <>
+          <ThemeCss />
+          <ThemeTeeStrip theme={teeTheme} name={info.name} to={collectionLink(key)} />
+        </>
+      )}
       <div className="rd-top">
         <Crumbs items={crumbs} />
         {near.prev && (

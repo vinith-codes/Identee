@@ -17,6 +17,8 @@ import { imageUrl } from "../utils/imageUrl";
 import { collectionInfo, collectionLink } from "../utils/shopRules";
 import useTrend from "../utils/useTrend";
 import TrendCollectionCard from "../components/shop/TrendCollectionCard";
+import useShopTheme from "../utils/useShopTheme";
+import { ThemeCss, ThemedCollectionCard } from "../components/shop/theme/ThemeParts";
 
 // one collection: four of its tees, its name, how many tees and in which styles
 function CollectionCard({ c }) {
@@ -42,8 +44,11 @@ function CollectionCard({ c }) {
 }
 
 // a trend's collection (GTA, 24 Nov 2026): same-size card that says "your photo → GTA version" — the others as before
+// (1 Dec 2026) a collection whose theme is set to show on the Shop home: its card in the theme (Collection themes)
 function AnyCollection({ c }) {
   const trend = useTrend(c.key);
+  const theme = useShopTheme(c.key);
+  if (theme?.where?.home) return <ThemedCollectionCard theme={theme} c={{ ...c, name: collectionInfo(c.key, c.name).name }} to={collectionLink(c.key)} />;
   return trend ? <TrendCollectionCard trend={trend} c={c} /> : <CollectionCard c={c} />;
 }
 
@@ -75,6 +80,7 @@ export default function ReadyMadePage() {
     <div style={{ background: "#FFFFFF", minHeight: "70vh" }}>
       <main className="sh-wrap" style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 20px 64px" }}>
         <style>{SHOP_CSS}</style>
+        <ThemeCss />
         <ShopPageHeader
           eyebrow="Ready to wear"
           title={SHOPS.shop.name}

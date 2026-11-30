@@ -3,7 +3,9 @@
 import express from "express";
 import { protect, admin } from "../middleware/authMiddleware.js";
 import rateLimit from "../middleware/rateLimit.js";
-import { readStudioRefs } from "../multer/multer.js";
+import { readStudioRefs, uploadSingleImage } from "../multer/multer.js";
+import { aiTheme, copyTheme, deleteThemeTemplate, getTheme, listThemes, makePreviewLink,
+  keepTheme, plainLook, publishTheme, restoreThemeVersion, saveThemeDraft, saveThemeTemplate, uploadThemeBanner } from "../controllers/shopThemeController.js";
 import { bulkShopTees, listShopTees, saveShopCollections } from "../controllers/shopManageController.js";
 import { listShopStyles, saveShopStyle } from "../controllers/shopStylesController.js";
 import { addSizesToShopTees, changePicture, createStudioDesign, deleteStudioDesign, enlargeDesign, getStudioDesign, getStudioSetup, improvePrompt, listStudioDesigns, makeModelPhotos, makePicture, planTee, printCheck, publishStudioDesign, removeModelPhoto, studioPrintPack, updateStudioDesign } from "../controllers/studioController.js";
@@ -37,5 +39,19 @@ router.put("/shop/collections", protect, admin, saveShopCollections);
 // the shop's styles (25 Nov 2026): each garment used for shop tees or not, its name, wearer, order, category, colours
 router.get("/shop/styles", protect, admin, listShopStyles);
 router.put("/shop/styles/:key", protect, admin, saveShopStyle);
+// each collection's theme (1 Dec 2026): Admin → Shop your IDENTEE → Collection themes (controllers/shopThemeController.js)
+router.get("/shop/themes", protect, admin, listThemes);
+router.get("/shop/themes/:key", protect, admin, getTheme);
+router.put("/shop/themes/:key", protect, admin, saveThemeDraft);
+router.post("/shop/themes/:key/publish", protect, admin, publishTheme);
+router.post("/shop/themes/:key/plain", protect, admin, plainLook);
+router.post("/shop/themes/:key/restore", protect, admin, restoreThemeVersion);
+router.post("/shop/themes/:key/copy", protect, admin, copyTheme);
+router.post("/shop/themes/:key/preview-link", protect, admin, makePreviewLink);
+router.post("/shop/themes/:key/keep", protect, admin, keepTheme);
+router.post("/shop/themes/:key/banner", protect, admin, uploadSingleImage, uploadThemeBanner);
+router.post("/shop/themes/:key/ai", protect, admin, aiLimit, aiTheme);
+router.post("/shop/theme-templates", protect, admin, saveThemeTemplate);
+router.delete("/shop/theme-templates/:i", protect, admin, deleteThemeTemplate);
 
 export default router;

@@ -19,6 +19,7 @@ import { isRealPicture, DAMAGED_PICTURE } from "../utils/realPicture.js";
 ========================== */
 const folderFor = (req, file) => {
   if (req.originalUrl.includes("/api/collections")) return "collections"; // the Collection maker's example pictures
+  if (req.originalUrl.includes("/shop/themes")) return "shop-themes"; // a collection theme's own banner (1 Dec 2026)
   if (file.fieldname === "profilePicture") return "profiles";
   if (file.fieldname === "bannerImage") return "banners/images";
   if (file.fieldname === "images" && req.originalUrl.includes("/reviews")) return "reviews";

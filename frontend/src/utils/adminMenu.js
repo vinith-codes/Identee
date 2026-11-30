@@ -42,6 +42,7 @@ export const ADMIN_MENU = [
       { to: "/admin/shop-add-many", label: "Add many tees" }, // a whole collection: name-front / name-back pictures (25 Nov 2026)
       { to: "/admin/shop-drafts", label: "Check and show" }, // new tees wait here until shown (25 Nov 2026)
       { to: "/admin/shop-manage", label: "Manage the shop" }, // styles, colours, prices, collections (24 Nov 2026)
+      { to: "/admin/shop-themes", label: "Collection themes" }, // each collection's own look, AI or ready-made (1 Dec 2026)
       { to: "/admin/shop-styles", label: "Styles" }, // the kinds of tee sold: Oversized, Round Neck, a new one (25 Nov 2026)
       { to: "/admin/products", label: "All products" },
       // (the Collection maker — many tees from one prompt — is parked since 25 Oct 2026: the Studio does the job;

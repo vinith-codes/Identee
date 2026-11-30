@@ -135,7 +135,9 @@ function StyleCard({ style, query, onOpen }) {
  * repeating the same design") no "All styles" tab and no Men / Women chips on a collection: each design shows once per
  * style, and Men / Women is chosen on the tee's page.
  */
-export default function ShopGrid({ category = null, collection = null, collectionName = "", id = "shop", defaultStyle = "", hideOwn = false, heading = null, lineTabs = false }) {
+export default function ShopGrid({ category = null, collection = null, collectionName = "", id = "shop", defaultStyle = "", hideOwn = false, heading = null, lineTabs = false, defaultSort = "", pin = "" }) {
+  // (a collection theme, 1 Dec 2026: defaultSort = the order the admin picked, pin = "slug1,slug2" its pinned tees — first
+  //  until the customer picks an order of their own)
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const f = Object.fromEntries(KEYS.map((k) => [k, params.get(k) || ""]));
@@ -152,10 +154,11 @@ export default function ShopGrid({ category = null, collection = null, collectio
       color: f.color || undefined,
       maxPrice: f.maxPrice || undefined,
       q: f.q || undefined,
-      sort: f.sort || undefined,
+      sort: f.sort || defaultSort || undefined,
+      pin: !f.sort && pin ? pin : undefined,
       limit: PAGE_SIZE,
     }),
-    [category, collection, defaultStyle, f.cat, f.style, f.gender, f.size, f.color, f.maxPrice, f.q, f.sort],
+    [category, collection, defaultStyle, f.cat, f.style, f.gender, f.size, f.color, f.maxPrice, f.q, f.sort, defaultSort, pin],
   );
   const list = useProductPages(query);
   const { data, loading, error } = list;
@@ -361,7 +364,7 @@ export default function ShopGrid({ category = null, collection = null, collectio
               ))}
             </select>
           )}
-          <select value={f.sort || "newest"} onChange={(e) => set("sort", e.target.value === "newest" ? "" : e.target.value)} aria-label="Sort">
+          <select value={f.sort || defaultSort || "newest"} onChange={(e) => set("sort", e.target.value === (defaultSort || "newest") ? "" : e.target.value)} aria-label="Sort">
             {SORTS.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
