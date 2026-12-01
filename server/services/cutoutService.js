@@ -11,6 +11,7 @@
 // starting from the picture's edges, plus closed-in spots of exactly that
 // colour, and the outline is softened.
 import sharp from "sharp";
+import { unmixKeyFringe } from "./halftoneArt.js";
 
 const NEAR = 44; // counts as background
 const SOFT = 96; // edge pixels between NEAR and SOFT fade out
@@ -92,6 +93,13 @@ export async function cutOutPlainBackground(buffer) {
   const orig = Buffer.from(data);
   defringe(data, w, h, gone, colour);
   edgeCoverage(data, orig, w, h, edgeFrom, colour);
+  // (1 Dec 2026) a glow the AI painted as a fade INTO the magenta is still there as solid pink pixels: a pink ring
+  // round the glow on the tee. The magenta is taken out of it and the glow fades to the tee instead — first built for
+  // the Halftone designs, where the dots made the ring plain to see (unmixKeyFringe in halftoneArt.js has the rules).
+  // Every cut-out on the magenta key gets it: a new design, and the 4K copy made for its print file (the copy is
+  // drawn on magenta again, so its glow fades into magenta again — without this the print kept the pink ring the
+  // screen no longer showed; the owner's yes for the print copies, 1 Dec 2026).
+  if (magentaEdge) unmixKeyFringe(data, w, h);
   padClearPixels(data, w, h);
   const png = await sharp(data, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
   return { buffer: png, mime: "image/png", width: w, height: h, cut: true };
@@ -313,6 +321,7 @@ export async function clearKeyColour(buffer, { onlyIfLeft = false } = {}) {
   const orig = Buffer.from(data);
   defringe(data, w, h, gone, K);
   edgeCoverage(data, orig, w, h, gone, K);
+  unmixKeyFringe(data, w, h); // a glow's fade into the key, as in cutOutPlainBackground
   padClearPixels(data, w, h);
   const png = await sharp(data, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 6 }).toBuffer();
   return { buffer: png, cleared: n / (w * h) };

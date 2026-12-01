@@ -1464,5 +1464,20 @@ even round ink dots and the tee shows between them, like a screen print or an ol
   colour by other artwork can keep a few peach dots. One real run after the fix (₹8.7, "make the green glow wider and
   softer" on the tiger): the smooth drawing came with 458,979 pink pixels, the dotted design has 20,681 (specks) and no
   pink ring on the tee.
+- **The same fix for every new AI design (1 Dec, branch feature/pink-edge-all-designs):** a normal (not halftone)
+  design with a glow had the same pink ring, only softer. `cutOutPlainBackground` now runs `unmixKeyFringe` itself, on
+  the magenta key only, so every new design gets a glow that fades to the tee: the customer's designs
+  (makeAiDesign), concept pieces and matching pieces (Assistant), the admin Studio's new pictures and the parked
+  collection maker. And the print copies (the owner's separate yes, 1 Dec): the 4K copy Prepare for print makes of
+  an under-4K design (`makeAiPrintCopy`, with its second clearing `clearKeyColour`) and of a Studio picture
+  (`enlargeStudioPicture`) is drawn on magenta again, so its glow fades into magenta again — it goes through the same
+  cut-out, or the print would keep the ring the screen no longer shows. Nothing else in Prepare for print changes. A
+  glow is now partly see-through, so the print recipe treats it as it treats any soft part (dots). Designs and print
+  files already made are not changed. Checked free on the real tiger as a normal design (458,979 pink pixels →
+  21,046, on a black and a white tee: test-pictures/halftone-real-1dec/normal-design-before-after.jpg), then one real
+  run (₹8.7, "remove the halftone dots, keep the soft green glow"): a normal design with 0.16% pink-tinted pixels
+  (specks), no ring on the tee (realrun-normal-design.jpg). The print copy itself was not run with the real AI (the
+  mocked print-copy tests pass). Working copy ~1200 px: about 1.8 s on a 4K picture, and only when the picture has
+  pink in it. Tests: 2 more in `cutout.test.mjs` (317 in all).
 - Tests: `server/tests/halftoneArt.test.mjs` (10) and `halftoneRequests.test.mjs` (5, through the real request with
   the free stand-in picture maker); website style / photo words tests updated.

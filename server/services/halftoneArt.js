@@ -133,7 +133,7 @@ const lightness = (r, g, b) => {
  * neon glow but turned the orange and beige edges of other designs green: any colour is a mix of magenta and
  * something more extreme.)
  *
- * The runs are found on a small copy (long side ~1600 px: a fade is wide and soft; at full size the search took 8 s
+ * The runs are found on a small copy (long side ~1200 px: a fade is wide and soft; at full size the search took 8 s
  * and ~270 MB on a 4K picture) and the full-size pixels are then un-mixed one by one, each against its run's colour
  * and only when it does sit between that colour and the key. Changes `data` (RGBA) in place.
  * @returns {number} how many pixels were changed
@@ -149,7 +149,7 @@ export function unmixKeyFringe(data, W, H) {
   if (pink < 20) return 0;
 
   // the small copy: each cell the average of its solid pixels (a clear pixel's colour is anything)
-  const f = Math.max(1, Math.ceil(Math.max(W, H) / 1600));
+  const f = Math.max(1, Math.ceil(Math.max(W, H) / 1200));
   const w = Math.ceil(W / f);
   const h = Math.ceil(H / f);
   const n = w * h;

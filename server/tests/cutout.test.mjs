@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { cleanCutEdge, cutOutPlainBackground, trimClearEdges } from "../services/cutoutService.js";
+import { cleanCutEdge, clearKeyColour, cutOutPlainBackground, trimClearEdges } from "../services/cutoutService.js";
 
 // a wide white picture with a red square in the middle, as an AI piece comes back
 const widePicture = () =>
@@ -189,4 +189,57 @@ test("a shaded magenta background (not one flat colour) is still cut out", async
   const alpha = (x, y) => data[(y * W + x) * 4 + 3];
   for (const [x, y] of [[2, 2], [197, 197], [100, 20], [180, 100], [20, 180]]) assert.equal(alpha(x, y), 0, `background at ${x},${y} cleared`);
   assert.equal(alpha(100, 100), 255, "the artwork stays");
+});
+
+// --- the pink ring round a glow (1 Dec 2026): the AI paints a glow as a fade INTO its magenta background ---
+// the picture as the AI returns it: a green block with a glow that fades into the magenta background on its right
+const glowPicture = async () => {
+  const W = 800, H = 600;
+  const raw = Buffer.alloc(W * H * 3);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3;
+      const inRows = y >= 100 && y < 500;
+      const t = !inRows || x < 200 ? 1 : x < 350 ? 0 : Math.min(1, (x - 350) / 150); // the magenta's share
+      const grain = ((x * 7 + y * 13) % 5) - 2;
+      [62, 252, 22].forEach((v, k) => (raw[i + k] = Math.min(255, Math.max(0, Math.round(v * (1 - t) + [255, 0, 255][k] * t + (t < 1 ? grain : 0))))));
+    }
+  return { W, H, png: await sharp(raw, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer() };
+};
+const pinkLeft = (data) => {
+  let n = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 0 && Math.min(data[i], data[i + 2]) - data[i + 1] > 24) n++;
+  return n;
+};
+
+test("a glow that fades into the magenta background is cut out as a glow that fades to the tee: no pink ring", async () => {
+  const { W, png } = await glowPicture();
+  const c = await cutOutPlainBackground(png);
+  assert.equal(c.cut, true);
+  const { data } = await sharp(c.buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.equal(pinkLeft(data), 0, "no pink-tinted pixel is left");
+  const at = (x, y) => (y * W + x) * 4;
+  // half-way down the fade: the glow's own green, about half see-through; further out, more see-through
+  const mid = at(425, 300);
+  assert.ok(data[mid + 1] > data[mid] + 120 && data[mid + 1] > data[mid + 2] + 120, `green again: ${[...data.subarray(mid, mid + 3)]}`);
+  assert.ok(data[mid + 3] > 100 && data[mid + 3] < 160, `about half see-through: ${data[mid + 3]}`);
+  assert.ok(data[at(390, 300) + 3] > data[mid + 3] && data[mid + 3] > data[at(440, 300) + 3]);
+  // the solid green is solid, and what was plain magenta is clear
+  assert.deepEqual([...data.subarray(at(275, 300), at(275, 300) + 4)].map((v, k) => (k === 3 ? v : Math.abs(v - [62, 252, 22][k]) <= 3)), [true, true, true, 255]);
+  assert.equal(data[at(520, 300) + 3], 0);
+});
+
+test("the print copy's second clearing takes the fade out too; a pink part on a white background is never un-mixed", async () => {
+  const { W, png } = await glowPicture();
+  const keyed = await clearKeyColour(png);
+  const { data } = await sharp(keyed.buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.equal(pinkLeft(data), 0, "no pink-tinted pixel is left");
+  const mid = (300 * W + 425) * 4;
+  assert.ok(data[mid + 1] > data[mid] + 120 && data[mid + 3] > 100 && data[mid + 3] < 160, `green, about half see-through: ${[...data.subarray(mid, mid + 4)]}`);
+
+  const white = await cutOutPlainBackground(await discOn("#ffffff", "#c83ca0")); // a pink-purple disc on white: no key
+  const p = await pixels(white.buffer);
+  const [r, g, b, a] = p.at(150, 150);
+  assert.ok(Math.abs(r - 200) < 8 && Math.abs(g - 60) < 8 && Math.abs(b - 160) < 8 && a === 255, `the disc is as drawn: ${[r, g, b, a]}`);
+  assert.ok(pinkLeft(p.data) > 20000, "its pink is all there");
 });
