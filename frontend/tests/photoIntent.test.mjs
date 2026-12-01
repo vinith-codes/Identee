@@ -76,3 +76,9 @@ test("an art style named still redraws the photo", () => {
 test("unclear words return nothing (the Assistant asks)", () => {
   assert.equal(job("hmm"), null);
 });
+
+test("Halftone (1 Dec 2026): a photo asked for in halftone is redrawn in the Halftone style", () => {
+  const withHalftone = (text) => photoJobFrom(text, { areas: AREAS, photoStyles: [...PHOTO_STYLES, "Halftone"] });
+  assert.deepEqual([withHalftone("my photo in halftone")?.job, withHalftone("my photo in halftone")?.style], ["art", "Halftone"]);
+  assert.equal(withHalftone("a halftone cartoon of me")?.style, "Halftone");
+});

@@ -22,7 +22,7 @@ export async function rememberPictures(userId, pictures) {
         { user: userId, url: String(p.url) },
         {
           // (made again — like a photo sent twice — it simply comes back to the top)
-          $set: { kind: p.kind === "photo" ? "photo" : "ai", about: String(p.about || "").replace(/\s+/g, " ").trim().slice(0, 300), style: String(p.style || "").slice(0, 60), width: Math.round(Number(p.width) || 0), height: Math.round(Number(p.height) || 0), createdAt: new Date() },
+          $set: { kind: p.kind === "photo" ? "photo" : "ai", about: String(p.about || "").replace(/\s+/g, " ").trim().slice(0, 300), style: String(p.style || "").slice(0, 60), source: String(p.source || ""), width: Math.round(Number(p.width) || 0), height: Math.round(Number(p.height) || 0), createdAt: new Date() },
         },
         { upsert: true, timestamps: false },
       );

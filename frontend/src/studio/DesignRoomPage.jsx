@@ -3535,6 +3535,9 @@ export default function DesignRoomPage() {
       style: plan.job === "art" ? artStyle : plan.job === "inspired" ? (ai.styles.includes(plan.style) ? plan.style : styleIn(plan.subject || a.text, ai.styles) || ai.styles[0]) : null,
       cutOut: plan.cutOut !== false,
       enhance: Boolean(small),
+      // (1 Dec 2026) the customer's own words go with the picture: a Halftone picture reads "one colour", "in cream",
+      // "big dots" from them
+      asked: String(a.text || "").slice(0, 300),
     };
     const where = areaKeys.length ? ` for ${andList(areaKeys.map((k) => positions.find((p) => p.key === k)?.label))}` : "";
     return [botSays(plan.job === "add" ? `Here’s your photo, made print-ready${where}. Check it, then tap Make it.` : "Here’s my plan for your photo. Check it, then tap Make it."), { photoPlan: full }];
@@ -3568,7 +3571,7 @@ export default function DesignRoomPage() {
       }
       const { W, H } = areaPx(pos);
       const tee = { teeColour: colour?.name || "white", teeIsDark: lum(fabricHex) < 0.55, ratio: W / H };
-      const body = a.job === "copy" ? { copyUrl: photo.url, change: a.change || "", design: a.design || "", words: a.words || [] } : a.job === "inspired" ? { refUrl: photo.url, subject: a.subject, style: a.style } : { photoUrl: photo.url, artStyle: a.style };
+      const body = a.job === "copy" ? { copyUrl: photo.url, change: a.change || "", design: a.design || "", words: a.words || [] } : a.job === "inspired" ? { refUrl: photo.url, subject: a.subject, style: a.style, asked: a.asked || "" } : { photoUrl: photo.url, artStyle: a.style, asked: a.asked || "" };
       const res = await aiService.design({ ...body, ...tee });
       if (res.left != null) setAi((cur) => ({ ...cur, left: res.left }));
       res.images.forEach((im) => {

@@ -9,6 +9,8 @@
 // Every job goes to the plan card first: nothing is made until the customer taps Make it.
 
 const ART = [
+  // (1 Dec 2026) first: "a halftone cartoon of me" is a Halftone one
+  ["Halftone", /\bhalf[\s-]?tones?\b/],
   ["Cartoon", /\b(cartoon\w*|anime|comic|caricature)\b/],
   ["Sketch", /\b(sketch\w*|pencil|drawing of|line drawing)\b/],
   ["Sticker", /\bstickers?\b/],

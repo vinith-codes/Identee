@@ -1424,3 +1424,45 @@ Branch `feature/collection-themes` (from main 3874e96). Not committed, not live.
   the new-tees notice + "Keep it as it is" (gone after reload). Customer GTA page with the theme fine at 375 / 360 /
   1440 (the GTA "Put yourself in GTA" box and "Ready GTA style designs" heading read well on the dark theme).
   Small fixes: the spotlight list has a name for screen readers; the dates toast says a change can take a minute.
+
+## Halftone designs from the Assistant (1 Dec 2026, branch feature/halftone-assistant)
+
+A customer who types "halftone" (also "half-tone", "half tone") gets a real halftone design: the shading is made of
+even round ink dots and the tee shows between them, like a screen print or an old comic.
+- **How:** the picture AI draws the design with SMOOTH shading (it is never told the word "halftone" — it would draw
+  its own uneven dots), then `server/services/halftoneArt.js` turns the shading into dots on a 45° screen, about 150
+  dots across the picture. The tone decides the dots: on a dark tee the light parts (cream, white) print solid and the
+  mid-tones (an orange, a red, any shading) become dots of their colour; on a light tee the other way round. Thin
+  lines and letters stay clean; every pixel is fully solid
+  or fully clear, so the print file prints exactly what the customer sees. About 1–5 s per 4K picture, no AI cost.
+- **The customer's words:** "one colour" / "monochrome" / "black and white" = one ink (the colour named — "in gold",
+  "cream" — else light ink on a dark tee, black on a light tee); "big dots" / "fine dots" change the dot size.
+- **Where:** new drawings, the Draw card (new "Halftone" style under Street & retro), a photo redrawn as art, a new
+  design inspired by a photo, a copied print ("copy it in halftone"), concept sheets and their pieces ("2 in
+  halftone"), matching pieces of a halftone picture, changes and fixes. When the message says halftone, every
+  picture the Assistant's answer makes is Halftone, whatever style its brain picked.
+- **Changes:** each halftone picture keeps its smooth copy (`source` in My pictures); a change or fix starts from that
+  copy and is dotted again, so dots are never drawn over dots. "Remove the halftone" takes the dots off.
+- **Not in:** the admin's Studio and the collection maker (they don't run the dot step, so the style isn't offered
+  there). Prepare for print enlarges the dotted picture as it does any other (no special handling yet).
+- **Real run (1 Dec, laptop, ~₹33):** tiger drawn (first rule kept flat colours solid — no dot look — so the tone rule
+  above replaced it), a green-eyes change (the Assistant made a 3-concept Halftone sheet), concept 3 made (dotted, its
+  smooth copy kept), a photo as a one-colour cream portrait (found the customer's words were not sent with a photo —
+  fixed: the photo plan carries them as `asked`). The Assistant's own words ("dot shading") are kept from the picture AI
+  too. Known: several photos in one message don't carry the words yet.
+- **Pink edge fixed (1 Dec):** the AI paints a glow as a fade INTO its magenta background (green → dusty → pink, ~200 px
+  wide at 4K); the cut-out clears only plain magenta, so the fade stayed as solid pink pixels and the dots made a ring
+  of pink dots. `unmixKeyFringe` (in halftoneArt.js, run before the dots, Halftone pictures only) finds each fade as a
+  run of pixels that gets pinker step by step, takes the run's starting colour as the glow's true colour, takes the
+  magenta out and makes the pixel as see-through as its magenta share — the glow now fades to the tee. Checked free on
+  the real piece (279,819 pink dot pixels → 28,563, the rest are small pink specks inside white fur that were there
+  before and are not a fade) and on 5 other real designs: 2 unchanged (no pink), mountains unchanged, the coordinates
+  badge 0.09%, a man's portrait 0.9% (the pink light the AI put along his tee's edge). Rules that keep other designs
+  safe (each one found the hard way): the colour is read from the picture, never guessed; a run joins only by small
+  steps (a fade, not the edge between two colours); a run counts only if it ends clearly pink; under a 5% share nothing
+  is touched; whites stay solid. Done on a small copy (~1.3 s, little memory). Left: a glow piece cut off from its
+  colour by other artwork can keep a few peach dots. One real run after the fix (₹8.7, "make the green glow wider and
+  softer" on the tiger): the smooth drawing came with 458,979 pink pixels, the dotted design has 20,681 (specks) and no
+  pink ring on the tee.
+- Tests: `server/tests/halftoneArt.test.mjs` (10) and `halftoneRequests.test.mjs` (5, through the real request with
+  the free stand-in picture maker); website style / photo words tests updated.

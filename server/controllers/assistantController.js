@@ -28,6 +28,8 @@ import { DESIGN_SIZE, designPictureCost, googleCapped, grokCapped, isOurUpload, 
 import { expectedWords, missingWords, readWords, wordCheckReady } from "../services/wordCheck.js";
 import { findTrend, trendConcepts, trendLikenessLine, trendPiecePrompt, trendPosterOf, trendSheetLine } from "../services/trends.js";
 import { AI_AREAS_MAX, spotWhereOf } from "../data/printPositions.js";
+import MyPicture from "../models/myPictureModel.js";
+import { HALFTONE_SMOOTH, HALFTONE_STYLE, halftoneDesign, wantsHalftone, withoutHalftoneWords } from "../services/halftoneArt.js";
 
 const PROMPT_MAX = 2000;
 const mockImages = () => process.env.AI_IMAGE_PROVIDER?.trim() === "mock";
@@ -168,8 +170,22 @@ export const makeAssist = asyncHandler(async (req, res) => {
   if (answer.memory) await AiChatUsage.create({ user: req.user._id, costInr: s.chatPricePerMessageInr, model: chatModel(), kind: "memory" }).catch(() => {});
   if (answer.profile) await User.updateOne({ _id: req.user._id }, { $set: { aiProfile: answer.profile } }).catch(() => {});
   const { profile: _kept, ...sent } = answer; // eslint-disable-line no-unused-vars
-  res.json({ ...sent, left });
+  res.json({ ...halftoneSteps(sent, message), left });
 });
+
+// (1 Dec 2026) the customer typed "halftone": every picture this answer makes is a Halftone one — concepts, a straight
+// drawing, a photo redrawn as art or a new design from a photo — whatever style the brain picked
+export function halftoneSteps(answer, message) {
+  if (wantsHalftone(message) !== true || !Array.isArray(answer?.steps)) return answer;
+  const steps = answer.steps.map((st) => {
+    if (st?.type === "concepts" && Array.isArray(st.concepts)) return { ...st, concepts: st.concepts.map((c) => ({ ...c, style: HALFTONE_STYLE })) };
+    if (st?.type === "draw") return { ...st, style: HALFTONE_STYLE };
+    if (st?.type === "photos" && Array.isArray(st.items))
+      return { ...st, items: st.items.map((it) => (it?.job === "art" || it?.job === "inspired" ? { ...it, style: HALFTONE_STYLE } : it)) };
+    return st;
+  });
+  return { ...answer, steps };
+}
 
 // The customer's last orders, as the Assistant may talk about them: number, day, status in plain words, what was in
 // it, and whether a cancel can still be asked for. No addresses, no payment details.
@@ -367,6 +383,11 @@ export const makeDevelop = asyncHandler(async (req, res) => {
   const trendPhotoUrl = trend && req.body?.photoUrl && isOurUpload(String(req.body.photoUrl)) ? String(req.body.photoUrl) : null;
   const trendPhoto = trendPhotoUrl ? await smallCopy(await fetchOurImage(trendPhotoUrl, req), 1536) : null;
   const posters = trend && trendPhoto ? (trendPosterOf(trend, concept.title)).filter((p) => pieces.includes(p)) : [];
+  // (1 Dec 2026) Halftone: a Halftone concept, or a pick with "in halftone" — the AI draws smooth shading (the word
+  // "halftone" is kept from it: it would draw its own uneven dots) and the dots are made after the cut-out, below
+  const halftone = !trend && (wantsHalftone(change) ?? concept.style === HALFTONE_STYLE);
+  const changeForAi = halftone && change ? (wantsHalftone(withoutHalftoneWords(change)) === null ? withoutHalftoneWords(change) : "") : change;
+  const smoothRule = halftone ? HALFTONE_SMOOTH : "";
   // (17 Nov 2026) a sheet that mixed several of the customer's pictures: all of them go along again, in order
   const logoUrls = ourUrls(req.body?.logoUrls);
   const logoUrl = logoUrls.length ? null : req.body?.logoUrl && isOurUpload(String(req.body.logoUrl)) ? String(req.body.logoUrl) : null;
@@ -394,7 +415,9 @@ export const makeDevelop = asyncHandler(async (req, res) => {
         `${piece} of ${trend.name} option ${n}`,
       );
     }
-    const prompt = developPrompt({ concept, n, piece, teeColour, teeIsDark, logo: Boolean(logo) && logos.length < 2, pictures: logos.length > 1 ? logos.length : 0, reference: Boolean(ref), layout: layout.includes(piece), change: [change, extraChange].filter(Boolean).join(". ") || null });
+    const prompt =
+      developPrompt({ concept, n, piece, teeColour, teeIsDark, logo: Boolean(logo) && logos.length < 2, pictures: logos.length > 1 ? logos.length : 0, reference: Boolean(ref), layout: layout.includes(piece), change: [changeForAi, extraChange].filter(Boolean).join(". ") || null }) +
+      (smoothRule ? ` ${smoothRule}` : "");
     return withGrok(
       s,
       // (the pieces go on the customer's tee: drawn at 4K since 15 Nov 2026; the sheet itself stays SHEET_SIZE)
@@ -438,18 +461,33 @@ export const makeDevelop = asyncHandler(async (req, res) => {
   }
   // cut each piece out of its plain background, as the Design Room's own drawings are, then drop the empty space
   // around the artwork so the piece is only the artwork (its size on the tee, and "make it bigger", follow the artwork)
+  // (1 Dec 2026) a Halftone concept, or "2 in halftone": each piece's smooth shading becomes even dots (halftoneArt.js);
+  // the smooth piece is kept as its source for later changes
+  const dotWords = [concept.title, concept.colours, change].filter(Boolean).join(", ");
+  const smooth = [];
   const cut = await Promise.all(
-    made.map((m) =>
+    made.map((m, i) =>
       // (a trend's poster is the whole picture: kept as it is)
       posters.includes(m.piece)
         ? sharp(m.made.buffer).metadata().then((md) => ({ buffer: m.made.buffer, mime: m.made.mime, width: md.width || 1024, height: md.height || 1365, cut: false }))
         : cutOutPlainBackground(m.made.buffer)
+        .then(async (c) => {
+          if (!halftone || !c.cut) return c;
+          const dotted = await halftoneDesign(c.buffer, { teeIsDark, words: dotWords }).catch((err) => {
+            console.error(`[ai:v2] concept ${n} ${m.piece}: halftone dots not made:`, err?.message || err);
+            return null;
+          });
+          if (!dotted) return c;
+          smooth[i] = c;
+          return dotted;
+        })
         // (a laid-out side keeps its empty space: it IS the layout, the picture's edges are the print area's — 21 Nov 2026)
         .then((c) => (layout.includes(m.piece) ? dropFrame(c) : trimClearEdges(c)))
         .catch(() => ({ buffer: m.made.buffer, mime: m.made.mime, width: 1024, height: 1024, cut: false })),
     ),
   );
   const stored = await Promise.all(cut.map((c) => uploadFile(c.buffer, c.mime, "ai-designs")));
+  const sources = await Promise.all(made.map((_, i) => (smooth[i] ? uploadFile(smooth[i].buffer, smooth[i].mime, "ai-designs").then((u) => u.url) : null)));
   // (21 Nov 2026) a laid-out side in its separate parts (the chest logo, the strokes with their words, the hem tag), each
   // cut straight out of the 4K picture — the page puts each in a free place where it sits; the whole picture stays too.
   // Each part is also found on the concept sheet the customer picked from (photoMeasure.js), so it goes where it is
@@ -500,7 +538,7 @@ export const makeDevelop = asyncHandler(async (req, res) => {
     user: req.user._id,
     kind: "develop",
     prompt: `Concept ${n}: ${concept.title}${change ? ` — ${change}` : ""}${checks ? ` (words checked${redraws ? `, ${redraws} redrawn` : ""})` : ""}`.slice(0, PROMPT_MAX),
-    style: concept.style || undefined,
+    style: (halftone ? HALFTONE_STYLE : concept.style) || undefined,
     images: made.length + redraws,
     counted: made.length,
     ...(made.some((m) => m.byGrok) ? { grokUrls: stored.filter((_, i) => made[i].byGrok).map((st) => st.url) } : {}), // the day's limit counts the pieces made; the automatic redraws are free (16 Nov 2026)
@@ -509,7 +547,7 @@ export const makeDevelop = asyncHandler(async (req, res) => {
   });
   await rememberPictures(
     req.user._id,
-    stored.map((st, i) => ({ url: st.url, kind: "ai", about: `${concept.title} — ${made[i].piece} (concept ${n})`, style: concept.style || "", width: cut[i].width, height: cut[i].height })),
+    stored.map((st, i) => ({ url: st.url, kind: "ai", about: `${concept.title} — ${made[i].piece} (concept ${n})`, style: sources[i] ? HALFTONE_STYLE : concept.style === HALFTONE_STYLE ? "" : concept.style || "", source: sources[i] || "", width: cut[i].width, height: cut[i].height })),
   );
   res.status(201).json({
     pieces: stored.map((st, i) => ({ piece: made[i].piece, url: st.url, width: cut[i].width, height: cut[i].height, byGrok: made[i].byGrok, ...(made[i].redrawn ? { redrawn: made[i].redrawn } : {}), ...(split[i] ? { parts: split[i] } : {}), ...(sleevePlace[i] ? { place: sleevePlace[i] } : {}) })),
@@ -533,8 +571,13 @@ export const makeMatch = asyncHandler(async (req, res) => {
   const teeColour = text(req.body?.teeColour, 30).replace(/[^\w \-]/g, "") || "white";
   const teeIsDark = Boolean(req.body?.teeIsDark);
   const ratio = nearestRatio(Number(req.body?.ratio) || (/^sleeve/.test(piece) ? 0.75 : 1));
-  const image = await smallCopy(await fetchOurImage(fromUrl, req), 1536);
-  const prompt = matchPrompt({ piece, from: text(req.body?.fromLabel, 40) || "the front", brief, teeColour, teeIsDark });
+  // (1 Dec 2026) a piece to go with a Halftone picture is a Halftone one too (or when the brief asks for halftone):
+  // drawn from the picture's smooth copy, then dotted
+  const fromPic = await MyPicture.findOne({ user: req.user._id, url: fromUrl }).lean().catch(() => null);
+  const halftone = wantsHalftone(brief) ?? fromPic?.style === HALFTONE_STYLE;
+  const fromSmooth = fromPic?.style === HALFTONE_STYLE && fromPic?.source && isOurUpload(fromPic.source) ? fromPic.source : null;
+  const image = await smallCopy(await fetchOurImage(fromSmooth || fromUrl, req), 1536);
+  const prompt = matchPrompt({ piece, from: text(req.body?.fromLabel, 40) || "the front", brief: halftone ? withoutHalftoneWords(brief) : brief, teeColour, teeIsDark }) + (halftone ? ` ${HALFTONE_SMOOTH}` : "");
   const { made, byGrok } = mockImages()
     ? { made: await mockPiece(piece), byGrok: false }
     : await withGrok(
@@ -543,10 +586,24 @@ export const makeMatch = asyncHandler(async (req, res) => {
         () => xaiEditImage({ prompt, image, ratio, resolution: GROK_BEST }),
         `matching ${piece}`,
       );
-  const cut = await cutOutPlainBackground(made.buffer).then(trimClearEdges).catch(() => ({ buffer: made.buffer, mime: made.mime, width: 1024, height: 1024, cut: false }));
+  let smooth = null;
+  const cut = await cutOutPlainBackground(made.buffer)
+    .then(async (c) => {
+      if (!halftone || !c.cut) return c;
+      const dotted = await halftoneDesign(c.buffer, { teeIsDark, words: [fromPic?.about, brief].filter(Boolean).join(", ") }).catch((err) => {
+        console.error(`[ai:v2] matching ${piece}: halftone dots not made:`, err?.message || err);
+        return null;
+      });
+      if (!dotted) return c;
+      smooth = c;
+      return dotted;
+    })
+    .then(trimClearEdges)
+    .catch(() => ({ buffer: made.buffer, mime: made.mime, width: 1024, height: 1024, cut: false }));
   const stored = await uploadFile(cut.buffer, cut.mime, "ai-designs");
+  const source = smooth ? (await uploadFile(smooth.buffer, smooth.mime, "ai-designs")).url : "";
   await AiUsage.create({ user: req.user._id, kind: "match", prompt: `Matching ${piece}: ${brief}`.slice(0, PROMPT_MAX), images: 1, costInr: byGrok ? s.grokPricePerImageInr : designPictureCost(s), model: byGrok ? xaiModel() : aiImageModel(), ...(byGrok ? { grokUrls: [stored.url] } : {}) });
-  await rememberPictures(req.user._id, [{ url: stored.url, kind: "ai", about: `matching ${piece} — ${brief}`.slice(0, 200), width: cut.width, height: cut.height }]);
+  await rememberPictures(req.user._id, [{ url: stored.url, kind: "ai", about: `matching ${piece} — ${brief}`.slice(0, 200), style: source ? HALFTONE_STYLE : "", source, width: cut.width, height: cut.height }]);
   res.status(201).json({ piece: { piece, url: stored.url, width: cut.width, height: cut.height, byGrok }, left: Math.max(0, s.dailyPerUser - used - 1) });
 });
 

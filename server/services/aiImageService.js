@@ -10,6 +10,7 @@
 //                       sample picture without calling anyone, for testing
 //                       the whole flow without spending money
 import { KEY_BACKGROUND } from "./cutoutService.js";
+import { HALFTONE_DRAWING, HALFTONE_PHOTO, HALFTONE_STYLE } from "./halftoneArt.js";
 import zlib from "zlib";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -81,7 +82,11 @@ export const AI_STYLES = {
   "Pop art": "pop-art comic illustration with bold black outlines, halftone dots and bright flat primary colours, in the spirit of 1960s pop art",
   Mandala: "intricate Indian mandala and ethnic ornament art: symmetric, finely detailed decorative line patterns and motifs woven into the subject, elegant and traditional",
   "Pixel art": "retro 8-bit pixel art with clearly visible square pixels and a small bright palette, like a classic video-game sprite",
+  // (1 Dec 2026) a real halftone print: the AI draws smooth shading, services/halftoneArt.js turns it into even dots
+  [HALFTONE_STYLE]: HALFTONE_DRAWING,
 };
+// the styles without Halftone, for the makers that don't run the dot step (the admin's Studio and collection maker)
+export const PLAIN_AI_STYLES = Object.fromEntries(Object.entries(AI_STYLES).filter(([name]) => name !== HALFTONE_STYLE));
 
 // "Photo to art": the styles a customer's own photo can be redrawn in.
 export const PHOTO_STYLES = {
@@ -94,6 +99,8 @@ export const PHOTO_STYLES = {
   Realistic: "a lifelike, highly detailed digital painting that keeps the subject looking real — the same face, features, hair and clothes — with natural light and rich detail, like premium t-shirt art",
   Anime: "a clean anime-style illustration with expressive eyes, crisp line work and soft cel shading, keeping the person recognisable",
   "Line art": "minimal single-weight line art with a few confident clean lines and no shading, keeping the subject recognisable",
+  // (1 Dec 2026) halftone: smooth shading from the AI, the dots from services/halftoneArt.js
+  [HALFTONE_STYLE]: HALFTONE_PHOTO,
 };
 export const photoArtPrompt = ({ style, teeColour, teeIsDark, variation, of }) =>
   [

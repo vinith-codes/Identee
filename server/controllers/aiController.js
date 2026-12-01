@@ -41,6 +41,7 @@ import { replicateConfigured, replicateModel, topazModel } from "../services/rep
 import { AI_AREAS_MAX, spotWhereOf } from "../data/printPositions.js";
 import { AI_STYLES, PHOTO_STYLES, aiImageConfigured, aiImageModel, changeDesignPrompt, copyDesignPrompt, inspiredDesignPrompt, generateImage, nearestRatio, newDesignPrompt, photoArtPrompt, FIX_KINDS, fixPrompt, printPrompt, RATIO_VALUES } from "../services/aiImageService.js";
 import { listTrends, publicTrend } from "../services/trends.js";
+import { HALFTONE_SMOOTH, HALFTONE_STYLE, halftoneDesign, wantsHalftone, withoutHalftoneWords } from "../services/halftoneArt.js";
 
 const CATEGORY = "ai";
 const DEFAULTS = {
@@ -363,6 +364,28 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error(changing ? "Tell me what to change." : "Describe what the design should show.");
   }
+  // Halftone (1 Dec 2026): a customer who types "halftone" gets a real halftone design — the AI draws smooth shading and
+  // services/halftoneArt.js turns it into even, printable dots. A halftone picture keeps its smooth copy (`source` in My
+  // pictures): a change or a fix starts from that copy and is dotted again, so dots are never drawn over dots.
+  const basePic =
+    changing || (fixing && req.body.fixKind !== "photo")
+      ? await MyPicture.findOne({ user: req.user._id, url: String(changing ? req.body.baseUrl : req.body.fixUrl) })
+          .lean()
+          .catch(() => null) // (not found = an ordinary picture)
+      : null;
+  const asked = wantsHalftone(text);
+  const halftone =
+    !(fixing && req.body.fixKind === "photo") &&
+    (fromPhoto
+      ? req.body.artStyle === HALFTONE_STYLE
+      : changing || fixing
+        ? asked ?? basePic?.style === HALFTONE_STYLE
+        : copying
+          ? asked === true
+          : asked ?? req.body.style === HALFTONE_STYLE);
+  const smoothBase = basePic?.style === HALFTONE_STYLE && basePic?.source && isAiDesign(basePic.source) ? basePic.source : null;
+  // what the picture AI reads: no "halftone" in it (it would draw its own, uneven dots) and the smooth-shading rule
+  const aiWords = (words) => (halftone ? `${withoutHalftoneWords(words)}. ${HALFTONE_SMOOTH}` : words);
   let jobs;
   let banner = false;
   let photoJob = null; // photo to art, a change to a design, or a fix: what Grok needs if Google refuses the picture
@@ -379,14 +402,14 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     const dark = Boolean(req.body.teeIsDark);
     const prompt = copying
       ? copyDesignPrompt({
-          change: String(req.body.change || "").replace(/\s+/g, " ").trim().slice(0, PROMPT_MAX),
+          change: (halftone ? aiWords : String)(String(req.body.change || "").replace(/\s+/g, " ").trim().slice(0, PROMPT_MAX)),
           // what the photo reading found (the customer saw these words on the plan card)
           design: String(req.body.design || "").replace(/\s+/g, " ").trim().slice(0, 400),
           words: (Array.isArray(req.body.words) ? req.body.words : []).map((w) => String(w || "").replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean).slice(0, 8),
           teeColour: teeName,
           teeIsDark: dark,
         })
-      : inspiredDesignPrompt({ subject: text, style: AI_STYLES[req.body.style] ? req.body.style : "Bold mascot", teeColour: teeName, teeIsDark: dark, variation: 1, of: 1 });
+      : inspiredDesignPrompt({ subject: halftone ? withoutHalftoneWords(text) : text, style: halftone ? HALFTONE_STYLE : AI_STYLES[req.body.style] ? req.body.style : "Bold mascot", teeColour: teeName, teeIsDark: dark, variation: 1, of: 1 });
     // (Google only: no Grok stand-in for these — photoJob / drawJob stay empty)
     jobs = [generateImage({ prompt, image: { data: small, mime: "image/jpeg" }, ratio: nearestRatio(req.body.ratio), size: DESIGN_SIZE })];
   } else if (fixing) {
@@ -394,7 +417,8 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
       res.status(400);
       throw new Error("Upload the picture here first.");
     }
-    const stored = await fetchOurImage(req.body.fixUrl, req);
+    // (a halftone picture is fixed from its smooth copy, then dotted again)
+    const stored = await fetchOurImage(smoothBase || req.body.fixUrl, req);
     const dark = Boolean(req.body.teeIsDark);
     // (a photo keeps its own background: it is only made sharper)
     const flat = await sharp(stored.data).rotate().resize(1536, 1536, { fit: "inside", withoutEnlargement: true }).flatten({ background: req.body.fixKind === "photo" ? "#ffffff" : KEY_BACKGROUND }).jpeg({ quality: 92 }).toBuffer();
@@ -420,25 +444,28 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
       throw new Error("Only a design made here can be changed.");
     }
     // the stored design is a cut-out: put it back on its plain background for the AI
-    const stored = await fetchOurImage(req.body.baseUrl, req);
+    // (a halftone picture is changed from its smooth copy, then dotted again)
+    const stored = await fetchOurImage(smoothBase || req.body.baseUrl, req);
     // (a 4K design goes to the AI at most 2,048 px wide, 15 Nov 2026: plenty to change it from, a quarter of the upload)
     const fitted = await sharp(stored.data).resize(2048, 2048, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
     const image = { data: await onPlainBackground(fitted), mime: "image/jpeg" };
-    photoJob = { promptFor: () => changeDesignPrompt(text), image }; // Grok edits it if Google refuses
-    jobs = [generateImage({ prompt: changeDesignPrompt(text), image, ratio: nearestRatio(req.body.ratio), size: DESIGN_SIZE })];
+    const prompt = changeDesignPrompt(aiWords(text));
+    photoJob = { promptFor: () => prompt, image }; // Grok edits it if Google refuses
+    jobs = [generateImage({ prompt, image, ratio: nearestRatio(req.body.ratio), size: DESIGN_SIZE })];
   } else {
-    const style = AI_STYLES[req.body.style] ? req.body.style : "Bold mascot";
+    const style = halftone ? HALFTONE_STYLE : AI_STYLES[req.body.style] ? req.body.style : "Bold mascot";
     const teeColour = teeName;
+    const subject = halftone ? withoutHalftoneWords(text) : text;
     // count: fewer options than usual (used when one message asks for pictures on several areas)
     const wanted = Number(req.body.count) > 0 ? Math.min(Number(req.body.count), settings.imagesPerRequest) : settings.imagesPerRequest;
     // (never more than the pictures left today)
     const of = Math.min(4, Math.max(1, wanted), left);
     // lettering for a tall, thin area: one long line on the widest picture (21:9; 16:9 if the model won't do 21:9)
     banner = Boolean(req.body.banner) && style === "Hand lettering";
-    const ask = { subject: text, style, teeColour, teeIsDark: Boolean(req.body.teeIsDark), oneLine: banner };
+    const ask = { subject, style, teeColour, teeIsDark: Boolean(req.body.teeIsDark), oneLine: banner };
     drawJob = { prompt: newDesignPrompt({ ...ask, variation: 1, of: 1 }), ratio: banner ? "16:9" : nearestRatio(req.body.ratio) };
     jobs = Array.from({ length: of }, (_, i) => {
-      const prompt = newDesignPrompt({ subject: text, style, teeColour, teeIsDark: Boolean(req.body.teeIsDark), variation: i + 1, of, oneLine: banner });
+      const prompt = newDesignPrompt({ subject, style, teeColour, teeIsDark: Boolean(req.body.teeIsDark), variation: i + 1, of, oneLine: banner });
       if (!banner) return generateImage({ prompt, ratio: nearestRatio(req.body.ratio), size: DESIGN_SIZE });
       return generateImage({ prompt, ratio: "21:9" }).catch((err) => (err?.status === 400 ? generateImage({ prompt, ratio: "16:9" }) : Promise.reject(err)));
     });
@@ -502,13 +529,37 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
       }),
     );
   }
+  // Halftone: the smooth cut-outs become dots; each smooth one is kept too (My pictures `source`) for later changes
+  let sources = [];
+  if (halftone) {
+    const smooth = cut;
+    // (the customer's own words come too: a photo's "one colour cream halftone" — the request's text is only the style)
+    const words = [basePic?.about, text, String(req.body.asked || "").slice(0, 300)].filter(Boolean).join(", ");
+    cut = await Promise.all(
+      smooth.map((c) =>
+        c.cut
+          ? halftoneDesign(c.buffer, { teeIsDark: Boolean(req.body.teeIsDark), words }).catch((err) => {
+              console.error("[ai] halftone dots not made:", err?.message || err);
+              return c;
+            })
+          : c,
+      ),
+    );
+    sources = await Promise.all(smooth.map((c, i) => (cut[i] !== c ? uploadFile(c.buffer, c.mime, "ai-designs").then((u) => u.url) : null)));
+  }
   const stored = await Promise.all(cut.map((c) => uploadFile(c.buffer, c.mime, "ai-designs")));
+  // the style this picture is listed with (a halftone picture whose dots were taken off is no longer one)
+  const madeStyle = (i) => {
+    if (halftone) return sources[i] ? HALFTONE_STYLE : "";
+    const st = fromPhoto ? req.body.artStyle : AI_STYLES[req.body.style] ? req.body.style : "";
+    return st === HALFTONE_STYLE ? "" : st;
+  };
 
   await AiUsage.create({
     user: req.user._id,
     kind: copying ? "copy" : inspired ? "inspired" : fixing ? "fix" : fromPhoto ? "photo" : changing ? "change" : "new",
     prompt: text.slice(0, PROMPT_MAX),
-    style: fromPhoto ? req.body.artStyle : changing || copying ? undefined : req.body.style,
+    style: halftone ? HALFTONE_STYLE : fromPhoto ? req.body.artStyle : changing || copying ? undefined : req.body.style,
     images: made.length,
     // (Google's 4K pictures at the 4K price, 15 Nov 2026; the one-line banner lettering is still drawn at 1K)
     costInr: Math.round(made.length * (byGrok ? settings.grokPricePerImageInr : banner ? settings.pricePerImageInr : designPictureCost(settings)) * 100) / 100,
@@ -527,7 +578,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
         : changing
           ? [await wasAbout(req.body.baseUrl), text].filter(Boolean).join(", ")
           : text;
-  await rememberPictures(req.user._id, stored.map((s, i) => ({ url: s.url, kind: "ai", about, style: fromPhoto ? req.body.artStyle : AI_STYLES[req.body.style] ? req.body.style : "", width: cut[i].width, height: cut[i].height })));
+  await rememberPictures(req.user._id, stored.map((s, i) => ({ url: s.url, kind: "ai", about, style: madeStyle(i), source: sources[i] || "", width: cut[i].width, height: cut[i].height })));
   res.status(201).json({ images: stored.map((s, i) => ({ url: s.url, width: cut[i].width, height: cut[i].height })), left: Math.max(0, settings.dailyPerUser - used - made.length) });
 });
 

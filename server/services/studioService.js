@@ -19,7 +19,7 @@ import path from "path";
 import sharp from "sharp";
 import GarmentType from "../models/garmentTypeModel.js";
 import AiUsage from "../models/aiUsageModel.js";
-import { AI_STYLES, aiImageConfigured, aiImageModel, generateImage, nearestRatio } from "./aiImageService.js";
+import { PLAIN_AI_STYLES, aiImageConfigured, aiImageModel, generateImage, nearestRatio } from "./aiImageService.js";
 import { xaiConfigured, xaiEditImage, xaiModel, xaiNewImage } from "./xaiImageService.js";
 import { cutOutPlainBackground, KEY_BACKGROUND } from "./cutoutService.js";
 import { fitCopyToSheet } from "./alignCopy.js";
@@ -75,7 +75,7 @@ export const KINDS = {
 // The looks the admin can pick from. The first ones are the design room's styles; the rest are what the client's
 // example tees look like (bootleg poster, vintage photo print, halftone...). "" = the admin's words decide.
 export const LOOKS = {
-  ...AI_STYLES,
+  ...PLAIN_AI_STYLES,
   "Bootleg poster": "1990s bootleg rap-tee poster: a collage of photo-like portraits with heavy contrast and film grain, bold condensed title lettering, dates or a tracklist in small type, dark moody colours with one bright accent",
   "Vintage photo print": "a faded vintage photo print with washed colours, soft film grain, worn edges and a distressed, cracked-ink feel",
   "Halftone comic": "halftone dot shading like an old comic or screen print, thick black outlines, 3–4 flat spot colours",

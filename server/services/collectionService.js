@@ -34,7 +34,7 @@ import ArtCategory from "../models/artCategoryModel.js";
 import AiUsage from "../models/aiUsageModel.js";
 import AiChatUsage from "../models/aiChatUsageModel.js";
 import { askGrounded, askJson, askJsonWithImage, aiTextConfigured } from "./aiTextService.js";
-import { AI_STYLES, aiImageConfigured, aiImageModel, generateImage, nearestRatio, newDesignPrompt } from "./aiImageService.js";
+import { PLAIN_AI_STYLES as AI_STYLES, aiImageConfigured, aiImageModel, generateImage, nearestRatio, newDesignPrompt } from "./aiImageService.js";
 import { xaiConfigured, xaiModel, xaiNewImage } from "./xaiImageService.js";
 import { cutOutPlainBackground } from "./cutoutService.js";
 import { uploadFile, localFilePath } from "../utils/imageStorage.js";

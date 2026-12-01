@@ -656,7 +656,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
   const makePhoto = (i, plan) => {
     if (thinking || working) return;
     setMessages((all) => [...all.map((x, n) => (n === i ? { ...x, photoPlan: plan, done: true } : x.chips ? { ...x, done: true } : x)), { from: "me", text: "Make it" }]);
-    const a = { type: "photoMake", job: plan.job, areaKey: plan.areaKey, areaKeys: plan.areaKeys || [], style: plan.style, change: plan.change, subject: plan.subject, design: plan.design, words: plan.words, cutOut: plan.cutOut, enhance: !!plan.enhance };
+    const a = { type: "photoMake", job: plan.job, areaKey: plan.areaKey, areaKeys: plan.areaKeys || [], style: plan.style, change: plan.change, subject: plan.subject, design: plan.design, words: plan.words, cutOut: plan.cutOut, enhance: !!plan.enhance, asked: plan.asked || "" };
     run(a, waitFor(a));
   };
   // "Make all" on the plan for several photos (17 Nov 2026): each photo that is used, made like "Make it" makes one

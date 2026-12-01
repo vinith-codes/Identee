@@ -18,13 +18,15 @@ export const STYLE_INFO = {
   "Pop art": ["Comic dots, bold colours", "linear-gradient(135deg,#FFD23F,#EE4266)"],
   Mandala: ["Fine Indian patterns", "linear-gradient(135deg,#F4C095,#7A1F5C)"],
   "Pixel art": ["8-bit video-game pixels", "linear-gradient(135deg,#6EE7F9,#4338CA)"],
+  // (1 Dec 2026) real printed dots, made after the drawing (server/services/halftoneArt.js)
+  Halftone: ["Printed dots, like a screen print", "radial-gradient(circle at 30% 30%,#F2E9D2 0 18%,transparent 19%),radial-gradient(circle at 70% 70%,#F2E9D2 0 12%,transparent 13%),linear-gradient(135deg,#3A3A38,#111111)"],
 };
 
 // the groups under "More styles" on the Draw card (any style not listed here goes under "Drawn")
 export const STYLE_GROUPS = [
   ["Drawn", ["Bold mascot", "Cartoon", "Anime", "Minimal line art", "Watercolour", "Pop art", "Pixel art"]],
   ["Real-looking", ["Realistic", "Detailed art"]],
-  ["Street & retro", ["Graffiti", "Vintage distressed", "Retro badge"]],
+  ["Street & retro", ["Halftone", "Graffiti", "Vintage distressed", "Retro badge"]],
   ["Ethnic & words", ["Mandala", "Hand lettering"]],
 ];
 
@@ -34,11 +36,13 @@ export const styleSample = (name) => (SAMPLES.has(name) ? `/styles/${name.toLowe
 
 // A style the customer named in their own words ("a realistic tiger", "cartoon of my dog"), else null.
 const STYLE_WORDS = [
+  // (1 Dec 2026) "halftone" first: "an anime girl in halftone" is a Halftone design (the word used to mean Pop art)
+  ["Halftone", /\bhalf[\s-]?tones?\b|\bben.?day\b|\bdot (art|shading)\b/],
   // (the six added on 23 Oct 2026 come first: "anime" used to mean Cartoon, "vintage" Retro badge)
   ["Anime", /\b(anime|manga|naruto|one piece|dragon ball|goku)\b/],
   ["Graffiti", /\b(graffiti|street.?art|spray.?paint\w*)\b/],
   ["Pixel art", /\b(pixel\w*|8.?bit|16.?bit|minecraft|retro game)\b/],
-  ["Pop art", /\b(pop.?art|halftone|comic.?book)\b/],
+  ["Pop art", /\b(pop.?art|comic.?book)\b/],
   ["Mandala", /\b(mandala|ethnic|rangoli|paisley|kolam|traditional pattern)\b/],
   ["Vintage distressed", /\b(distressed|faded|worn|grunge|cracked)\b/],
   ["Realistic", /\b(realistic|real|photo-?real\w*|lifelike|life-like|like a (real )?photo)\b/],
@@ -73,6 +77,7 @@ const RELATED = {
   "Pop art": ["Cartoon", "Graffiti", "Anime"],
   Mandala: ["Minimal line art", "Watercolour", "Detailed art"],
   "Pixel art": ["Cartoon", "Pop art", "Anime"],
+  Halftone: ["Pop art", "Vintage distressed", "Realistic"],
 };
 const POPULAR = ["Bold mascot", "Cartoon", "Detailed art", "Realistic"];
 

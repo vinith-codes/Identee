@@ -200,4 +200,4 @@ export const jobWords = (it) =>
   : `A new design from it${it.subject && !it.subject.startsWith(SAME_THEME) ? `: ${it.subject}` : ""}`;
 
 // one plan row as the act the page already knows ("Make it" on a one-photo plan) — with its own photo
-export const makeActFor = (it) => ({ type: "photoMake", job: it.job, photo: it.photo, areaKey: it.areaKeys[0] || null, areaKeys: it.areaKeys, style: it.style, change: it.change, subject: it.subject, design: it.design, words: it.words || [], cutOut: it.cutOut, enhance: !!it.enhance });
+export const makeActFor = (it) => ({ type: "photoMake", job: it.job, photo: it.photo, areaKey: it.areaKeys[0] || null, areaKeys: it.areaKeys, style: it.style, change: it.change, subject: it.subject, design: it.design, words: it.words || [], cutOut: it.cutOut, enhance: !!it.enhance, asked: it.asked || "" });

@@ -49,3 +49,15 @@ test("only styles the server offers, and fewer than four when it offers fewer", 
   assert.deepEqual(topStyles(["Cartoon", "Realistic"], "Cartoon", ""), ["Cartoon", "Realistic"]);
   assert.equal(topStyles(ALL, "Unknown", "").length, 4);
 });
+
+test("Halftone (1 Dec 2026): the word picks it, before any other style it is mixed with; Pop art no longer takes it", () => {
+  const withHalftone = [...ALL, "Halftone"];
+  assert.equal(styleIn("a lion in halftone", withHalftone), "Halftone");
+  assert.equal(styleIn("half-tone portrait of my dad", withHalftone), "Halftone");
+  assert.equal(styleIn("an anime girl in half tone", withHalftone), "Halftone");
+  assert.equal(styleIn("pop art portrait", withHalftone), "Pop art");
+  assert.equal(styleIn("a lion in halftone", ALL), null); // (an older server without it: the Assistant decides)
+  assert.ok(STYLE_INFO.Halftone);
+  assert.ok(STYLE_GROUPS.some(([, list]) => list.includes("Halftone")));
+  assert.equal(topStyles(withHalftone, "Halftone", "").length, 4);
+});

@@ -11,6 +11,8 @@ const myPictureSchema = new mongoose.Schema(
     kind: { type: String, enum: ["ai", "photo"], default: "ai" },
     about: { type: String, default: "", maxlength: 300 }, // what was asked for ("a lion with a crown"), or "Your photo"
     style: { type: String, default: "", maxlength: 60 },
+    // (1 Dec 2026) a Halftone picture: its smooth copy before the dots — a change or a fix starts from it
+    source: { type: String, default: "" },
     width: { type: Number, default: 0 },
     height: { type: Number, default: 0 },
   },
