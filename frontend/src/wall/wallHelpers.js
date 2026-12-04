@@ -12,7 +12,9 @@ export const WALL_TABS = [
   { key: "liked", label: "Most liked" },
   { key: "following", label: "Following" },
 ];
-export const LIMITS = { title: 80, about: 300, tags: 5, comment: 300, boardName: 40, fileMb: 25, minSidePx: 600 };
+export const LIMITS = { title: 80, about: 300, tags: 5, comment: 300, boardName: 40, fileMb: 25, minSidePx: 600, printMb: 60 };
+// (4 Dec 2026) a Wall tee's print file must be 4K: at least 3,840 px on its longer side (server/services/wall.js FOUR_K)
+export const FOUR_K = 3840;
 
 /** How many columns of designs fit a page this wide (px): 2 on a phone, up to 5 on a wide screen. */
 export const columnsFor = (width) => (width >= 1320 ? 5 : width >= 1020 ? 4 : width >= 700 ? 3 : 2);
@@ -84,13 +86,52 @@ export function fileProblem(file) {
 /** …and once its size is known. */
 export const sizeProblem = (width, height) => (Math.max(width || 0, height || 0) < LIMITS.minSidePx ? `This picture is small (${Math.max(width || 0, height || 0)} px). Post one at least ${LIMITS.minSidePx} px on its longer side, so it prints well on a tee.` : "");
 
-/** What the post form still needs ("" = ready to send). */
-export function postProblem({ hasPicture, title, agree }) {
-  if (!hasPicture) return "Choose a picture.";
-  if (String(title || "").trim().length < 3) return "Give your design a title.";
-  if (!agree) return "Tick the box to let others put it on a tee.";
+/** A picked print file or tee picture, checked before it is sent ("" = fine). */
+export function wallFileProblem(file) {
+  if (!file) return "Choose a file.";
+  if (!/^image\/(png|jpe?g|webp)$/i.test(file.type || "") && !/\.(png|jpe?g|webp|jfif)$/i.test(file.name || "")) return "That is not a picture we can use. Choose a PNG, JPG or WebP.";
+  if (file.size > LIMITS.printMb * 1024 * 1024) return `This file is too large (over ${LIMITS.printMb} MB). Please save it smaller.`;
   return "";
 }
+/** A print file's size, checked: "" when it is 4K, else what the maker is told. */
+export const fourKProblem = (width, height) =>
+  Math.max(width || 0, height || 0) >= FOUR_K ? "" : `This print file is ${width || 0} × ${height || 0} px. Print files must be 4K: at least ${FOUR_K} px on the longer side.`;
+/** A 4K print file sent for a smaller picture: the same shape (within 3 %), so the print is not stretched. */
+export function sameShape(w1, h1, w2, h2, tolerance = 0.03) {
+  const a = Number(w1) / Number(h1);
+  const b = Number(w2) / Number(h2);
+  return a > 0 && b > 0 && Number.isFinite(a) && Number.isFinite(b) && Math.abs(a / b - 1) <= tolerance;
+}
+
+/**
+ * What the tee post form still needs ("" = ready to send).
+ * from "design": design (the checked My designs tee), prints ({ index: { url } }); from "own": garment, colour, sides
+ * ({ front: { mockup, print, position }, back: … }).
+ */
+export function teePostProblem({ from, design, prints = {}, garment, colour, sides = {}, title, agree }) {
+  if (from === "design") {
+    if (!design) return "Choose one of your designs.";
+    const need = (design.pictures || []).filter((p) => !p.fourK && !prints[p.index]?.url);
+    if (need.length) return need.length === 1 ? "Send the 4K print file for the picture marked below." : `Send the 4K print files for the ${need.length} pictures marked below.`;
+  } else {
+    if (!garment) return "Choose the tee style.";
+    if (!colour) return "Choose the tee colour.";
+    const used = Object.entries(sides).filter(([, s]) => s?.mockup || s?.print);
+    if (!used.some(([, s]) => s.print)) return "Add at least one side: a picture of the tee and its 4K print file.";
+    for (const [side, s] of used) {
+      if (!s.mockup) return `Add a picture of the tee's ${side}.`;
+      if (!s.print) return `Add the 4K print file for the ${side}.`;
+      if (!s.position) return `Choose where the ${side} print goes.`;
+    }
+  }
+  if (String(title || "").trim().length < 3) return "Give your tee a title.";
+  if (!agree) return "Tick the box to let others order this tee.";
+  return "";
+}
+
+/** The sizes a buyer picked ({ M: 2, L: 0 }) as the cart wants them: [{ size, qty }], in the tee's size order. */
+export const pickedSizes = (qtys, sizes = []) =>
+  sizes.map((size) => ({ size, qty: Math.max(0, Math.min(99, Math.floor(Number(qtys?.[size]) || 0))) })).filter((x) => x.qty > 0);
 
 /** The feed's address for a tab, a search and a tag (so a view can be shared, and Back returns to it). */
 export function wallAddress({ tab = "new", q = "", tag = "" } = {}) {

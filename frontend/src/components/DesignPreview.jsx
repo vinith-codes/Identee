@@ -123,9 +123,16 @@ export default function DesignPreview({ designId, onClose, extra }) {
               <Fact label="Elements" value={`${design.elements.length} (${design.elements.filter((e) => e.type === "text").length} text, ${design.elements.filter((e) => e.type === "image").length} image)`} />
               {design.orderedAt && <Fact label="Status" value="Ordered — locked" />}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                <Link to={`/customize/${design.garmentType}?design=${design._id}`} style={sx.btn}>
-                  {design.orderedAt ? "Edit as a new design" : "Open in design room"}
-                </Link>
+                {/* (4 Dec 2026) a tee from the IDENTEE Wall can't be changed: its page instead */}
+                {design.fromWall ? (
+                  <Link to={`/wall/d/${design.fromWall}`} style={sx.btn}>
+                    See it on the IDENTEE Wall
+                  </Link>
+                ) : (
+                  <Link to={`/customize/${design.garmentType}?design=${design._id}`} style={sx.btn}>
+                    {design.orderedAt ? "Edit as a new design" : "Open in design room"}
+                  </Link>
+                )}
               </div>
             </dl>
           </div>

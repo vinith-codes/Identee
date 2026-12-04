@@ -1,9 +1,7 @@
 import asyncHandler from "express-async-handler";
 import mongoose from "mongoose";
-import sharp from "sharp";
 import Setting from "../models/settingModel.js";
 import User from "../models/userModel.js";
-import MyPicture from "../models/myPictureModel.js";
 import WallPost from "../models/wallPostModel.js";
 import WallLike from "../models/wallLikeModel.js";
 import WallBoard from "../models/wallBoardModel.js";
@@ -11,10 +9,8 @@ import WallSave from "../models/wallSaveModel.js";
 import WallFollow from "../models/wallFollowModel.js";
 import WallComment from "../models/wallCommentModel.js";
 import WallReport from "../models/wallReportModel.js";
-import { localFilePath } from "../utils/imageStorage.js";
-import { createNotification } from "./notificationController.js";
-import { rememberPictures } from "./myPictureController.js";
-import { WALL_LIMITS, WALL_TABS, boardKey, cleanBoardName, cleanTags, cleanText, cleanTitle, feedFilter, feedSort, pageOf, publicName, publicUser, shownComment, shownPost, sizeCheck } from "../services/wall.js";
+import { teeShop } from "./wallTeeController.js";
+import { ON_WALL, WALL_LIMITS, WALL_TABS, boardKey, cleanBoardName, cleanText, feedFilter, feedSort, pageOf, publicUser, shownComment, shownPost } from "../services/wall.js";
 
 // IDENTEE Wall (4 Dec 2026) — see services/wall.js for what it is and its rules. The admin's side (approving designs
 // and comments, reports) is in wallAdminController.js.
@@ -52,30 +48,14 @@ async function pageOfPosts(filter, sort, query, viewer) {
   const [posts, total] = await Promise.all([WallPost.find(filter).sort(sort).skip(skip).limit(limit).populate("user", AUTHOR).lean(), WallPost.countDocuments(filter)]);
   return { items: await shownList(posts, viewer), total, page, pages: Math.max(1, Math.ceil(total / limit)) };
 }
-// an approved design by its id (404 in plain words); the owner and the team also get their own waiting / rejected ones
+// an approved tee by its id (404 in plain words); the owner and the team also get their own waiting / rejected ones.
+// (4 Dec 2026) the older picture posts are on the Wall for nobody but the team.
 async function findPost(req, res, { anyState = false } = {}) {
   if (!isId(req.params.id)) fail(res, 404, "That design is not on the Wall.");
   const post = await WallPost.findById(req.params.id).populate("user", AUTHOR);
   const own = post && req.user && String(post.user?._id || post.user) === String(req.user._id);
-  if (!post || (post.status !== "approved" && !(anyState && own) && !req.user?.isAdmin)) fail(res, 404, "That design is not on the Wall.");
+  if (!post || ((post.status !== "approved" || post.kind !== "tee") && !(anyState && own && post.kind === "tee") && !req.user?.isAdmin)) fail(res, 404, "That design is not on the Wall.");
   return post;
-}
-// the size of a stored picture, as it looks (a phone photo's own turn applied)
-async function pictureSize(url, req) {
-  try {
-    const file = localFilePath(url);
-    let meta;
-    if (file) meta = await sharp(file).metadata();
-    else {
-      const r = await fetch(/^https?:/.test(url) ? url : `${req.protocol}://${req.get("host")}${url.startsWith("/") ? "" : "/"}${url}`);
-      if (!r.ok) return null;
-      meta = await sharp(Buffer.from(await r.arrayBuffer())).metadata();
-    }
-    const turned = (meta.orientation || 1) >= 5;
-    return { width: turned ? meta.height : meta.width, height: turned ? meta.width : meta.height };
-  } catch {
-    return null;
-  }
 }
 // a board's count and cover, from what is saved on it now
 async function refreshBoard(boardId) {
@@ -110,7 +90,7 @@ export const listPosts = asyncHandler(async (req, res) => {
 // @route  GET /api/wall/tags
 // @access Public
 export const listTags = asyncHandler(async (req, res) => {
-  const rows = await WallPost.aggregate([{ $match: { status: "approved" } }, { $unwind: "$tags" }, { $group: { _id: "$tags", n: { $sum: 1 } } }, { $sort: { n: -1, _id: 1 } }, { $limit: 24 }]);
+  const rows = await WallPost.aggregate([{ $match: { ...ON_WALL } }, { $unwind: "$tags" }, { $group: { _id: "$tags", n: { $sum: 1 } } }, { $sort: { n: -1, _id: 1 } }, { $limit: 24 }]);
   res.json(rows.map((r) => ({ tag: r._id, count: r.n })));
 });
 
@@ -125,49 +105,24 @@ export const getPost = asyncHandler(async (req, res) => {
     shownList([post.toObject()], req.user),
     WallFollow.countDocuments({ following: authorId }),
     req.user ? WallFollow.exists({ follower: req.user._id, following: authorId }) : null,
-    WallPost.find({ status: "approved", _id: { $ne: post._id }, ...(post.tags.length ? { $or: [{ tags: { $in: post.tags } }, { user: authorId }] } : { user: authorId }) })
+    WallPost.find({ ...ON_WALL, _id: { $ne: post._id }, ...(post.tags.length ? { $or: [{ tags: { $in: post.tags } }, { user: authorId }] } : { user: authorId }) })
       .sort({ likes: -1, approvedAt: -1 })
       .limit(18)
       .populate("user", AUTHOR)
       .lean(),
   ]);
-  res.json({ post: list[0], maker: { ...publicUser(author), followers, followed: Boolean(followed), you: Boolean(req.user && String(authorId) === String(req.user._id)) }, more: await shownList(more, req.user) });
+  // a tee: what a buyer needs to order it (style, colour, price, sizes)
+  res.json({ post: list[0], shop: await teeShop(post), maker: { ...publicUser(author), followers, followed: Boolean(followed), you: Boolean(req.user && String(authorId) === String(req.user._id)) }, more: await shownList(more, req.user) });
 });
 
 /* ---------- posting ---------- */
-// @desc   Post a design: a picture sent now (field "picture"), or one of your own pictures (`url` from My pictures)
-// @route  POST /api/wall/posts   multipart or JSON: { title, about?, tags?, agree, url? }
-// @access Private — it waits for the admin before others see it
-export const createPost = asyncHandler(async (req, res) => {
-  const title = cleanTitle(req.body.title);
-  if (title.length < 3) fail(res, 400, "Give your design a title (at least 3 letters).");
-  // posting says others may print it on their tee ("Put this on my tee") — the customer has to agree to that
-  if (!["true", "1", "yes", "on", true].includes(req.body.agree)) fail(res, 400, "Tick the box to let others put this design on a tee.");
-  let image = req.file?.path || "";
-  if (!image) {
-    const url = String(req.body.url || "");
-    // one of this customer's own pictures only (My pictures) — never an address from somewhere else
-    if (!url || !(await MyPicture.exists({ user: req.user._id, url }))) fail(res, 400, "Choose a picture to post.");
-    image = url;
-  }
-  const since = new Date(Date.now() - DAY_MS);
-  if ((await WallPost.countDocuments({ user: req.user._id, createdAt: { $gte: since } })) >= WALL_LIMITS.postsPerDay) fail(res, 429, `You can post ${WALL_LIMITS.postsPerDay} designs a day. Post more tomorrow.`);
-  if (await WallPost.exists({ user: req.user._id, image, status: { $ne: "rejected" } })) fail(res, 409, "You already posted this picture.");
-  const size = await pictureSize(image, req);
-  const fits = sizeCheck(size?.width, size?.height);
-  if (!fits.ok) fail(res, 400, fits.why);
-  const post = await WallPost.create({ user: req.user._id, image, width: size.width, height: size.height, title, about: cleanText(req.body.about), tags: cleanTags(req.body.tags), status: "waiting" });
-  // (it is the customer's own picture: it is in My pictures too, to put on a tee of their own)
-  await rememberPictures(req.user._id, [{ url: image, kind: "photo", about: title, width: size.width, height: size.height }]);
-  await createNotification({ type: "NEW_WALL_POST", title: "New design on the Wall", message: `${publicName(req.user)} posted “${title}” — it waits for your approval.`, link: "/admin/wall" });
-  res.status(201).json({ post: shownPost(post.toObject(), { author: req.user, mine: true }) });
-});
+// (4 Dec 2026) posting a tee, and ordering one: wallTeeController.js
 
 // @desc   Your own designs, in every state (waiting, approved, not approved with the reason)
 // @route  GET /api/wall/mine
 // @access Private
 export const listMine = asyncHandler(async (req, res) => {
-  const posts = await WallPost.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(200).lean();
+  const posts = await WallPost.find({ user: req.user._id, kind: "tee" }).sort({ createdAt: -1 }).limit(200).lean();
   const flags = await viewerFlags(req.user._id, posts.map((p) => p._id));
   res.json(posts.map((p) => shownPost(p, { author: req.user, liked: flags.liked.has(String(p._id)), saved: flags.saved.has(String(p._id)), mine: true })));
 });
@@ -194,15 +149,6 @@ export const toggleLike = asyncHandler(async (req, res) => {
   const likes = await WallLike.countDocuments({ post: post._id });
   await WallPost.updateOne({ _id: post._id }, { $set: { likes } }, { timestamps: false });
   res.json({ liked: !had, likes });
-});
-
-// @desc   "Put this on my tee" was pressed: the picture to put on, counted
-// @route  POST /api/wall/posts/:id/make
-// @access Public
-export const makeFromPost = asyncHandler(async (req, res) => {
-  const post = await findPost(req, res);
-  await WallPost.updateOne({ _id: post._id }, { $inc: { made: 1 } }, { timestamps: false });
-  res.json({ picture: { url: post.image, width: post.width, height: post.height, about: post.title, wall: String(post._id) } });
 });
 
 /* ---------- boards ---------- */
@@ -272,7 +218,7 @@ export const getBoard = asyncHandler(async (req, res) => {
   const { page, limit, skip } = pageOf(req.query);
   const saved = await WallSave.find({ board: board._id }).sort({ createdAt: -1 }).select("post").lean();
   const ids = saved.map((s) => s.post);
-  const posts = await WallPost.find({ _id: { $in: ids }, status: "approved" }).populate("user", AUTHOR).lean();
+  const posts = await WallPost.find({ _id: { $in: ids }, ...ON_WALL }).populate("user", AUTHOR).lean();
   const byId = new Map(posts.map((p) => [String(p._id), p]));
   const inOrder = ids.map((id) => byId.get(String(id))).filter(Boolean);
   res.json({ board: { ...shownBoard(board), mine: Boolean(mine), by: publicUser(board.user) }, items: await shownList(inOrder.slice(skip, skip + limit), req.user), total: inOrder.length, page, pages: Math.max(1, Math.ceil(inOrder.length / limit)) });
@@ -322,7 +268,7 @@ export const getMaker = asyncHandler(async (req, res) => {
   if (!user) fail(res, 404, "That maker is not on the Wall.");
   const you = Boolean(req.user && String(req.user._id) === String(user._id));
   const [posts, followers, following, followed, boards] = await Promise.all([
-    WallPost.countDocuments({ user: user._id, status: "approved" }),
+    WallPost.countDocuments({ user: user._id, ...ON_WALL }),
     WallFollow.countDocuments({ following: user._id }),
     WallFollow.countDocuments({ follower: user._id }),
     req.user && !you ? WallFollow.exists({ follower: req.user._id, following: user._id }) : null,

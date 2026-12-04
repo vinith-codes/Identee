@@ -162,6 +162,11 @@ export const uploadDesignFile = [withErrors(designUpload.single("design"), `This
 // A design posted on IDENTEE Wall (4 Dec 2026): a real picture, the same size limit as a customer's own artwork.
 // (A post may also be one of the customer's own stored pictures, sent as its address: then there is no file.)
 export const uploadWallPicture = [withErrors(designUpload.single("picture"), `This picture is too large (over ${DESIGN_MAX_MB} MB). Please choose a smaller one.`), realPictures, storeFiles];
+// (4 Dec 2026) a Wall tee's file — a 4K print file or a picture of the tee — read and checked here, kept by the Wall
+// controller in the customer's own folder (a 4K PNG with see-through parts can be large: up to 60 MB)
+export const WALL_FILE_MAX_MB = 60;
+const wallFileUpload = multer({ storage: multer.memoryStorage(), fileFilter, limits: { fileSize: WALL_FILE_MAX_MB * 1024 * 1024 } });
+export const readWallFile = [withErrors(wallFileUpload.single("file"), `This file is too large (over ${WALL_FILE_MAX_MB} MB). Please save it smaller (a PNG at 4K is usually 10–40 MB).`), realPictures];
 // Settings — store logo / favicon
 export const uploadSettingsAsset = pipeline(upload.single("settingsAsset"));
 // Customizer garment photos (Admin → Garment Photos)

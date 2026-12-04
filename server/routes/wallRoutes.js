@@ -2,8 +2,9 @@ import express from "express";
 import { protect, admin } from "../middleware/authMiddleware.js";
 import optionalAuth from "../middleware/optionalAuthMiddleware.js";
 import rateLimit from "../middleware/rateLimit.js";
-import { uploadWallPicture } from "../multer/multer.js";
-import { addComment, createBoard, createPost, getBoard, getMaker, getPost, listBoards, listComments, listMakerPosts, listMine, listPosts, listTags, makeFromPost, removeBoard, removeComment, removePost, reportPost, savePost, toggleFollow, toggleLike, unsavePost, updateBoard, wallGate } from "../controllers/wallController.js";
+import { readWallFile } from "../multer/multer.js";
+import { addComment, createBoard, getBoard, getMaker, getPost, listBoards, listComments, listMakerPosts, listMine, listPosts, listTags, removeBoard, removeComment, removePost, reportPost, savePost, toggleFollow, toggleLike, unsavePost, updateBoard, wallGate } from "../controllers/wallController.js";
+import { checkDesign, copyTee, createTeePost, uploadWallFile } from "../controllers/wallTeeController.js";
 import { adminCheckComment, adminCheckPost, adminClearReport, adminListComments, adminListPosts, adminListReports, adminRemovePost, wallCounts } from "../controllers/wallAdminController.js";
 
 // IDENTEE Wall (4 Dec 2026): customers post designs; everyone browses, likes, saves to boards, follows, comments —
@@ -39,11 +40,14 @@ router.put("/boards/:id", protect, wallGate, perMinute(30), updateBoard);
 router.delete("/boards/:id", protect, wallGate, removeBoard);
 
 // a design
-router.post("/posts", protect, wallGate, perMinute(6), uploadWallPicture, createPost);
+// (4 Dec 2026) a tee: its files first (4K print files, pictures of the tee), then the post itself
+router.post("/files", protect, wallGate, perMinute(30), readWallFile, uploadWallFile);
+router.get("/designs/:id", protect, wallGate, perMinute(30), checkDesign);
+router.post("/posts", protect, wallGate, perMinute(6), createTeePost);
 router.get("/posts/:id", optionalAuth, wallGate, getPost);
 router.delete("/posts/:id", protect, wallGate, removePost);
 router.post("/posts/:id/like", protect, wallGate, perMinute(90), toggleLike);
-router.post("/posts/:id/make", optionalAuth, wallGate, rateLimit({ windowMs: 60_000, max: 30, message: SLOW }), makeFromPost);
+router.post("/posts/:id/copy", protect, wallGate, perMinute(30), copyTee); // Add to cart / Buy now: the buyer's own copy
 router.post("/posts/:id/save", protect, wallGate, perMinute(60), savePost);
 router.delete("/posts/:id/save/:board", protect, wallGate, unsavePost);
 router.get("/posts/:id/comments", optionalAuth, wallGate, listComments);

@@ -151,6 +151,11 @@ const customizationSchema = new mongoose.Schema(
     hiddenAt: { type: Date, default: null }, // "deleted" by the customer but kept for an order
     // a copy of a Shop your IDENTEE design (ReadyDesign), made when the customer bought it (25 Oct 2026)
     fromReady: { type: mongoose.Schema.Types.ObjectId, ref: "ReadyDesign", default: null },
+    // (4 Dec 2026) a tee from the IDENTEE Wall: the post's own locked copy (wallSource, owned by the maker, hidden) or a
+    // buyer's copy of it. Either way it can't be changed — the buyer only picks sizes — and the buyer is never sent its
+    // print files. No defaults, so every other design is stored and read back exactly as before.
+    fromWall: { type: mongoose.Schema.Types.ObjectId, ref: "WallPost", default: undefined },
+    wallSource: { type: Boolean, default: undefined },
     elements: {
       type: [elementSchema],
       validate: (v) => Array.isArray(v) && v.length > 0,

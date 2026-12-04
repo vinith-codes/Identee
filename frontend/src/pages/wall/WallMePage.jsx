@@ -63,7 +63,7 @@ export default function WallMePage() {
           </div>
           <div className="wl-actions">
             <button type="button" className="wl-btn gold" onClick={() => setPosting(true)}>
-              {Icons.plus} Post a design
+              {Icons.plus} Post a tee
             </button>
             <button type="button" className="wl-btn" onClick={() => setMaking(true)}>
               New board
@@ -93,9 +93,9 @@ export default function WallMePage() {
             {posts && !posts.length ? (
               <div className="wl-empty">
                 <h2>You haven’t posted a design yet</h2>
-                <p>Post one — once our team approves it, everyone can see it, save it and put it on a tee.</p>
+                <p>Post a tee you designed — once our team approves it, everyone can see it, save it and order it. We email you when someone adds it to their cart or orders it.</p>
                 <button type="button" className="wl-btn gold" onClick={() => setPosting(true)}>
-                  {Icons.plus} Post a design
+                  {Icons.plus} Post a tee
                 </button>
               </div>
             ) : (

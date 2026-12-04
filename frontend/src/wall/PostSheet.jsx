@@ -1,68 +1,344 @@
-// IDENTEE Wall (4 Dec 2026) — "Post a design": a picture from the phone or one of the customer's own pictures (the
-// ones they made or brought in the Design Room), a title, tags, and the tick that others may put it on a tee. It then
-// waits for the admin's approval.
+// IDENTEE Wall — "Post a tee" (4 Dec 2026). The owner: "the uploaders can only upload the mock t-shirts with their
+// designs … they send all the designs needed for printing to us". Two ways:
+//   - From My designs: a tee made in Create your IDENTEE. Its pictures are the Design Room's; any picture on it that is
+//     not 4K needs its 4K print file (the same picture, bigger).
+//   - My own tee pictures: the style and colour, then for the front and/or back a picture of the tee, the 4K print file
+//     and where it prints.
+// Everyone else sees only the tee's pictures and orders it as it is; the print files go only to the IDENTEE team.
+// It then waits for the admin's approval.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { imageUrl } from "../utils/imageUrl";
 import wallService, { wallError } from "../services/wallService";
-import myPicturesService from "../services/myPicturesService";
-import { LIMITS, MY_WALL, fileProblem, postProblem, sizeProblem, tagsFrom } from "./wallHelpers";
+import customizationService from "../services/customizationService";
+import garmentTypeService from "../services/garmentTypeService";
+import { FOUR_K, LIMITS, MY_WALL, fourKProblem, sameShape, sizeProblem, tagsFrom, teePostProblem, wallFileProblem } from "./wallHelpers";
 import { Sheet } from "./WallBits";
 
-export default function PostSheet({ onClose, onPosted }) {
-  const [from, setFrom] = useState("file"); // "file" | "mine"
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState("");
-  const [mine, setMine] = useState(null);
-  const [picked, setPicked] = useState(null);
+const SIDE_WORDS = { front: "Front", back: "Back", left: "Left sleeve", right: "Right sleeve" };
+
+// a picked file's size in px, read in the browser before it is sent (null: it can't be opened)
+const sizeOfFile = (file) =>
+  new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight, preview: url });
+    img.onerror = () => (URL.revokeObjectURL(url), resolve(null));
+    img.src = url;
+  });
+
+/**
+ * One file for the tee, sent as soon as it is picked.
+ * kind: "print" (4K, private) | "mockup" (a picture of the tee); check(size) → words when it can't be used;
+ * value: { url, width, height, preview }; onChange(value | null)
+ */
+function FileBox({ kind, label, hint, value, check, onChange, compact = false }) {
+  const input = useRef(null);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(null); // 0–1 while sending
+  const take = async (file) => {
+    if (!file) return;
+    setError("");
+    const wrong = wallFileProblem(file);
+    if (wrong) return setError(wrong);
+    const size = await sizeOfFile(file);
+    if (!size) return setError("This file is damaged and can’t be opened. Please choose another one.");
+    const problem = (kind === "print" ? fourKProblem(size.width, size.height) : sizeProblem(size.width, size.height)) || check?.(size) || "";
+    if (problem) {
+      URL.revokeObjectURL(size.preview);
+      return setError(problem);
+    }
+    setSent(0);
+    try {
+      const r = await wallService.sendFile(file, kind, setSent);
+      onChange({ url: r.url, width: r.width, height: r.height, preview: size.preview, name: file.name, alpha: r.alpha });
+    } catch (err) {
+      URL.revokeObjectURL(size.preview);
+      setError(wallError(err, "The file could not be sent. Please try again."));
+    } finally {
+      setSent(null);
+    }
+  };
+  return (
+    <div className={`wl-file${compact ? " compact" : ""}`}>
+      {label && <span className="wl-label">{label}</span>}
+      {value ? (
+        <div className="wl-file-done">
+          <img src={value.preview || imageUrl(value.url, 240)} alt="" />
+          <span>
+            <b>{kind === "print" ? "4K print file ✓" : "Tee picture ✓"}</b>
+            <small>
+              {value.width} × {value.height} px{kind === "print" && value.alpha === false ? " · no see-through background" : ""}
+            </small>
+          </span>
+          <button type="button" className="wl-btn small" onClick={() => (setError(""), onChange(null))}>
+            Change
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="wl-drop small" onClick={() => input.current?.click()} disabled={sent !== null}>
+          {sent !== null ? (
+            <>
+              <b>Sending… {Math.round(sent * 100)}%</b>
+              <span className="wl-bar2" aria-hidden="true">
+                <i style={{ width: `${Math.round(sent * 100)}%` }} />
+              </span>
+            </>
+          ) : (
+            <>
+              <b>{kind === "print" ? "Choose the 4K print file" : "Choose a picture of the tee"}</b>
+              {hint && <small>{hint}</small>}
+            </>
+          )}
+        </button>
+      )}
+      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => (take(e.target.files?.[0]), (e.target.value = ""))} />
+      {error && (
+        <p className="wl-err" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ---------- from My designs ---------- */
+function FromDesign({ startId, design, setDesign, prints, setPrints }) {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    customizationService
+      .listMyDesigns()
+      .then((all) => alive && setList((Array.isArray(all) ? all : []).filter((d) => (d.mockups?.front || d.mockups?.back) && !d.playerCount)))
+      .catch(() => alive && setList([]));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const pick = async (id) => {
+    if (busy) return;
+    setBusy(id);
+    setError("");
+    try {
+      const d = await wallService.checkDesign(id);
+      setDesign(d);
+      setPrints({});
+    } catch (err) {
+      setError(wallError(err, "That design could not be opened."));
+    } finally {
+      setBusy("");
+    }
+  };
+  const started = useRef(false);
+  useEffect(() => {
+    if (startId && !started.current) {
+      started.current = true;
+      pick(startId);
+    }
+  }, [startId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (design)
+    return (
+      <div className="wl-tee-check">
+        <div className="wl-row" style={{ alignItems: "center", marginBottom: 10 }}>
+          <b style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{design.name || "My design"}</b>
+          <button type="button" className="wl-btn small" onClick={() => (setDesign(null), setPrints({}))}>
+            Choose another
+          </button>
+        </div>
+        <div className="wl-sides" aria-label="The tee’s pictures — what everyone sees">
+          {["front", "back", "left", "right"]
+            .filter((s) => design.mockups?.[s])
+            .map((s) => (
+              <figure key={s}>
+                <img src={imageUrl(design.mockups[s], 300)} alt={`${SIDE_WORDS[s]} of the tee`} />
+                <figcaption>{SIDE_WORDS[s]}</figcaption>
+              </figure>
+            ))}
+        </div>
+        {design.posted && (
+          <p className="wl-note" role="status">
+            You already posted this design. <Link to={`/wall/d/${design.posted.id}`}>See it</Link>
+          </p>
+        )}
+        <p className="wl-label" style={{ margin: "14px 0 6px" }}>
+          Print files (only our team sees these)
+        </p>
+        {design.pictures.length === 0 && <p className="wl-fine">This tee has only words — they print sharp at any size, so there is nothing to send.</p>}
+        {design.pictures.map((p) => (
+          <div className="wl-print-row" key={p.index}>
+            <img src={imageUrl(p.url, 160)} alt="" />
+            <div>
+              <b>
+                {SIDE_WORDS[p.side] || "Picture"}
+                {p.place ? ` · ${p.place}` : ""}
+              </b>
+              <small>
+                {p.width} × {p.height} px · {p.fourK ? "4K ✓ — nothing to send" : "not 4K — send its 4K print file"}
+              </small>
+              {!p.fourK && (
+                <FileBox
+                  kind="print"
+                  compact
+                  hint={`The same picture, at least ${FOUR_K} px on the longer side. PNG with a see-through background is best.`}
+                  value={prints[p.index] || null}
+                  check={(s) => (sameShape(s.width, s.height, p.srcWidth, p.srcHeight) ? "" : `This file is a different shape (${s.width} × ${s.height}) from the picture on the tee (${p.srcWidth} × ${p.srcHeight}). Send the same picture, only bigger.`)}
+                  onChange={(v) => setPrints((cur) => ({ ...cur, [p.index]: v }))}
+                />
+              )}
+            </div>
+          </div>
+        ))}
+        {design.words > 0 && design.pictures.length > 0 && <p className="wl-fine">Words on the tee print sharp at any size — nothing to send for them.</p>}
+      </div>
+    );
+  return (
+    <>
+      {error && (
+        <p className="wl-err" role="alert">
+          {error}
+        </p>
+      )}
+      {list === null ? (
+        <div className="wl-skel" style={{ height: 110, marginBottom: 14 }} />
+      ) : list.length ? (
+        <div className="wl-mine tees" style={{ marginBottom: 14 }} role="listbox" aria-label="My designs">
+          {list.map((d) => (
+            <button type="button" key={d._id} role="option" aria-selected={false} aria-label={d.name || "My design"} onClick={() => pick(d._id)} disabled={Boolean(busy)}>
+              <img src={imageUrl(d.mockups.front || d.mockups.back, 240)} alt="" loading="lazy" />
+              <span>{busy === d._id ? "Opening…" : d.name || "My design"}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="wl-fine">
+          You have no saved tees yet. Make one in <Link to="/customize/oversized-tee">Create your IDENTEE</Link> and save it — or choose “My own tee pictures”.
+        </p>
+      )}
+    </>
+  );
+}
+
+/* ---------- the maker's own tee ---------- */
+function FromOwn({ garment, setGarment, colour, setColour, sides, setSides }) {
+  const [garments, setGarments] = useState(null);
+  const [positions, setPositions] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    garmentTypeService
+      .getGarmentTypes()
+      .then((all) => {
+        if (!alive) return;
+        const list = (Array.isArray(all) ? all : []).filter((g) => g?.key && g.isActive !== false && !g.comingSoon && (g.colors || []).some((c) => !c.shopOnly));
+        setGarments(list);
+        if (!garment && list.length) setGarment(list.find((g) => g.key === "oversized-tee")?.key || list[0].key);
+      })
+      .catch(() => alive && setGarments([]));
+    return () => {
+      alive = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!garment) return undefined;
+    let alive = true;
+    customizationService
+      .getPrintPositions(garment)
+      .then((r) => alive && setPositions(Array.isArray(r?.positions) ? r.positions : []))
+      .catch(() => alive && setPositions([]));
+    return () => {
+      alive = false;
+    };
+  }, [garment]);
+  const g = (garments || []).find((x) => x.key === garment);
+  const colours = (g?.colors || []).filter((c) => !c.shopOnly);
+  const setSide = (side, change) => setSides((cur) => ({ ...cur, [side]: { ...(cur[side] || {}), ...change } }));
+  if (garments === null) return <div className="wl-skel" style={{ height: 120, marginBottom: 14 }} />;
+  return (
+    <>
+      <div className="wl-field">
+        <label htmlFor="wl-garment">Tee style</label>
+        <select
+          id="wl-garment"
+          value={garment}
+          onChange={(e) => {
+            setGarment(e.target.value);
+            setColour("");
+            setSides((cur) => Object.fromEntries(Object.entries(cur).map(([k, v]) => [k, { ...v, position: "" }])));
+          }}
+        >
+          {garments.map((x) => (
+            <option key={x.key} value={x.key}>
+              {x.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="wl-field">
+        <span className="wl-label">Tee colour{colour ? `: ${colours.find((c) => c.slug === colour)?.name || ""}` : ""}</span>
+        <div className="wl-colours" role="radiogroup" aria-label="Tee colour">
+          {colours.map((c) => (
+            <button type="button" key={c.slug} role="radio" aria-checked={colour === c.slug} aria-label={c.name} title={c.name} className={colour === c.slug ? "on" : ""} style={{ background: c.hex }} onClick={() => setColour(c.slug)} />
+          ))}
+        </div>
+      </div>
+      {["front", "back"].map((side) => {
+        const s = sides[side] || {};
+        const places = positions.filter((p) => p.side === side);
+        return (
+          <fieldset className="wl-side" key={side}>
+            <legend>
+              {SIDE_WORDS[side]} {side === "back" ? <small>(optional)</small> : null}
+            </legend>
+            <div className="wl-side-files">
+              <FileBox kind="mockup" label="Picture of the tee" hint="What everyone sees" value={s.mockupFile || null} onChange={(v) => setSide(side, { mockup: v?.url || "", mockupFile: v })} />
+              <FileBox kind="print" label="4K print file" hint={`At least ${FOUR_K} px · only our team sees it`} value={s.printFile || null} onChange={(v) => setSide(side, { print: v?.url || "", printFile: v })} />
+            </div>
+            <div className="wl-field" style={{ marginBottom: 0 }}>
+              <label htmlFor={`wl-place-${side}`}>Where it prints</label>
+              <select id={`wl-place-${side}`} value={s.position || ""} onChange={(e) => setSide(side, { position: e.target.value })}>
+                <option value="">Choose a place…</option>
+                {places.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                    {p.cmBySize?.M ? ` — up to ${p.cmBySize.M[0]} × ${p.cmBySize.M[1]} cm` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </fieldset>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * @param startDesign a My designs design to start with (My designs → "Post to the Wall")
+ */
+export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
+  const [from, setFrom] = useState("design"); // "design" | "own"
+  const [design, setDesign] = useState(null);
+  const [prints, setPrints] = useState({});
+  const [garment, setGarment] = useState("");
+  const [colour, setColour] = useState("");
+  const [sides, setSides] = useState({});
   const [title, setTitle] = useState("");
   const [about, setAbout] = useState("");
   const [tags, setTags] = useState("");
   const [agree, setAgree] = useState(false);
-  const [over, setOver] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(0);
   const [done, setDone] = useState(null);
-  const input = useRef(null);
 
-  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
-  useEffect(() => {
-    if (from !== "mine" || mine) return undefined;
-    let alive = true;
-    myPicturesService
-      .list()
-      .then((list) => alive && setMine(Array.isArray(list) ? list : []))
-      .catch(() => alive && setMine([]));
-    return () => {
-      alive = false;
-    };
-  }, [from, mine]);
-
-  const take = (f) => {
-    setError("");
-    const wrong = fileProblem(f);
-    if (wrong) return setError(wrong);
-    const url = URL.createObjectURL(f);
-    const img = new Image();
-    img.onload = () => {
-      const small = sizeProblem(img.naturalWidth, img.naturalHeight);
-      if (small) {
-        URL.revokeObjectURL(url);
-        return setError(small);
-      }
-      setFile(f);
-      setPreview(url);
-      if (!title.trim()) setTitle(f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, LIMITS.title));
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      setError("This picture file is damaged and can’t be opened. Please choose another one.");
-    };
-    img.src = url;
+  // a picked My designs tee: its name is the title until the maker types one
+  const pickDesign = (d) => {
+    setDesign(d);
+    if (d?.name && !title.trim()) setTitle(String(d.name).slice(0, LIMITS.title));
   };
-  const hasPicture = from === "file" ? Boolean(file) : Boolean(picked);
-  const missing = postProblem({ hasPicture, title, agree });
+
+  const missing = teePostProblem({ from, design, prints, garment, colour, sides, title, agree });
   const send = async (e) => {
     e.preventDefault();
     if (busy) return;
@@ -70,11 +346,16 @@ export default function PostSheet({ onClose, onPosted }) {
     setBusy(true);
     setError("");
     try {
-      const r = await wallService.create({ ...(from === "file" ? { file } : { url: picked.url }), title: title.trim(), about: about.trim(), tags: tagsFrom(tags), agree }, setSent);
+      const common = { title: title.trim(), about: about.trim(), tags: tagsFrom(tags), agree };
+      const body =
+        from === "design"
+          ? { ...common, from, design: design.id, prints: Object.fromEntries(Object.entries(prints).filter(([, v]) => v?.url).map(([k, v]) => [k, v.url])) }
+          : { ...common, from, garmentType: garment, color: colour, sides: ["front", "back"].map((side) => ({ side, ...sides[side] })).filter((s) => s.print).map(({ side, mockup, print, position }) => ({ side, mockup, print, position })) };
+      const r = await wallService.create(body);
       setDone(r.post);
       onPosted?.(r.post);
     } catch (err) {
-      setError(wallError(err, "Your design could not be posted. Please try again."));
+      setError(wallError(err, "Your tee could not be posted. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -87,7 +368,7 @@ export default function PostSheet({ onClose, onPosted }) {
           <img src={imageUrl(done.image, 800)} alt="" />
         </div>
         <p className="wl-about">
-          <b>“{done.title}”</b> is with our team. Once it is approved it shows on the Wall for everyone. You can follow it under My Wall.
+          <b>“{done.title}”</b> is with our team. Once it is approved it shows on the Wall, and anyone can order it. We email you when someone adds it to their cart or orders it. You can follow it under My Wall.
         </p>
         <div className="wl-row">
           <Link className="wl-btn dark" to={MY_WALL} onClick={onClose}>
@@ -101,68 +382,38 @@ export default function PostSheet({ onClose, onPosted }) {
     );
 
   const tagList = tagsFrom(tags);
+  const swap = (to) => {
+    setFrom(to);
+    setError("");
+  };
   return (
-    <Sheet title="Post a design" onClose={onClose} wide>
+    <Sheet title="Post a tee" onClose={onClose} wide>
       <form onSubmit={send} noValidate>
-        <div className="wl-seg" role="group" aria-label="Where the picture comes from">
-          <button type="button" className={from === "file" ? "on" : ""} onClick={() => (setFrom("file"), setError(""))} aria-pressed={from === "file"}>
-            From my device
+        <p className="wl-fine" style={{ marginTop: 0 }}>
+          Everyone sees only the tee’s pictures, and can order it exactly as it is. Your print files go only to the IDENTEE team.
+        </p>
+        <div className="wl-seg" role="group" aria-label="What you are posting">
+          <button type="button" className={from === "design" ? "on" : ""} onClick={() => swap("design")} aria-pressed={from === "design"}>
+            From My designs
           </button>
-          <button type="button" className={from === "mine" ? "on" : ""} onClick={() => (setFrom("mine"), setError(""))} aria-pressed={from === "mine"}>
-            From My pictures
+          <button type="button" className={from === "own" ? "on" : ""} onClick={() => swap("own")} aria-pressed={from === "own"}>
+            My own tee pictures
           </button>
         </div>
 
-        {from === "file" &&
-          (preview ? (
-            <div className="wl-preview" style={{ marginBottom: 14 }}>
-              <img src={preview} alt="Your design" />
-              <button type="button" className="wl-btn small" onClick={() => (setFile(null), setPreview(""))}>
-                Change
-              </button>
-            </div>
-          ) : (
-            <div
-              className={`wl-drop${over ? " over" : ""}`}
-              style={{ marginBottom: 14 }}
-              role="button"
-              tabIndex={0}
-              onClick={() => input.current?.click()}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), input.current?.click())}
-              onDragOver={(e) => (e.preventDefault(), setOver(true))}
-              onDragLeave={() => setOver(false)}
-              onDrop={(e) => (e.preventDefault(), setOver(false), take(e.dataTransfer.files?.[0]))}
-            >
-              <b>Choose a picture</b>
-              <small>
-                PNG, JPG or WebP · at least {LIMITS.minSidePx} px · up to {LIMITS.fileMb} MB
-              </small>
-            </div>
-          ))}
-        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden onChange={(e) => (take(e.target.files?.[0]), (e.target.value = ""))} />
+        {from === "design" ? (
+          <FromDesign startId={startDesign} design={design} setDesign={pickDesign} prints={prints} setPrints={setPrints} />
+        ) : (
+          <FromOwn garment={garment} setGarment={setGarment} colour={colour} setColour={setColour} sides={sides} setSides={setSides} />
+        )}
 
-        {from === "mine" &&
-          (mine === null ? (
-            <div className="wl-skel" style={{ height: 96, marginBottom: 14 }} />
-          ) : mine.length ? (
-            <div className="wl-mine" style={{ marginBottom: 14 }} role="listbox" aria-label="My pictures">
-              {mine.map((p) => (
-                <button type="button" key={p.id} className={picked?.id === p.id ? "on" : ""} role="option" aria-selected={picked?.id === p.id} aria-label={p.about || "Picture"} onClick={() => (setPicked(p), setError(""), !title.trim() && p.about && setTitle(String(p.about).slice(0, LIMITS.title)))}>
-                  <img src={imageUrl(p.url, 240)} alt="" loading="lazy" />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="wl-fine">You have no pictures yet. Pictures you make or add in the Design Room show up here — or choose “From my device”.</p>
-          ))}
-
-        <div className="wl-field">
+        <div className="wl-field" style={{ marginTop: 14 }}>
           <label htmlFor="wl-title">Title</label>
           <input id="wl-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={LIMITS.title} placeholder="e.g. Roaring tiger, neon green" autoComplete="off" />
         </div>
         <div className="wl-field">
           <label htmlFor="wl-about">About it (optional)</label>
-          <textarea id="wl-about" value={about} onChange={(e) => setAbout(e.target.value)} maxLength={LIMITS.about} placeholder="A line about the design, or where it looks best on a tee" />
+          <textarea id="wl-about" value={about} onChange={(e) => setAbout(e.target.value)} maxLength={LIMITS.about} placeholder="A line about the design" />
         </div>
         <div className="wl-field">
           <label htmlFor="wl-tags">Tags (optional)</label>
@@ -171,13 +422,12 @@ export default function PostSheet({ onClose, onPosted }) {
         </div>
         <label className="wl-check">
           <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-          <span>This is my own design, and I’m happy for anyone on IDENTEE to put it on a tee and order it.</span>
+          <span>This is my own design. Anyone on IDENTEE can order this tee exactly as it is, and IDENTEE prints it from my print files.</span>
         </label>
-        {error && <p className="wl-err" role="alert">{error}</p>}
-        {busy && from === "file" && (
-          <div className="wl-bar2" aria-hidden="true">
-            <i style={{ width: `${Math.round(sent * 100)}%` }} />
-          </div>
+        {error && (
+          <p className="wl-err" role="alert">
+            {error}
+          </p>
         )}
         <div className="wl-row">
           <button type="submit" className="wl-btn gold" disabled={busy}>
@@ -187,7 +437,9 @@ export default function PostSheet({ onClose, onPosted }) {
             Cancel
           </button>
         </div>
-        <p className="wl-fine" style={{ marginBottom: 0 }}>Our team looks at every design before it shows on the Wall.</p>
+        <p className="wl-fine" style={{ marginBottom: 0 }}>
+          Our team looks at every tee before it shows on the Wall. We email you when someone adds it to their cart or orders it (we never say who).
+        </p>
       </form>
     </Sheet>
   );

@@ -1,22 +1,20 @@
-// IDENTEE Wall (4 Dec 2026) — one design: the picture big, its maker (with Follow), Like, Save, "Put this on my tee",
-// the comments, and more designs like it.
+// IDENTEE Wall (4 Dec 2026) — one tee: its pictures big (front, back, sleeves), its maker (with Follow), Like, Save,
+// the sizes and Add to cart / Buy now (the tee as it is — nothing can be changed), the comments, and more like it.
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { useDispatch } from "react-redux";
 import { toast } from "react-toastify";
 import { imageUrl } from "../../utils/imageUrl";
 import wallService, { wallError } from "../../services/wallService";
-import garmentTypeService from "../../services/garmentTypeService";
+import customizationService from "../../services/customizationService";
+import { fetchCart } from "../../redux/slices/cartWishlistSlice";
+import PriceTag from "../../components/PriceTag";
 import { useWallOpen } from "../../utils/wallOpen";
-import { LIMITS, MY_WALL, WALL, makerPath, shortCount, timeAgo, wallAddress, withPost } from "../../wall/wallHelpers";
+import { LIMITS, MY_WALL, WALL, makerPath, pickedSizes, shortCount, timeAgo, wallAddress, withPost } from "../../wall/wallHelpers";
 import { Avatar, Icons, Sheet, TeamNote, WallClosed, loggedIn, useNeedLogin } from "../../wall/WallBits";
 import WallGrid from "../../wall/WallGrid";
 import SaveSheet from "../../wall/SaveSheet";
 
-const BACKS = [
-  { key: "", label: "Grey", colour: "#d9d3c5" },
-  { key: "light", label: "White tee", colour: "#f6f3ec" },
-  { key: "dark", label: "Black tee", colour: "#1b1917" },
-];
 const STATE_NOTE = {
   waiting: "Only you can see this for now: it is waiting for our team’s approval.",
   rejected: "This design was not approved, so only you can see it.",
@@ -129,7 +127,10 @@ function PostView({ id }) {
   const needLogin = useNeedLogin();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [back, setBack] = useState("");
+  const [side, setSide] = useState(0);
+  const [qtys, setQtys] = useState({});
+  const [msg, setMsg] = useState(null);
+  const dispatch = useDispatch();
   const [saving, setSaving] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState("");
@@ -177,6 +178,10 @@ function PostView({ id }) {
 
   const { post, maker } = data;
   const onWall = !post.status || post.status === "approved";
+  // the tee's pictures (front, back, sleeves); the one shown
+  const pics = post.tee?.sides?.length ? post.tee.sides : [{ side: "front", label: "", url: post.image }];
+  const at = Math.min(side, pics.length - 1);
+  const shown = pics[at];
   const set = (change) => setData((d) => ({ ...d, post: { ...d.post, ...(typeof change === "function" ? change(d.post) : change) } }));
   const like = () =>
     needLogin(async () => {
@@ -204,19 +209,36 @@ function PostView({ id }) {
         setBusy("");
       }
     });
-  // "Put this on my tee": the Design Room opens on a new tee with this picture ready to place (DesignRoomPage reads
-  // location.state.picture). Log in first, so the design can be saved and ordered.
-  const makeTee = () =>
+  // Add to cart / Buy now: the buyer's own copy of the tee (locked: only sizes are picked), then the cart or Buy now.
+  // Log in first, so it can be kept in their cart.
+  const shop = data.shop;
+  const sizes = shop?.sizes || [];
+  const chosen = pickedSizes(qtys, sizes);
+  const pieces = chosen.reduce((n, c) => n + c.qty, 0);
+  const setQty = (size, n) => (setMsg(null), setQtys((q) => ({ ...q, [size]: Math.max(0, Math.min(99, n)) })));
+  const chartRow = (size) => (shop?.sizeChart || []).find((r) => r.size === size);
+  const order = (how) =>
     needLogin(async () => {
       if (busy) return;
-      setBusy("make");
+      if (!pieces) return setMsg({ text: "Pick at least one size.", bad: true });
+      setBusy(how);
+      setMsg(null);
       try {
-        const [made, garments] = await Promise.all([wallService.make(post.id), garmentTypeService.getGarmentTypes().catch(() => [])]);
-        const list = Array.isArray(garments) ? garments : [];
-        const garment = list.find((g) => g?.key === "oversized-tee") || list.find((g) => g?.key) || { key: "oversized-tee" };
-        navigate(`/customize/${garment.key}?new=1`, { state: { picture: { ...made.picture, by: maker.name } } });
+        const copy = await wallService.copy(post.id);
+        if (how === "buy") {
+          navigate(`/buy-now/${copy.customizationId}`, {
+            state: { product: { _id: copy.customizationId, brandname: post.title, images: post.image ? [post.image] : [], price: shop.price }, items: chosen, isCustomization: true },
+          });
+          return;
+        }
+        await customizationService.addDesignToCart(copy.customizationId, chosen);
+        const me = loggedIn();
+        if (me?.token) dispatch(fetchCart(me.token));
+        setMsg({ text: `Added ${pieces} tee${pieces === 1 ? "" : "s"} to your cart.` });
+        setQtys({});
       } catch (err) {
-        toast.error(wallError(err, "The Design Room could not be opened. Please try again."));
+        setMsg({ text: wallError(err, "That didn’t work just now. Please try again."), bad: true });
+      } finally {
         setBusy("");
       }
     });
@@ -268,13 +290,20 @@ function PostView({ id }) {
           </p>
         )}
         <div className="wl-one">
-          <div className={`wl-stage ${back}`}>
-            <img src={imageUrl(post.image, 1200)} alt={post.title} width={post.width || undefined} height={post.height || undefined} />
-            <div className="wl-backs" role="group" aria-label="Try it on a colour">
-              {BACKS.map((b) => (
-                <button type="button" key={b.key} className={back === b.key ? "on" : ""} style={{ background: b.colour }} aria-label={b.label} aria-pressed={back === b.key} title={b.label} onClick={() => setBack(b.key)} />
-              ))}
+          <div className="wl-gallery">
+            <div className="wl-stage tee">
+              <img src={imageUrl(shown.url, 1200)} alt={`${post.title} — ${shown.label || "the tee"}`} />
             </div>
+            {pics.length > 1 && (
+              <div className="wl-thumbs" role="group" aria-label="The tee’s sides">
+                {pics.map((p, i) => (
+                  <button type="button" key={p.side} className={i === at ? "on" : ""} aria-pressed={i === at} aria-label={p.label} onClick={() => setSide(i)}>
+                    <img src={imageUrl(p.url, 200)} alt="" />
+                    <span>{p.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="wl-info">
             <h1>{post.title}</h1>
@@ -305,12 +334,64 @@ function PostView({ id }) {
                 </button>
               )}
             </div>
+            {post.mine && post.tee && (
+              <p className="wl-note" role="status">
+                {post.carts > 0 || post.orders > 0
+                  ? `Added to ${post.carts} cart${post.carts === 1 ? "" : "s"} · ${post.orders} tee${post.orders === 1 ? "" : "s"} ordered. We email you on every order, and the first time each person adds it to their cart.`
+                  : "We email you when someone adds your tee to their cart or orders it."}
+              </p>
+            )}
+            {onWall && shop?.open && (
+              <section className="wl-buy" aria-label="Order this tee">
+                <div className="wl-buy-head">
+                  <PriceTag price={shop.price} was={shop.comparePrice} size={22} />
+                  <small>
+                    {shop.garment.label} · <i className="wl-dot" style={{ background: shop.colour.hex }} /> {shop.colour.name}
+                  </small>
+                </div>
+                <div className="wl-sizes" role="group" aria-label="Sizes and quantities">
+                  {sizes.map((size) => {
+                    const row = chartRow(size);
+                    const n = qtys[size] || 0;
+                    return (
+                      <div key={size} className={`wl-size${n > 0 ? " on" : ""}`}>
+                        <b>{size}</b>
+                        <small>{row?.chest ? `chest ${row.chest}″${row.length ? ` · length ${row.length}″` : ""}` : ""}</small>
+                        <span className="wl-qty">
+                          <button type="button" aria-label={`One less ${size}`} onClick={() => setQty(size, n - 1)} disabled={!n}>
+                            −
+                          </button>
+                          <span aria-live="polite">{n}</span>
+                          <button type="button" aria-label={`One more ${size}`} onClick={() => setQty(size, n + 1)}>
+                            +
+                          </button>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="wl-row">
+                  <button type="button" className="wl-btn dark" onClick={() => order("cart")} disabled={Boolean(busy)}>
+                    {busy === "cart" ? "Adding…" : "Add to cart"}
+                  </button>
+                  <button type="button" className="wl-btn gold" onClick={() => order("buy")} disabled={Boolean(busy)}>
+                    {busy === "buy" ? "One moment…" : `Buy now${pieces ? ` · ${pieces}` : ""}`}
+                  </button>
+                </div>
+                {msg && (
+                  <p className={msg.bad ? "wl-err" : "wl-ok"} role={msg.bad ? "alert" : "status"}>
+                    {msg.text} {!msg.bad && <Link to="/cart">See your cart →</Link>}
+                  </p>
+                )}
+                <p className="wl-fine" style={{ margin: 0 }}>
+                  You get this tee exactly as shown — made and printed for you by IDENTEE. The design can’t be changed; pick your sizes.
+                </p>
+              </section>
+            )}
+            {onWall && shop && !shop.open && <p className="wl-note">This tee can’t be ordered just now.</p>}
             {onWall && (
               <>
                 <div className="wl-cta">
-                  <button type="button" className="wl-btn gold" onClick={makeTee} disabled={busy === "make"}>
-                    {Icons.tee} {busy === "make" ? "Opening the Design Room…" : "Put this on my tee"}
-                  </button>
                   <div className="wl-row">
                     <button type="button" className="wl-btn" onClick={like} aria-pressed={post.liked} style={post.liked ? { color: "#c62828" } : undefined}>
                       {Icons.heart(post.liked)} {post.likes > 0 ? shortCount(post.likes) : "Like"}
@@ -323,7 +404,6 @@ function PostView({ id }) {
                     </button>
                   </div>
                 </div>
-                <p className="wl-fine">Opens the Design Room with this design on a new tee. You choose the colour, size and where it goes.</p>
               </>
             )}
             <div className="wl-row" style={{ marginBottom: 6 }}>

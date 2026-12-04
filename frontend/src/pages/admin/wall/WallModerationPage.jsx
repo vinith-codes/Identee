@@ -1,4 +1,7 @@
 // Admin → Storefront → IDENTEE Wall (4 Dec 2026)
+// (4 Dec 2026, later) The Wall shows only TEES: each card shows the tee's pictures (what customers see), its style and
+// colour, and the 4K print files the maker sent (only the team sees those — check them before approving). An older
+// picture post is shown to nobody; it can only be deleted.
 // A design a customer posts is shown to everyone only after it is approved here. Five lists: designs waiting, on the
 // Wall, not approved; comments (they wait too); and what customers reported. The team sees who posted (name and
 // contact) — customers only ever see a first name.
@@ -12,7 +15,7 @@ import { fetchPublicSettings } from "../../../redux/slices/publicSettingsSlice";
 import wallService, { wallError } from "../../../services/wallService";
 
 const TABS = [
-  { key: "waiting", label: "Waiting", count: "waiting", hint: "New designs from customers. Nobody else sees them until you approve them. The oldest is first." },
+  { key: "waiting", label: "Waiting", count: "waiting", hint: "New tees from customers. Check the tee pictures and the 4K print files, then approve. Nobody else sees them until you approve them. The oldest is first." },
   { key: "approved", label: "On the Wall", count: "approved", hint: "Designs everyone can see. Take one down if it should not be there." },
   { key: "rejected", label: "Not approved", count: "rejected", hint: "Designs you said no to. Only the customer who posted one sees it, with your reason." },
   { key: "comments", label: "Comments", count: "comments", hint: "A comment shows under a design only after you approve it." },
@@ -21,6 +24,8 @@ const TABS = [
 // (said to the customer — plain and kind)
 const REASONS = ["The picture is too small or blurry to print well.", "This looks like someone else’s design, not your own.", "It is not suitable for the IDENTEE Wall.", "It shows private details (a phone number, an address or a face without permission)."];
 
+const SIDE_WORDS = { front: "Front", back: "Back", left: "Left sleeve", right: "Right sleeve" };
+const placeName = (key) => String(key || "").replace(/^spot-\d+$/, "free place").replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 const fmt = (d) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const btn = (kind = "light", small = false) => ({
   minHeight: small ? 32 : 38,
@@ -107,12 +112,48 @@ function PostCard({ post, onGone, onBig }) {
           {post.tags.length > 0 && <div style={{ ...muted, marginTop: 3 }}>{post.tags.map((t) => `#${t}`).join("  ")}</div>}
         </div>
         <Who by={post.by} />
+        {post.kind !== "tee" ? (
+          <div style={{ fontSize: 12.5, background: "#FBF3DF", border: `1px solid ${theme.border}`, borderRadius: 8, padding: "6px 9px" }}>
+            <b>Older picture post.</b> The Wall now shows only tees, so nobody sees this one. Delete it.
+          </div>
+        ) : (
+          <>
+            {post.sides.length > 1 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} aria-label="The tee's pictures">
+                {post.sides.map((s) => (
+                  <button type="button" key={s.side} onClick={() => onBig({ ...post, image: s.url, title: `${post.title} — ${s.label}` })} title={`${s.label} — see it big`} style={{ width: 54, padding: 0, border: `1px solid ${theme.border}`, borderRadius: 8, overflow: "hidden", background: SHOW_BACK, cursor: "zoom-in" }}>
+                    <img src={imageUrl(s.url, 120)} alt={s.label} style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "cover", display: "block" }} />
+                  </button>
+                ))}
+              </div>
+            )}
+            <div style={muted}>
+              <b style={{ color: theme.text, textTransform: "capitalize" }}>{(post.garmentType || "").replace(/-/g, " ")}</b> · <span style={{ textTransform: "capitalize" }}>{(post.color || "").replace(/-/g, " ")}</span> · {post.from === "own" ? "the maker's own tee pictures" : "made in Create your IDENTEE"}
+            </div>
+            <div style={{ display: "grid", gap: 4, padding: "8px 10px", borderRadius: 10, background: "#FBF8F1", border: `1px solid ${theme.border}` }}>
+              <b style={{ fontSize: 12.5 }}>Print files (only the team sees these)</b>
+              {post.prints.length === 0 && <span style={muted}>Words only — nothing to print from a picture.</span>}
+              {post.prints.map((p, i) => (
+                <div key={i} style={{ ...muted, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <span style={{ color: Math.max(p.width, p.height) >= 3840 ? "#1f6b33" : theme.danger, fontWeight: 700 }}>{Math.max(p.width, p.height) >= 3840 ? "4K ✓" : "not 4K"}</span>
+                  <span>
+                    {SIDE_WORDS[p.side] || p.side} · {placeName(p.position)} · {p.width} × {p.height} px · {p.sent ? "sent by the maker" : "the design's own picture"}
+                  </span>
+                  <a href={imageUrl(p.url)} target="_blank" rel="noreferrer" style={{ color: theme.goldDeep || "#8A6F2E", fontWeight: 700 }}>
+                    Open
+                  </a>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
         <div style={muted}>
-          Posted {fmt(post.postedAt)} · {post.width} × {post.height} px
+          Posted {fmt(post.postedAt)}
           {post.status === "approved" && (
             <>
               <br />
-              {post.likes} like{post.likes === 1 ? "" : "s"} · {post.saves} save{post.saves === 1 ? "" : "s"} · {post.comments} comment{post.comments === 1 ? "" : "s"} · put on a tee {post.made} time{post.made === 1 ? "" : "s"}
+              {post.likes} like{post.likes === 1 ? "" : "s"} · {post.saves} save{post.saves === 1 ? "" : "s"} · {post.comments} comment{post.comments === 1 ? "" : "s"}
+              {post.kind === "tee" ? ` · in ${post.carts} cart${post.carts === 1 ? "" : "s"} · ${post.orders} tee${post.orders === 1 ? "" : "s"} ordered` : ""}
             </>
           )}
         </div>
@@ -137,12 +178,12 @@ function PostCard({ post, onGone, onBig }) {
           </div>
         ) : (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {post.status !== "approved" && (
+            {post.status !== "approved" && post.kind === "tee" && (
               <button type="button" style={btn("dark", true)} disabled={busy} onClick={() => run(() => wallService.adminCheckPost(post.id, "approve"), "Approved. It is on the Wall now.")}>
                 {busy ? "Saving…" : "Approve"}
               </button>
             )}
-            {post.status !== "rejected" && (
+            {post.status !== "rejected" && post.kind === "tee" && (
               <button type="button" style={btn("light", true)} onClick={() => setAsk("reason")}>
                 {post.status === "approved" ? "Take it down" : "Don’t approve"}
               </button>
@@ -410,7 +451,7 @@ export default function WallModerationPage() {
       <div>
         <h1 style={{ margin: 0, fontSize: 22, fontFamily: theme.fontDisplay }}>IDENTEE Wall</h1>
         <p style={{ margin: "6px 0 0", fontSize: 13.5, color: theme.textMuted, maxWidth: 760 }}>
-          Customers post their own designs here, like a pin board: others can like them, save them to boards, follow the maker, comment, and put a design on their own tee. Every design and every comment waits for your OK first.
+          Customers post the tees they designed here, like a pin board, with 4K print files for the team. Others can like them, save them to boards, follow the maker, comment, and order a tee exactly as it is in their sizes. Every tee and every comment waits for your OK first.
         </p>
       </div>
       {isLoaded && (

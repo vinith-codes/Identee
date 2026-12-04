@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import WallPost from "../models/wallPostModel.js";
 import WallComment from "../models/wallCommentModel.js";
 import WallReport from "../models/wallReportModel.js";
-import { POST_STATES, WALL_LIMITS, cleanText, pageOf, publicName } from "../services/wall.js";
+import { POST_STATES, WALL_LIMITS, cleanText, pageOf, publicName, teeSides } from "../services/wall.js";
 import { removePostFully } from "./wallController.js";
 
 // IDENTEE Wall, the admin's side (4 Dec 2026): a design or a comment is shown to customers only after it is approved
@@ -16,7 +16,10 @@ const fail = (res, status, message) => {
 };
 const WHO = "name email phone profilePicture";
 const who = (u) => (u ? { id: String(u._id), name: u.name || "", shown: publicName(u), contact: u.email || u.phone || "" } : { id: "", name: "(account removed)", shown: "IDENTEE maker", contact: "" });
-const adminPost = (p) => ({ id: String(p._id), image: p.image, width: p.width, height: p.height, title: p.title, about: p.about, tags: p.tags || [], status: p.status, reason: p.reason || "", likes: p.likes || 0, saves: p.saves || 0, comments: p.comments || 0, made: p.made || 0, postedAt: p.createdAt, approvedAt: p.approvedAt, by: who(p.user) });
+const adminPost = (p) => ({ id: String(p._id), image: p.image, width: p.width, height: p.height, title: p.title, about: p.about, tags: p.tags || [], status: p.status, reason: p.reason || "", likes: p.likes || 0, saves: p.saves || 0, comments: p.comments || 0, made: p.made || 0, postedAt: p.createdAt, approvedAt: p.approvedAt, by: who(p.user),
+  // (4 Dec 2026) a tee: its pictures, its style and colour, and the 4K print files the maker sent (the team only); an
+  // older picture post is shown on the Wall to nobody — the admin can remove it
+  kind: p.kind || "picture", from: p.from || "", garmentType: p.garmentType || "", color: p.color || "", sides: teeSides(p.mockups), prints: (p.prints || []).map((x) => ({ side: x.side, position: x.position, url: x.url, width: x.width, height: x.height, sent: Boolean(x.sent) })), carts: p.carts || 0, orders: p.orders || 0 });
 const approvedComments = (post) => WallComment.countDocuments({ post, status: "approved" });
 
 // @desc   How much is waiting (the numbers on the page's tabs)
@@ -44,6 +47,7 @@ export const adminCheckPost = asyncHandler(async (req, res) => {
   const post = isId(req.params.id) ? await WallPost.findById(req.params.id).populate("user", WHO) : null;
   if (!post) fail(res, 404, "That design is gone.");
   if (req.body.action === "approve") {
+    if (post.kind !== "tee") fail(res, 400, "This is an older picture post. The Wall now shows only tees, so it can't be approved — remove it.");
     post.status = "approved";
     post.reason = "";
     post.approvedAt = post.approvedAt || new Date();

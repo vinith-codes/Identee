@@ -1596,3 +1596,58 @@ can be kept and from that the admin can select the good t-shirts and make the te
 - **Not done / to know**: only on **Add a tee** (not Add many tees yet). The first picture of a run can take ~30 s
   when the style has no hanger photo for that colour (the 3D tee loads first).
 
+## IDENTEE Wall: only finished tees, ordered as they are (4 Dec 2026, branch feature/wall-tees)
+
+The owner: "the uploaders can only upload the mock t-shirts with their designs … they send all the designs needed for
+printing to us but for other users only the t-shirt mock up … the other user cannot make any changes, they can only
+change the sizes and they can order or add to cart. If other users added their design to cart or ordered their design,
+mail them … for transparency … this motivates them."
+
+Their choices: post from My designs AND from their own tee pictures, but always with 4K print files; the cart email once
+per customer; the email never names the customer; only tees on the Wall (picture posts hidden; remove any that exist).
+
+**Posting (Wall → Post a tee, or My designs → Post to the Wall)**
+- From My designs: the Design Room's tee pictures are shown. Every picture on the tee must be 4K (longer side at least
+  3,840 px — the same 4K as Prepare for print). A smaller one needs its 4K print file: the same picture, the same shape
+  (within 3 %), kept as the element's printSrc (the tee looks the same, the print files use the 4K one). Words need nothing.
+  Team designs can't be posted; one post per design.
+- My own tee pictures: style + colour (not shop-only colours), then front and/or back: a picture of the tee (at least
+  600 px, shown to everyone), the 4K print file (only the team sees it) and where it prints (the garment's print areas).
+  The print file fills its area, centred, from the top (services/wall.js fitPrint).
+- Files go up one at a time (POST /api/wall/files?kind=print|mockup, up to 60 MB) into the customer's own folder
+  (uploads/wall-print/<user id>/ or uploads/wall/<user id>/); a post may only use the maker's own files (ownWallFile).
+- The post keeps its own locked copy of the tee (Customization with wallSource + fromWall, hidden from My designs) and
+  waits for the admin as before. Admin → IDENTEE Wall shows each tee's pictures, style, colour and its print files
+  (4K mark, size, "sent by the maker" or "the design's own picture", Open). Older picture posts can't be approved —
+  only deleted; customers never see them (ON_WALL = approved + kind "tee" everywhere).
+
+**Ordering (the tee's page)**
+- Pictures of each side, the price (garment price + the picture add-on, as Create your IDENTEE), sizes with quantities,
+  Add to cart / Buy now. POST /api/wall/posts/:id/copy gives the buyer their own copy (fromWall, made once, used again
+  until ordered), then the normal design cart / Buy now. "Put this on my tee" is gone.
+- A Wall copy can't be changed: PUT / duplicate / email refuse it (WALL_LOCKED), GET gives the buyer only where things
+  print (lockedView — no picture or print-file addresses), the Design Room sends it back to its Wall page, My designs
+  leaves it out, the cart and the design preview link to the Wall page instead of the Design Room.
+- The checkout sells it only while the Wall is open (the team always) and while the post is still approved on the Wall.
+
+**Telling the maker (services/wallSales.js)**
+- Add to cart: an email the first time each customer adds it (WallBuyer row, unique post + buyer); never for the maker's
+  own tee. Order: an email on every real order with the number of tees (test orders tell nobody and count nothing).
+- The email never says who: "Someone added your design … to their cart" / "Someone ordered 2 tees of your design",
+  with the tee's picture, the count so far and a link to the post. The maker also sees "In N carts · M ordered" on My Wall
+  and on their tee's page.
+
+Tests: server tests/wallTees.test.mjs (12) + wall.test.mjs updated; website tests/wall.test.mjs (tee form, 4K, sizes).
+
+**Laptop browser test (4 Dec 2026, all passed)** — posted the GTA tee from My designs (a wrong-shape and a small file
+refused, the 4K files taken) and a tee from own pictures (front + back); the admin page showed both with their print
+files and approved them; a customer saw only the 2 tees (older picture posts hidden), added 2 M + 1 L (one email to the
+maker, no name), added 1 XL again (no second email), ordered with COD (one "Someone ordered 4 tees" email; the order's
+copy prints from the maker's 4K files; counts 1 cart · 4 ordered on My Wall, the tee page and the admin card). The copy
+can't be changed (403) and its read gives no picture or print-file addresses. Phone 375/360 and desktop measured.
+Found and fixed in the test: the Design Room skipped its server check when the browser kept a draft under the same
+address (the room puts the address's id on the customer's earlier draft) — a separate check now always asks the server,
+and for a Wall tee lets the draft go of that id (the customer's own earlier work is kept) and goes to the Wall page.
+Also: closing the post form takes ?post= off the address; the cart's heading says "IDENTEE Wall tee"; the admin card
+says "Oversized Tee · Black"; the maker's line on the tee page says when the emails come.
+Not part of this work: the shop header is 8 px wider than a 375/360 phone (already so on other pages).

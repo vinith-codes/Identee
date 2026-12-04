@@ -37,7 +37,7 @@ const MyDesignsPage = lazy(() => import("../pages/MyDesignsPage"));
 const AboutUs = lazy(() => import("../pages/AboutUs"));
 const PolicyPage = lazy(() => import("../pages/PolicyPage"));
 const ContactUs = lazy(() => import("../pages/ContactUs"));
-// IDENTEE Wall (4 Dec 2026): customers post designs; everyone browses, saves to boards, puts them on a tee
+// IDENTEE Wall (4 Dec 2026): customers post the tees they designed; everyone browses, saves to boards, orders them as they are
 const WallPage = lazy(() => import("../pages/wall/WallPage"));
 const WallPostPage = lazy(() => import("../pages/wall/WallPostPage"));
 const WallMakerPage = lazy(() => import("../pages/wall/WallMakerPage"));

@@ -48,6 +48,12 @@ function Card({ post, onChange, showState }) {
         <Link className="wl-name" to={postPath(post.id)}>
           {post.title}
         </Link>
+        {/* (4 Dec 2026) the maker's own tee: how many carts it went into, how many were ordered */}
+        {showState && post.mine && post.status === "approved" && post.tee && (
+          <small className="wl-sold">
+            In {post.carts || 0} cart{post.carts === 1 ? "" : "s"} · {post.orders || 0} ordered
+          </small>
+        )}
         <div className="wl-by">
           <Link className="wl-maker" to={makerPath(post.by.id)}>
             <Avatar by={post.by} />

@@ -7,6 +7,7 @@ import Offer from "../models/OfferModel.js";
 import Counter from "../models/counterModel.js";
 import sendEmail from "../utils/sendEmail.js";
 import { takeStock, returnStock } from "./checkoutService.js";
+import { tellOrder } from "./wallSales.js";
 
 const nextOrderNumber = async () => {
   const year = new Date().getFullYear();
@@ -90,6 +91,8 @@ export const placeOrder = async ({ userId, quote, paymentMethod, payment, isTest
       console.error("[order] design lock failed:", e.message),
     );
   }
+  // a tee from the IDENTEE Wall: its maker is told (4 Dec 2026) — never in the order's way
+  tellOrder(order, quote.lines, userId).catch((e) => console.error("[wall] the maker could not be told about an order:", e.message));
   if (quote.coupon?.code) {
     await Offer.updateOne(
       { code: quote.coupon.code },

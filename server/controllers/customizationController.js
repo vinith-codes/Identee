@@ -13,6 +13,8 @@ import { siteAddress } from "../utils/siteAddress.js";
 import { publicBase } from "./printFileController.js";
 import { rememberPictures } from "./myPictureController.js";
 import { readyPictures } from "../utils/shopRules.js";
+import { WALL_LOCKED, lockedView } from "../services/wall.js";
+import { tellCart } from "../services/wallSales.js";
 import { positionsForGarment, catalogForGarment, overlappingPairs, maxPrintBySize, CATALOG_BY_KEY, SIZES, SIZE_GROUPS } from "../data/printPositions.js";
 import { MAX_SPOTS, SPOT_SIDES, isSpotKey, overlapPair, panelKind, spotLabel, spotPosition, spotProblem } from "../data/panelModel.js";
 
@@ -328,6 +330,8 @@ export const createCustomization = async (req, res) => {
 export const updateCustomization = async (req, res) => {
   try {
     const doc = await ownDesign(req);
+    // a tee from the IDENTEE Wall is ordered as it is (4 Dec 2026)
+    if (doc.fromWall) return res.status(403).json({ message: WALL_LOCKED, locked: "wall" });
     if (doc.orderedAt) {
       return res.status(409).json({ message: "This design has been ordered, so it can't change. Save it as a new design instead.", locked: true });
     }
@@ -353,7 +357,8 @@ export const updateCustomization = async (req, res) => {
 // GET /api/customizations/mine  (login) — the user's designs, newest first
 export const listMyCustomizations = async (req, res) => {
   try {
-    const docs = await Customization.find({ user: req.user._id, hiddenAt: null })
+    // (a Wall tee bought from someone else is not the customer's own design: it is on the Wall, 4 Dec 2026)
+    const docs = await Customization.find({ user: req.user._id, hiddenAt: null, fromWall: null })
       .select("name garmentType color size mockups orderedAt createdAt updatedAt elements.position players")
       .sort({ updatedAt: -1 })
       .limit(200)
@@ -391,6 +396,7 @@ export const pickColour = (colors, asked) => {
 export const duplicateCustomization = async (req, res) => {
   try {
     const doc = await ownDesign(req);
+    if (doc.fromWall) return res.status(403).json({ message: WALL_LOCKED, locked: "wall" });
     const src = doc.toObject();
     let color = src.color;
     // the colour asked for: its slug ("navy-blue"), or its name as the customer says it ("navy", "Navy Blue")
@@ -424,6 +430,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 export const emailCustomization = async (req, res) => {
   try {
     const doc = await ownDesign(req);
+    if (doc.fromWall) return res.status(403).json({ message: WALL_LOCKED, locked: "wall" });
     const to = String(req.user.email || "").trim();
     if (!isEmail(to)) throw badRequest("Your account has no email address to send it to");
     const site = await siteAddress();
@@ -499,6 +506,8 @@ export const getCustomizationById = async (req, res) => {
       customization &&
       (req.user.isAdmin || String(customization.user) === String(req.user._id));
     if (!allowed) return res.status(404).json({ message: "Customization not found" });
+    // a Wall tee: its buyer sees where it prints, never its pictures or print files (the team sees everything)
+    if (customization.fromWall && !req.user.isAdmin) return res.json(lockedView(customization));
     // a copy of a Shop your IDENTEE tee: its own pictures, which the design room leaves out of the picture add-on
     res.json({ ...customization.toJSON(), readyPictures: await readyPictures(customization.fromReady) });
   } catch (err) {
@@ -512,7 +521,7 @@ export const getCustomizationById = async (req, res) => {
 async function cartOf(userId) {
   const user = await User.findById(userId)
     .populate("cartItems.product", "brandname images price")
-    .populate("cartItems.customization", "name garmentType color size mockups orderedAt players fromReady");
+    .populate("cartItems.customization", "name garmentType color size mockups orderedAt players fromReady fromWall");
   return user.cartItems;
 }
 
@@ -548,6 +557,8 @@ export const addDesignToCart = async (req, res) => {
     }
     await user.save();
     res.status(201).json({ cartItems: await cartOf(req.user._id) });
+    // a Wall tee: its maker is told (once per customer) — after answering, and never in the customer's way
+    if (doc.fromWall) tellCart(doc, req.user._id).catch((e) => console.error("[wall] the maker could not be told about a cart:", e.message));
   } catch (err) {
     sendError(res, err, "Could not add the design to your cart");
   }

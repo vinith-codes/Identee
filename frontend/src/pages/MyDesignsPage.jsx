@@ -12,6 +12,7 @@ import { fetchGarmentTypes } from "../redux/slices/garmentTypeSlice";
 import DesignPreview from "../components/DesignPreview";
 import { THEME } from "../theme/theme";
 import { imageUrl } from "../utils/imageUrl";
+import { useWallOpen } from "../utils/wallOpen";
 
 const when = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -59,6 +60,9 @@ export default function MyDesignsPage() {
   }, [reload]);
 
   const open = (d) => navigate(`/customize/${d.garmentType}?design=${d._id}`);
+  // (4 Dec 2026) post a finished tee on the IDENTEE Wall — the Wall's post form opens with this design (WallPage ?post=<id>)
+  const wall = useWallOpen();
+  const toWall = (d) => navigate(`/wall?post=${d._id}`);
   const duplicate = async (d) => {
     setWorking(d._id);
     try {
@@ -150,6 +154,9 @@ export default function MyDesignsPage() {
                     )}
                     <button type="button" onClick={() => open(d)} style={btn()}>{d.orderedAt ? "Edit a copy" : "Open"}</button>
                     <button type="button" onClick={() => duplicate(d)} disabled={working === d._id} style={btn()}>Duplicate</button>
+                    {wall.open && !d.playerCount && (d.mockups?.front || d.mockups?.back) && (
+                      <button type="button" onClick={() => toWall(d)} style={btn()}>Post to the Wall</button>
+                    )}
                     {confirmDelete === d._id ? (
                       <>
                         <button type="button" onClick={() => remove(d)} disabled={working === d._id} style={{ ...btn(), color: THEME.danger, borderColor: THEME.danger }}>Yes, delete</button>

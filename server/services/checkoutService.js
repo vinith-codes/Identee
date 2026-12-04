@@ -4,6 +4,7 @@
 import mongoose from "mongoose";
 import Product from "../models/productModel.js";
 import Customization from "../models/customizationModel.js";
+import WallPost from "../models/wallPostModel.js";
 import GarmentType from "../models/garmentTypeModel.js";
 import ShippingCost from "../models/shippingcostModel.js";
 import { aiDesignAddOn, hasPaidPicture } from "../utils/aiPricing.js";
@@ -73,6 +74,13 @@ export const customizationLine = async (customizationId, qty, size, user) => {
   }
   // a Shop your IDENTEE design (a copy of a ready design) is only sold while that shop is open (25 Oct 2026)
   if (customization.fromReady && !(await shopOpen())) throw new HttpError(403, SHOP_CLOSED);
+  // a tee from the IDENTEE Wall (4 Dec 2026): sold while the Wall is open (the team can always try it) and while the
+  // tee is still on the Wall
+  if (customization.fromWall) {
+    const open = user.isAdmin || (await Setting.findOne({ key: "general.wallOpen" }).select("value").lean())?.value === true;
+    if (!open) throw new HttpError(403, "IDENTEE Wall is not open yet — its tees can't be ordered.");
+    if (!(await WallPost.exists({ _id: customization.fromWall, kind: "tee", status: "approved" }))) throw new HttpError(400, `"${customization.name || "This tee"}" was taken off the IDENTEE Wall, so it can't be ordered any more. Please remove it from your cart.`);
+  }
 
   const garment = await GarmentType.findOne({ key: customization.garmentType });
   if (!garment || !garment.isActive) {
@@ -94,7 +102,8 @@ export const customizationLine = async (customizationId, qty, size, user) => {
     product: null,
     customization: customization._id.toString(),
     // a Shop your IDENTEE design keeps its own name on the order (25 Oct 2026)
-    name: customization.fromReady ? `${customization.name} — ${garment.label}`.slice(0, 120) : `${garment.label} — Custom Design`,
+    // (a Wall tee too, 4 Dec 2026)
+    name: customization.fromReady || customization.fromWall ? `${customization.name} — ${garment.label}`.slice(0, 120) : `${garment.label} — Custom Design`,
     image: customization.mockups?.front || "", // picture of the designed tee
     size: chosen || "Custom",
     qty,

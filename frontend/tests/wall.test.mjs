@@ -2,7 +2,7 @@
 // the tags, what the post form asks for, the feed's address and the picture handed to the Design Room.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIMITS, cardShape, columnsFor, fileProblem, postProblem, shortCount, sizeProblem, splitColumns, tagsFrom, timeAgo, wallAddress, wallPictureFrom, withPost } from "../src/wall/wallHelpers.js";
+import { FOUR_K, LIMITS, cardShape, columnsFor, fileProblem, fourKProblem, pickedSizes, sameShape, shortCount, sizeProblem, splitColumns, tagsFrom, timeAgo, wallAddress, wallPictureFrom, wallFileProblem, teePostProblem, withPost } from "../src/wall/wallHelpers.js";
 
 test("two columns on a phone, up to five on a wide screen", () => {
   assert.equal(columnsFor(360), 2);
@@ -59,11 +59,43 @@ test("a picked file is checked before it is sent", () => {
   assert.equal(sizeProblem(300, 2000), "");
 });
 
-test("the post form asks for a picture, a title and the tick — in that order", () => {
-  assert.equal(postProblem({ hasPicture: false, title: "", agree: false }), "Choose a picture.");
-  assert.equal(postProblem({ hasPicture: true, title: " a ", agree: false }), "Give your design a title.");
-  assert.match(postProblem({ hasPicture: true, title: "Tiger", agree: false }), /Tick the box/);
-  assert.equal(postProblem({ hasPicture: true, title: "Tiger", agree: true }), "");
+// (4 Dec 2026) the Wall shows tees: posted from My designs, or the maker's own tee pictures, with 4K print files
+test("a print file is 4K, and a 4K file sent for a smaller picture is the same shape", () => {
+  assert.equal(FOUR_K, 3840);
+  assert.equal(fourKProblem(3840, 1000), "");
+  assert.equal(fourKProblem(2000, 4096), "");
+  assert.match(fourKProblem(2048, 2048), /2048 × 2048 px.*4K/);
+  assert.equal(sameShape(4096, 4096, 1024, 1024), true);
+  assert.equal(sameShape(4096, 2048, 1024, 1024), false);
+  assert.equal(wallFileProblem(null), "Choose a file.");
+  assert.match(wallFileProblem({ type: "image/png", name: "a.png", size: (LIMITS.printMb + 1) * 1024 * 1024 }), /too large/);
+  assert.equal(wallFileProblem({ type: "image/png", name: "big.png", size: 40 * 1024 * 1024 }), "", "a 40 MB 4K PNG is fine");
+  assert.match(wallFileProblem({ type: "application/pdf", name: "a.pdf", size: 10 }), /not a picture/);
+});
+
+test("the tee post form asks for each thing in turn", () => {
+  const design = { id: "d1", pictures: [{ index: 0, fourK: false }, { index: 2, fourK: true }] };
+  const base = { title: "Tiger tee", agree: true };
+  assert.equal(teePostProblem({ ...base, from: "design" }), "Choose one of your designs.");
+  assert.match(teePostProblem({ ...base, from: "design", design }), /4K print file for the picture/);
+  assert.equal(teePostProblem({ ...base, from: "design", design, prints: { 0: { url: "/u/p.png" } } }), "");
+  assert.match(teePostProblem({ ...base, from: "design", design: { pictures: [{ index: 0 }, { index: 1 }] } }), /the 2 pictures/);
+  assert.equal(teePostProblem({ ...base, from: "own" }), "Choose the tee style.");
+  assert.equal(teePostProblem({ ...base, from: "own", garment: "oversized-tee" }), "Choose the tee colour.");
+  const own = { ...base, from: "own", garment: "oversized-tee", colour: "black" };
+  assert.match(teePostProblem({ ...own, sides: {} }), /at least one side/);
+  assert.match(teePostProblem({ ...own, sides: { front: { print: "/p.png" } } }), /picture of the tee's front/);
+  assert.match(teePostProblem({ ...own, sides: { front: { print: "/p.png", mockup: "/m.png" } } }), /where the front print goes/);
+  assert.match(teePostProblem({ ...own, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" }, back: { mockup: "/b.png" } } }), /4K print file for the back/);
+  assert.equal(teePostProblem({ ...own, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), "");
+  assert.equal(teePostProblem({ ...own, title: "ab", sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), "Give your tee a title.");
+  assert.match(teePostProblem({ ...own, agree: false, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), /Tick the box/);
+});
+
+test("the sizes a buyer picked, as the cart wants them", () => {
+  assert.deepEqual(pickedSizes({ L: 2, S: 1, M: 0, XL: 140 }, ["S", "M", "L", "XL"]), [{ size: "S", qty: 1 }, { size: "L", qty: 2 }, { size: "XL", qty: 99 }]);
+  assert.deepEqual(pickedSizes({}, ["S"]), []);
+  assert.deepEqual(pickedSizes({ XXL: 3 }, ["S"]), [], "only the tee's own sizes");
 });
 
 test("the feed's address holds the tab, the search and the tag", () => {

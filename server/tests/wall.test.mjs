@@ -7,8 +7,6 @@ import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import Setting from "../models/settingModel.js";
-import MyPicture from "../models/myPictureModel.js";
-import Notification from "../models/notificationModel.js";
 import WallPost from "../models/wallPostModel.js";
 import WallLike from "../models/wallLikeModel.js";
 import WallSave from "../models/wallSaveModel.js";
@@ -16,7 +14,7 @@ import WallFollow from "../models/wallFollowModel.js";
 import WallReport from "../models/wallReportModel.js";
 import { UPLOADS_DIR } from "../utils/imageStorage.js";
 import { WALL_LIMITS, boardKey, cleanBoardName, cleanTag, cleanTags, cleanText, cleanTitle, feedFilter, feedSort, pageOf, publicName, publicUser, searchPattern, shownComment, shownPost, sizeCheck } from "../services/wall.js";
-import { createPost, getPost, toggleLike, wallGate } from "../controllers/wallController.js";
+import { getPost, toggleLike, wallGate } from "../controllers/wallController.js";
 import { adminCheckPost } from "../controllers/wallAdminController.js";
 
 /* ---------- the rules ---------- */
@@ -67,8 +65,9 @@ test("everyone sees a maker's first name and picture only — never the email, t
 });
 
 test("the feed asks only for approved designs; a search is a safe pattern; the tabs sort as named", () => {
-  assert.deepEqual(feedFilter(), { status: "approved" });
-  assert.deepEqual(feedFilter({ tag: "#Christmas" }), { status: "approved", tags: "christmas" });
+  // (4 Dec 2026) only tees: the older picture posts are shown nowhere
+  assert.deepEqual(feedFilter(), { status: "approved", kind: "tee" });
+  assert.deepEqual(feedFilter({ tag: "#Christmas" }), { status: "approved", kind: "tee", tags: "christmas" });
   const f = feedFilter({ q: "merry (xmas" });
   assert.equal(f.status, "approved");
   assert.ok(f.$or[0].title.test("A Merry little (XMAS tee"), "the words in order, any case, brackets as typed");
@@ -130,56 +129,10 @@ test("the Wall's switch: closed to customers and visitors, open to the team; ope
   assert.equal((await run(wallGate, { user: ME })).status, 404, "never switched: closed");
 });
 
-test("posting: a title, the tick, a big enough picture — then it waits for the admin, who is told", async (t) => {
-  const dir = path.join(UPLOADS_DIR, "wall");
-  fs.mkdirSync(dir, { recursive: true });
-  const big = `wall-test-${process.pid}-big.png`;
-  const small = `wall-test-${process.pid}-small.png`;
-  await sharp({ create: { width: 1200, height: 900, channels: 3, background: "#cc2233" } }).png().toFile(path.join(dir, big));
-  await sharp({ create: { width: 300, height: 300, channels: 3, background: "#cc2233" } }).png().toFile(path.join(dir, small));
-  t.after(() => [big, small].forEach((f) => fs.rmSync(path.join(dir, f), { force: true })));
-  const made = [];
-  const told = [];
-  swap(t, WallPost, {
-    countDocuments: async () => 0,
-    exists: async () => null,
-    create: async (row) => {
-      made.push(row);
-      return { ...row, _id: POST_ID, toObject: () => ({ ...row, _id: POST_ID, createdAt: new Date() }) };
-    },
-  });
-  swap(t, MyPicture, { exists: async (q) => (q.url === "/uploads/designs/mine.png" ? { _id: "p" } : null), updateOne: async () => ({}), find: () => ({ sort: () => ({ skip: () => ({ select: () => ({ lean: async () => [] }) }) }) }) });
-  swap(t, Notification, { create: async (row) => told.push(row) });
-  const post = (body, file) => run(createPost, { user: ME, body, ...(file ? { file: { path: `/uploads/wall/${file}` } } : {}) });
-
-  assert.match((await post({ title: "ab", agree: "true" }, big)).message, /title/);
-  assert.match((await post({ title: "Red tiger" }, big)).message, /Tick the box/);
-  assert.match((await post({ title: "Red tiger", agree: "true" })).message, /Choose a picture/);
-  assert.match((await post({ title: "Red tiger", agree: "true", url: "/uploads/designs/someone-elses.png" })).message, /Choose a picture/, "only the customer's own pictures");
-  const tooSmall = await post({ title: "Red tiger", agree: "true" }, small);
-  assert.equal(tooSmall.status, 400);
-  assert.match(tooSmall.message, /small \(300 px\)/);
-  assert.equal(made.length, 0);
-
-  const ok = await post({ title: "  Red   tiger ", about: "Drawn by hand", tags: "Tiger, #Red, tiger", agree: "true" }, big);
-  assert.equal(ok.status, 201, ok.message);
-  assert.deepEqual({ title: made[0].title, tags: made[0].tags, status: made[0].status, width: made[0].width, height: made[0].height }, { title: "Red tiger", tags: ["tiger", "red"], status: "waiting", width: 1200, height: 900 });
-  assert.equal(ok.body.post.status, "waiting");
-  assert.equal(ok.body.post.by.name, "Asha");
-  assert.equal(told[0].type, "NEW_WALL_POST");
-  assert.equal(told[0].link, "/admin/wall");
-  assert.equal(told[0].message.includes("example.com"), false);
-
-  // ten a day; and not the same picture twice
-  Object.assign(WallPost, { countDocuments: async () => WALL_LIMITS.postsPerDay });
-  const over = await post({ title: "One more", agree: "true" }, big);
-  assert.equal(over.status, 429);
-  Object.assign(WallPost, { countDocuments: async () => 1, exists: async () => ({ _id: "x" }) });
-  assert.equal((await post({ title: "Again", agree: "true" }, big)).status, 409);
-});
+// (posting: since 4 Dec 2026 a tee — tests/wallTees.test.mjs)
 
 test("a design that is not approved is seen by its owner and the team only; a like needs an approved design", async (t) => {
-  const doc = (status, user = ME) => ({ _id: POST_ID, user, status, tags: [], image: "/uploads/wall/x.png", title: "Tiger", toObject() { return { ...this }; } });
+  const doc = (status, user = ME, kind = "tee") => ({ _id: POST_ID, user, status, kind, tags: [], image: "/uploads/wall/x.png", title: "Tiger", toObject() { return { ...this }; } });
   let current = doc("waiting");
   swap(t, WallPost, { findById: () => ({ populate: async () => current }), find: () => ({ sort: () => ({ limit: () => ({ populate: () => ({ lean: async () => [] }) }) }) }), updateOne: async () => ({}) });
   swap(t, WallFollow, { countDocuments: async () => 3, exists: async () => null });
@@ -206,11 +159,17 @@ test("a design that is not approved is seen by its owner and the team only; a li
   const liked = await run(toggleLike, { user: OTHER, params: { id: POST_ID } });
   assert.deepEqual(liked.body, { liked: true, likes: 1 });
   assert.deepEqual((await run(toggleLike, { user: OTHER, params: { id: POST_ID } })).body, { liked: false, likes: 0 }, "a second tap takes it back");
+
+  // an older picture post, even approved: on the Wall for nobody but the team (4 Dec 2026)
+  current = doc("approved", ME, "picture");
+  assert.equal((await see(OTHER)).status, 404);
+  assert.equal((await see(ME)).status, 404, "not even its maker");
+  assert.equal((await see(ADMIN)).status, 200);
 });
 
 test("the admin approves, or says why not — and an approved design can be taken down again", async (t) => {
   const saved = [];
-  const doc = { _id: POST_ID, user: ME, status: "waiting", reason: "", approvedAt: null, tags: [], title: "Tiger", image: "/uploads/wall/x.png", save: async function () { saved.push({ status: this.status, reason: this.reason }); }, toObject() { return { ...this }; } };
+  const doc = { _id: POST_ID, user: ME, kind: "tee", status: "waiting", reason: "", approvedAt: null, tags: [], title: "Tiger", image: "/uploads/wall/x.png", save: async function () { saved.push({ status: this.status, reason: this.reason }); }, toObject() { return { ...this }; } };
   swap(t, WallPost, { findById: () => ({ populate: async () => doc }) });
   const cleared = [];
   swap(t, WallReport, { updateMany: async (q) => cleared.push(q) });
@@ -232,6 +191,12 @@ test("the admin approves, or says why not — and an approved design can be take
   assert.equal(doc.approvedAt, first, "approved again: it keeps its first place in the feed");
   assert.equal(doc.reason, "");
   assert.equal(cleared.length, 3, "what was reported about it is dealt with each time");
+  // an older picture post can't be approved (the Wall shows only tees)
+  doc.kind = "picture";
+  doc.status = "waiting";
+  const old = await check({ action: "approve" });
+  assert.equal(old.status, 400);
+  assert.match(old.message, /older picture post/);
 });
 
 test("names in other scripts keep their vowel signs", () => {

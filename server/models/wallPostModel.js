@@ -21,7 +21,31 @@ const wallPostSchema = new mongoose.Schema(
     likes: { type: Number, default: 0 },
     saves: { type: Number, default: 0 },
     comments: { type: Number, default: 0 }, // approved comments
-    made: { type: Number, default: 0 }, // times "Put this on my tee" was pressed
+    made: { type: Number, default: 0 }, // times "Put this on my tee" was pressed (picture posts, before 4 Dec 2026)
+
+    // (4 Dec 2026, the owner: "the uploaders can only upload the mock t-shirts with their designs … for other users only
+    // the t-shirt mock up … they can only change the sizes and they can order or add to cart") a TEE: the maker's finished
+    // tee. Everyone sees only its pictures (mockups); the print files (4K, sent by the maker) go only to the IDENTEE team.
+    // Only tee posts show on the Wall; the older picture posts ("picture") stay hidden.
+    kind: { type: String, enum: ["picture", "tee"], default: "picture" },
+    from: { type: String, enum: ["design", "own"] }, // posted from My designs, or the maker's own tee pictures + print files
+    source: { type: mongoose.Schema.Types.ObjectId, ref: "Customization", default: undefined }, // the My designs design it came from
+    // the post's own locked copy of the tee (garment, colour, print places, the 4K print files): every buyer's tee is a
+    // copy of it. It is hidden from the maker's My designs and can't be changed.
+    design: { type: mongoose.Schema.Types.ObjectId, ref: "Customization", default: undefined },
+    garmentType: { type: String },
+    color: { type: String },
+    mockups: {
+      type: new mongoose.Schema({ front: String, back: String, left: String, right: String }, { _id: false }),
+      default: undefined,
+    },
+    // the print files (admin only — never shown to customers)
+    prints: {
+      type: [new mongoose.Schema({ side: String, position: String, url: String, width: Number, height: Number, sent: Boolean }, { _id: false })],
+      default: undefined,
+    },
+    carts: { type: Number, default: 0 }, // people who added it to their cart (each counted once)
+    orders: { type: Number, default: 0 }, // tees ordered (test orders not counted)
   },
   { timestamps: true },
 );
@@ -29,6 +53,7 @@ wallPostSchema.index({ status: 1, approvedAt: -1 });
 wallPostSchema.index({ status: 1, likes: -1, approvedAt: -1 });
 wallPostSchema.index({ status: 1, tags: 1, approvedAt: -1 });
 wallPostSchema.index({ user: 1, createdAt: -1 });
+wallPostSchema.index({ user: 1, source: 1 }); // one post per My designs design
 wallPostSchema.index({ status: 1, createdAt: 1 }); // the admin's waiting list, oldest first
 
 export default mongoose.model("WallPost", wallPostSchema);

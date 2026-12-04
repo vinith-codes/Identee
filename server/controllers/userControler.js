@@ -622,7 +622,7 @@ const getFavorites = asyncHandler(async (req, res) => {
 const getCart = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id)
     .populate("cartItems.product", "brandname images price")
-    .populate("cartItems.customization", "name garmentType color size mockups orderedAt players fromReady");
+    .populate("cartItems.customization", "name garmentType color size mockups orderedAt players fromReady fromWall");
   if (!user) {
     res.status(404);
     throw new Error("User not found");

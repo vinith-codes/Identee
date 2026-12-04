@@ -199,7 +199,7 @@ export default function CartPage() {
             <div style={{ flex: 1, minWidth: 0 }}>
               <p style={{ margin: 0, fontWeight: 700, color: C.ink }}>{g.design.name || "Custom design"}</p>
               <p style={{ margin: "2px 0 8px", fontSize: 12.5, color: C.muted, textTransform: "capitalize" }}>
-                Your design · {g.design.garmentType?.replace(/-/g, " ")} · {g.design.color?.replace(/-/g, " ")}
+                {g.design.fromWall ? "IDENTEE Wall tee" : "Your design"} · {g.design.garmentType?.replace(/-/g, " ")} · {g.design.color?.replace(/-/g, " ")}
               </p>
               {/* the IDENTEE woven label sewn inside the back neck, close up (13–14 Nov 2026; older designs have none) */}
               {g.design.mockups?.label && (
@@ -264,9 +264,16 @@ export default function CartPage() {
                 </div>
               ))}
               <div style={{ display: "flex", gap: 14, marginTop: 8, fontSize: 12.5 }}>
-                <Link to={`/customize/${g.design.garmentType}?design=${g.design._id}`} style={{ color: C.gold, fontWeight: 700 }}>
-                  {g.design.orderedAt ? "Edit as a new design" : g.design.players?.length ? "Edit design / players" : "Edit design / add sizes"}
-                </Link>
+                {/* (4 Dec 2026) a tee from the IDENTEE Wall is ordered as it is: its page, not the Design Room */}
+                {g.design.fromWall ? (
+                  <Link to={`/wall/d/${g.design.fromWall}`} style={{ color: C.gold, fontWeight: 700 }}>
+                    IDENTEE Wall tee · add sizes
+                  </Link>
+                ) : (
+                  <Link to={`/customize/${g.design.garmentType}?design=${g.design._id}`} style={{ color: C.gold, fontWeight: 700 }}>
+                    {g.design.orderedAt ? "Edit as a new design" : g.design.players?.length ? "Edit design / players" : "Edit design / add sizes"}
+                  </Link>
+                )}
                 <span style={{ color: C.muted }}>
                   {g.items.reduce((n, it) => n + it.qty, 0)} pcs · ₹ {g.items.reduce((n, it) => n + it.price, 0)}
                 </span>
@@ -307,10 +314,16 @@ export default function CartPage() {
                       {item.customization.name || "Custom design"}
                     </p>
                     <p style={{ margin: "2px 0 0", fontSize: 12.5, color: C.muted, textTransform: "capitalize" }}>
-                      Your design · {item.customization.garmentType?.replace(/-/g, " ")} · {item.customization.color?.replace(/-/g, " ")} ·{" "}
-                      <Link to={`/customize/${item.customization.garmentType}?design=${item.customization._id}`} style={{ color: C.gold, fontWeight: 600 }}>
-                        Edit design
-                      </Link>
+                      {item.customization.fromWall ? "IDENTEE Wall tee" : "Your design"} · {item.customization.garmentType?.replace(/-/g, " ")} · {item.customization.color?.replace(/-/g, " ")} ·{" "}
+                      {item.customization.fromWall ? (
+                        <Link to={`/wall/d/${item.customization.fromWall}`} style={{ color: C.gold, fontWeight: 600 }}>
+                          See it
+                        </Link>
+                      ) : (
+                        <Link to={`/customize/${item.customization.garmentType}?design=${item.customization._id}`} style={{ color: C.gold, fontWeight: 600 }}>
+                          Edit design
+                        </Link>
+                      )}
                     </p>
                   </>
                 ) : (

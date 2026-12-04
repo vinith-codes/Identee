@@ -120,10 +120,10 @@ function Feed({ tab, q, tag, go, onPost }) {
           </>
         ) : (
           <>
-            <h2>The Wall is waiting for its first design</h2>
-            <p>Post one of yours — once our team approves it, everyone can see it, save it and put it on a tee.</p>
+            <h2>The Wall is waiting for its first tee</h2>
+            <p>Post a tee you designed — once our team approves it, everyone can see it, save it and order it.</p>
             <button type="button" className="wl-btn gold" onClick={onPost}>
-              {Icons.plus} Post a design
+              {Icons.plus} Post a tee
             </button>
           </>
         )}
@@ -157,7 +157,9 @@ export default function WallPage() {
   const q = params.get("q") || "";
   const tag = params.get("tag") || "";
   const [tags, setTags] = useState([]);
-  const [posting, setPosting] = useState(() => params.get("post") === "1" && Boolean(loggedIn()));
+  // ?post=1 opens the post form; ?post=<a My designs id> opens it with that tee (My designs → "Post to the Wall")
+  const startDesign = /^[0-9a-f]{24}$/i.test(params.get("post") || "") ? params.get("post") : "";
+  const [posting, setPosting] = useState(() => (params.get("post") === "1" || Boolean(startDesign)) && Boolean(loggedIn()));
 
   useEffect(() => {
     if (!open) return;
@@ -176,11 +178,11 @@ export default function WallPage() {
           <div>
             <p className="wl-eyebrow">Made by you</p>
             <h1 className="wl-title">{WALL.name}</h1>
-            <p className="wl-sub">Designs from the IDENTEE community. Save the ones you love, follow their makers, and put any of them on your own tee.</p>
+            <p className="wl-sub">Tees designed by the IDENTEE community. Save the ones you love, follow their makers, and order any of them in your size.</p>
           </div>
           <div className="wl-actions">
             <button type="button" className="wl-btn gold" onClick={post}>
-              {Icons.plus} Post a design
+              {Icons.plus} Post a tee
             </button>
             <Link className="wl-btn" to={MY_WALL} onClick={(e) => !loggedIn() && (e.preventDefault(), navigate("/login", { state: { from: MY_WALL } }))}>
               My Wall
@@ -214,7 +216,16 @@ export default function WallPage() {
         )}
         {open && <Feed key={`${tab}|${q}|${tag}`} tab={tab} q={q} tag={tag} go={go} onPost={post} />}
       </div>
-      {posting && <PostSheet onClose={() => setPosting(false)} />}
+      {/* (closing it takes ?post= off the address, so the form doesn't open with that tee again) */}
+      {posting && (
+        <PostSheet
+          startDesign={startDesign}
+          onClose={() => {
+            setPosting(false);
+            if (params.has("post")) navigate(wallAddress({ tab, q, tag }), { replace: true });
+          }}
+        />
+      )}
     </div>
   );
 }

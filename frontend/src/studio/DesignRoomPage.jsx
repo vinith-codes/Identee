@@ -1308,7 +1308,7 @@ export default function DesignRoomPage() {
     let alive = true;
     customizationService
       .getCustomizationById(designId)
-      .then((d) => alive && d.fromReady && setShopTee({ id: d._id, pictures: d.readyPictures || [] }))
+      .then((d) => alive && d.fromReady && !d.fromWall && setShopTee({ id: d._id, pictures: d.readyPictures || [] }))
       .catch(() => {});
     return () => {
       alive = false;
@@ -1348,6 +1348,8 @@ export default function DesignRoomPage() {
       .then((d) => {
         opened();
         if (!alive) return;
+        // (4 Dec 2026) a tee from the IDENTEE Wall is ordered as it is: it can't be opened here to change — back to its page
+        if (d.locked === "wall" || d.fromWall) return navigate(d.fromWall ? `/wall/d/${d.fromWall}` : "/wall", { replace: true, state: { wallLocked: true } });
         // (another garment's room is a new page: it starts its own Back steps)
         if (d.garmentType !== type) return navigate(`/customize/${d.garmentType}?design=${d._id}`, { replace: true });
         // another design than the one this chat is about: the chat goes to Chats, and the design gets its own —
@@ -1390,6 +1392,30 @@ export default function DesignRoomPage() {
         opened();
         if (alive) setToast("Couldn't open that design. It may have been deleted.");
       });
+    return () => {
+      alive = false;
+    };
+  }, [openId, type]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (4 Dec 2026) A tee from the IDENTEE Wall can't be changed. The opening above is skipped when this browser kept
+  // a draft under the same address, so the server is asked here every time: for a Wall tee the kept draft lets go of
+  // it (the customer's own earlier work stays, as an unsaved design; the Wall tee's own places are dropped) and the
+  // room goes back to the tee's Wall page.
+  useEffect(() => {
+    if (!openId || !isLoggedIn()) return undefined;
+    let alive = true;
+    customizationService
+      .getCustomizationById(openId)
+      .then((d) => {
+        if (!alive || !(d.locked === "wall" || d.fromWall)) return;
+        const kept = readJSON(DRAFT_KEY(type));
+        if (kept?.designId === openId) {
+          const wallCopy = (kept.elements || []).some((e) => e.type === "image" && !e.src);
+          if (wallCopy) localStorage.removeItem(DRAFT_KEY(type));
+          else writeJSON(DRAFT_KEY(type), { ...kept, designId: null, locked: false });
+        }
+        navigate(d.fromWall ? `/wall/d/${d.fromWall}` : "/wall", { replace: true, state: { wallLocked: true } });
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };

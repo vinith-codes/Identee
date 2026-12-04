@@ -23,20 +23,23 @@ const feed = (q) => get("/posts", q);
 const tags = () => get("/tags");
 const one = (id) => get(`/posts/${id}`);
 const mine = () => get("/mine");
-/** Post a design: `file` (a picked picture) or `url` (one of the customer's own pictures). */
-const create = async ({ file, url, title, about, tags: tagList, agree }, onProgress) => {
-  if (!file) return post("/posts", { url, title, about, tags: tagList, agree });
+/**
+ * Post a tee (4 Dec 2026): { title, about, tags, agree, from: "design", design, prints: { <picture index>: url } }
+ * or { …, from: "own", garmentType, color, sides: [{ side, mockup, print, position }] } — the files sent first (sendFile).
+ */
+const create = (body) => post("/posts", body);
+/** One file for a tee: a 4K print file (kind "print", only the team sees it) or a picture of the tee ("mockup"). */
+const sendFile = async (file, kind, onProgress) => {
   const form = new FormData();
-  form.append("picture", file);
-  form.append("title", title);
-  form.append("about", about || "");
-  form.append("tags", (tagList || []).join(","));
-  form.append("agree", agree ? "true" : "false");
-  return (await axios.post(`${API_URL}/posts`, form, { ...auth(), timeout: 120000, onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0) })).data;
+  form.append("file", file);
+  return (await axios.post(`${API_URL}/files`, form, { ...auth(), params: { kind }, timeout: 300000, onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0) })).data;
 };
+/** A My designs tee before it is posted: its pictures and which still need a 4K print file. */
+const checkDesign = (id) => get(`/designs/${id}`);
+/** Add to cart / Buy now on a Wall tee: the buyer's own copy of it → { customizationId, garmentType }. */
+const copy = (id) => post(`/posts/${id}/copy`);
 const remove = (id) => del(`/posts/${id}`);
 const like = (id) => post(`/posts/${id}/like`);
-const make = (id) => post(`/posts/${id}/make`);
 const report = (id, reason, comment) => post(`/posts/${id}/report`, { reason, ...(comment ? { comment } : {}) });
 const comments = (id) => get(`/posts/${id}/comments`);
 const addComment = (id, text) => post(`/posts/${id}/comments`, { text });
@@ -62,4 +65,4 @@ const adminCheckComment = (id, action) => put(`/admin/comments/${id}`, { action 
 const adminReports = () => get("/admin/reports");
 const adminClearReport = (postId, commentId) => put("/admin/reports", { post: postId, ...(commentId ? { comment: commentId } : {}) });
 
-export default { feed, tags, one, mine, create, remove, like, make, report, comments, addComment, removeComment, boards, board, createBoard, updateBoard, removeBoard, save, unsave, maker, makerPosts, follow, adminCounts, adminPosts, adminCheckPost, adminRemovePost, adminComments, adminCheckComment, adminReports, adminClearReport };
+export default { feed, tags, one, mine, create, sendFile, checkDesign, copy, remove, like, report, comments, addComment, removeComment, boards, board, createBoard, updateBoard, removeBoard, save, unsave, maker, makerPosts, follow, adminCounts, adminPosts, adminCheckPost, adminRemovePost, adminComments, adminCheckComment, adminReports, adminClearReport };
