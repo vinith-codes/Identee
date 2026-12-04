@@ -140,3 +140,24 @@ test("a featured sheet becomes a sheet in the chat, numbered on from the ones al
   assert.equal(s.fromIdeas, true);
   assert.equal(nextConceptNumber([s]), 7);
 });
+
+// (4 Dec 2026) "Copy the design" on a photo of a tee: when the copy is a whole side of a tee, laid out as on that tee
+test("a copy is laid out as on the photo's tee only when the photo shows a garment and it goes on one of a side's big areas", async () => {
+  const { copyIsTeeSide, WHOLE_SIDE_AREAS } = await import("../src/studio/assistantV2.js");
+  const fullFront = { key: "full-front", side: "front" };
+  const tee = { job: "copy", seen: "Christmas tee front artwork", design: "a small Merry Christmas logo and a winter scene" };
+  assert.equal(copyIsTeeSide(tee, fullFront), true);
+  assert.equal(copyIsTeeSide(tee, { key: "centre-front", side: "front" }), true, "the front's own default area too");
+  assert.equal(copyIsTeeSide({ ...tee, seen: "a white t-shirt with red prints" }, { key: "full-back", side: "back" }), true);
+  assert.equal(copyIsTeeSide({ ...tee, seen: "", design: "the print on the back of a black hoodie" }, { key: "centre-back", side: "back" }), true, "the garment named in the design's words");
+  // a logo, a poster, a sticker: on its print area as before
+  assert.equal(copyIsTeeSide({ job: "copy", seen: "a round club logo on a poster", design: "a lion's head in a ring" }, fullFront), false);
+  // a small or named place is the customer's own choice of place
+  assert.equal(copyIsTeeSide(tee, { key: "left-chest", side: "front" }), false);
+  assert.equal(copyIsTeeSide(tee, { key: "left-sleeve", side: "left" }), false);
+  // the same picture on several areas at once, or another job with the photo
+  assert.equal(copyIsTeeSide(tee, fullFront, 2), false);
+  assert.equal(copyIsTeeSide({ ...tee, job: "art" }, fullFront), false);
+  assert.equal(copyIsTeeSide(tee, null), false);
+  assert.deepEqual(WHOLE_SIDE_AREAS, ["centre-front", "full-front", "full-back", "centre-back"]);
+});

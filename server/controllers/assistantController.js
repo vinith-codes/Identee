@@ -15,7 +15,7 @@ import { customerCancelMode } from "../services/orderCancel.js";
 import { dayWords, deliveryFact, indiaDay } from "../utils/deliveryDates.js";
 import { uploadFile } from "../utils/imageStorage.js";
 import { cutOutPlainBackground, trimClearEdges } from "../services/cutoutService.js";
-import { dropFrame, splitParts } from "../services/splitParts.js";
+import { SPLIT_GAP_CM, dropFrame, splitParts } from "../services/splitParts.js";
 import { measureParts, measureSleeve } from "../services/photoMeasure.js";
 import { rememberPictures } from "./myPictureController.js";
 import { GROK_BEST, xaiConfigured, xaiEditImage, xaiModel, xaiNewImage } from "../services/xaiImageService.js";
@@ -342,9 +342,8 @@ export const makeConcepts = asyncHandler(async (req, res) => {
 // (21 Nov 2026) layout?: ["front"|"back"] laid-out sides, layoutCm?: { front: print area width }, freePlaces?: the free
 // places the tee has left — a laid-out piece also comes with parts: [{ url, width, height, x, y, w, h }] (x … h: 0–1
 // of the whole picture) when it has 2 or more separate parts
-// parts of a laid-out side closer than this (cm) stay one print: with the 0.5 cm round each print's box, every two
-// prints are then at least JOIN_CM (1 cm) apart, so none is pressed together with another
-export const SPLIT_GAP_CM = 2;
+// (SPLIT_GAP_CM: parts of a laid-out side closer than this stay one print — splitParts.js; the photo copy uses it too)
+export { SPLIT_GAP_CM };
 export const makeDevelop = asyncHandler(async (req, res) => {
   const { s, used } = await mayDraw(req, res);
   const sheetUrl = String(req.body?.sheetUrl || "");

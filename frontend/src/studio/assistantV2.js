@@ -361,6 +361,15 @@ export function photoPlace(part, side, area, frame) {
   return { x: ((centreR - w / 2 - areaLeft) / area.w) * 100, y: ((top + (boxH - h) / 2 - area.down) / area.h) * 100, width: (w / area.w) * 100, height: (h / area.h) * 100 };
 }
 
+// (4 Dec 2026) "Copy the design" on a photo of a tee: is the copy a whole side of a tee, to be laid out as on that tee
+// (each part found on the photo and put where it is there — the server's makeAiDesign `layout`)? When the photo
+// reading saw a garment, and the copy goes on ONE of a side's big print areas. A logo copied to the left chest, a
+// poster, a sticker: no — it goes on its print area as before (and the server is not asked to measure, which takes
+// about 10 seconds).
+export const WHOLE_SIDE_AREAS = ["centre-front", "full-front", "full-back", "centre-back"];
+const GARMENT_WORDS = /\b(tee|tees|t-?shirts?|shirts?|hoodies?|jerseys?|sweatshirts?|polos?|kurtas?|garments?|tops?)\b/i;
+export const copyIsTeeSide = (act, pos, areas = 1) => act?.job === "copy" && areas <= 1 && !!pos && WHOLE_SIDE_AREAS.includes(pos.key) && (pos.side === "front" || pos.side === "back") && GARMENT_WORDS.test(`${act.seen || ""} ${act.design || ""}`);
+
 /**
  * (21 Nov 2026) A laid-out side cut into its separate parts by the server (the chest logo, the strokes with their words,
  * the hem tag): each part is put where it sits in the whole picture (`el`: the whole picture as it would go on the

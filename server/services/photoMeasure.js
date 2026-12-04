@@ -174,8 +174,13 @@ export function toTeeMeasure(answer, { width, height }, count, { seamPx = null, 
   const len = hy - cy;
   if (len < 20 || (!fromShoulder && len < height * 0.15)) return null; // not a tee's length (a wrong box)
   const list = Array.isArray(answer.parts) ? answer.parts : [];
+  // (4 Dec 2026) the entries are taken by their own part numbers; by their order only when the AI numbered none. It
+  // used to fall back to the order for any part it found no number for: an answer with part 2 alone (the small chest
+  // logo, part 1, not found on a small photo) gave part 2's box to part 1 as well — the logo was put on the tee as
+  // big as the hem scene, on top of it.
+  const numbered = list.some((p) => Number(p?.part) >= 1);
   const at = Array.from({ length: count }, (_, i) => {
-    const box = bx((list.find((p) => Number(p?.part) === i + 1) || list[i])?.box);
+    const box = bx((numbered ? list.find((p) => Number(p?.part) === i + 1) : list[i])?.box);
     if (!box) return null;
     const area = (box[2] - box[0]) * (box[3] - box[1]);
     if (area > 0 && overlap(box, collar) / area >= IN_COLLAR) return { inCollar: true };
@@ -189,6 +194,38 @@ export function toTeeMeasure(answer, { width, height }, count, { seamPx = null, 
     return p.d > -0.05 && p.d + p.h < 1.08 && p.w * (xs / len) > 0.005 && p.h > 0.005 ? p : null;
   });
   return at.some((a) => a && !a.inCollar) ? { at } : null;
+}
+
+/**
+ * (4 Dec 2026) A part the AI did not find on the photo (a small chest logo on a small photo) gets its place from the
+ * parts it did find and the copy's own layout: as far from the nearest found part, and as big against it, as it is in
+ * the copy. Left as drawn, it went on the print area by the copy's frame while the found parts went by the tee — two
+ * measures on one tee. Marked `guessed`. Nothing is guessed when no part was found.
+ * @param at      toTeeMeasure's places, one per part (null: not found)
+ * @param layout  each part's place in the copy: { x, y, w, h } shares of the copy's picture
+ * @returns the places, the missing ones filled in
+ */
+export function placeFromLayout(at, layout) {
+  if (!Array.isArray(at) || !Array.isArray(layout) || layout.length !== at.length || !layout.every((l) => l && l.w > 0 && l.h > 0)) return at;
+  const found = at.map((a, i) => (a && !a.inCollar && a.w > 0 && a.h > 0 ? i : -1)).filter((i) => i >= 0);
+  if (!found.length || found.length === at.length) return at;
+  const median = (v) => {
+    const s = [...v].sort((a, b) => a - b);
+    return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  };
+  const down = median(found.map((i) => at[i].h / layout[i].h)); // the tee's measure per share of the copy, down …
+  const across = median(found.map((i) => at[i].w / layout[i].w)); // … and across
+  const mid = (l) => [l.x + l.w / 2, l.y + l.h / 2];
+  return at.map((a, i) => {
+    if (a) return a;
+    const [mx, my] = mid(layout[i]);
+    const near = found.reduce((best, k) => (Math.hypot(mid(layout[k])[0] - mx, mid(layout[k])[1] - my) < Math.hypot(mid(layout[best])[0] - mx, mid(layout[best])[1] - my) ? k : best), found[0]);
+    const h = layout[i].h * down;
+    const w = layout[i].w * across;
+    const d = Math.max(0, Math.min(1 - h, at[near].d + (layout[i].y - layout[near].y) * down));
+    const r = Math.max(-1, Math.min(1, at[near].r + (mx - mid(layout[near])[0]) * across));
+    return h > 0.005 && w > 0 ? { d, r, w, h, ...(at[near].from ? { from: at[near].from } : {}), guessed: true } : null;
+  });
 }
 
 /**
