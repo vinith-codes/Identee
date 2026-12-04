@@ -10,6 +10,7 @@ const notificationSchema = mongoose.Schema(
         "NEW_REVIEW",
         "NEW_ENQUIRY",
         "PAYMENT_FAILED",
+        "NEW_WALL_POST", // a design posted on IDENTEE Wall waits for approval (4 Dec 2026)
       ],
       required: true,
     },

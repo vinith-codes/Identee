@@ -37,6 +37,12 @@ const MyDesignsPage = lazy(() => import("../pages/MyDesignsPage"));
 const AboutUs = lazy(() => import("../pages/AboutUs"));
 const PolicyPage = lazy(() => import("../pages/PolicyPage"));
 const ContactUs = lazy(() => import("../pages/ContactUs"));
+// IDENTEE Wall (4 Dec 2026): customers post designs; everyone browses, saves to boards, puts them on a tee
+const WallPage = lazy(() => import("../pages/wall/WallPage"));
+const WallPostPage = lazy(() => import("../pages/wall/WallPostPage"));
+const WallMakerPage = lazy(() => import("../pages/wall/WallMakerPage"));
+const WallBoardPage = lazy(() => import("../pages/wall/WallBoardPage"));
+const WallMePage = lazy(() => import("../pages/wall/WallMePage"));
 
 // On the home page, the light customer pages download quietly in the background, so the first tap is instant.
 // (Only small pages: the Design Room downloads when it is opened.)
@@ -217,6 +223,19 @@ export function shopRoutes({ Guest }) {
           element={
             <PrivateRoute>
               <MyDesignsPage />
+            </PrivateRoute>
+          }
+        />
+        {/* IDENTEE Wall (4 Dec 2026) — looking needs no login; My Wall does */}
+        <Route path="/wall" element={<WallPage />} />
+        <Route path="/wall/d/:id" element={<WallPostPage />} />
+        <Route path="/wall/u/:id" element={<WallMakerPage />} />
+        <Route path="/wall/b/:id" element={<WallBoardPage />} />
+        <Route
+          path="/wall/me"
+          element={
+            <PrivateRoute>
+              <WallMePage />
             </PrivateRoute>
           }
         />

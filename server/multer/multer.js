@@ -20,6 +20,7 @@ import { isRealPicture, DAMAGED_PICTURE } from "../utils/realPicture.js";
 const folderFor = (req, file) => {
   if (req.originalUrl.includes("/api/collections")) return "collections"; // the Collection maker's example pictures
   if (req.originalUrl.includes("/shop/themes")) return "shop-themes"; // a collection theme's own banner (1 Dec 2026)
+  if (req.originalUrl.includes("/api/wall")) return "wall"; // a design posted on IDENTEE Wall (4 Dec 2026)
   if (file.fieldname === "profilePicture") return "profiles";
   if (file.fieldname === "bannerImage") return "banners/images";
   if (file.fieldname === "images" && req.originalUrl.includes("/reviews")) return "reviews";
@@ -158,6 +159,9 @@ export const uploadProductFiles = pipeline(
 );
 // Customer artwork uploaded in the customizer
 export const uploadDesignFile = [withErrors(designUpload.single("design"), `This picture is too large (over ${DESIGN_MAX_MB} MB). Please choose a smaller one.`), realPictures, storeFiles];
+// A design posted on IDENTEE Wall (4 Dec 2026): a real picture, the same size limit as a customer's own artwork.
+// (A post may also be one of the customer's own stored pictures, sent as its address: then there is no file.)
+export const uploadWallPicture = [withErrors(designUpload.single("picture"), `This picture is too large (over ${DESIGN_MAX_MB} MB). Please choose a smaller one.`), realPictures, storeFiles];
 // Settings — store logo / favicon
 export const uploadSettingsAsset = pipeline(upload.single("settingsAsset"));
 // Customizer garment photos (Admin → Garment Photos)

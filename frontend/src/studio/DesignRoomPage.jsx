@@ -18,6 +18,7 @@ import { fetchCart } from "../redux/slices/cartWishlistSlice";
 import { createPortal } from "react-dom";
 import { useBackClose } from "../utils/backClose";
 import { TREND_MORE, TREND_UPLOAD, trendColours, trendFromLink, trendHello, trendState } from "./trends";
+import { wallPictureFrom } from "../wall/wallHelpers";
 import { imageUrl } from "../utils/imageUrl";
 import Room3D from "./Room3D";
 import AreaEditor from "./AreaEditor";
@@ -249,6 +250,10 @@ export default function DesignRoomPage() {
   // 23 Nov 2026: "after selecting the size and colour only upload a photo in the assistant is enough; Design it
   // myself and Start with my photo are not needed")
   const [trendWaiting, setTrendWaiting] = useState(() => Boolean(trendFromLink(location.state)));
+  // IDENTEE Wall (4 Dec 2026): "Put this on my tee" on a Wall design — the picture comes in the navigation state and,
+  // once the room is open, "Where should it go?" asks for its place. Used once: a reload doesn't ask again.
+  const [wallLink] = useState(() => wallPictureFrom(location.state));
+  const wallAsked = useRef(false);
   // was the room opened from another page of the site? (read once: tidying the address below changes location.key)
   const [cameFromSite] = useState(() => location.key !== "default");
   // how the room was opened: by the browser's Back / Forward ("POP") or a link
@@ -3745,6 +3750,16 @@ export default function DesignRoomPage() {
     const t = setTimeout(() => startWith(), 1200);
     return () => clearTimeout(t);
   }, [step, garment, positions.length, shopTee]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Wall's picture (wallLink): asked for its place once the room is open, whichever way it was entered (a new tee,
+  // the Assistant, or the earlier design carried on).
+  useEffect(() => {
+    if (!wallLink || wallAsked.current || step !== "design" || !garment || !positions.length) return undefined;
+    const t = setTimeout(() => {
+      wallAsked.current = true;
+      setPlacePic(wallLink);
+    }, 700);
+    return () => clearTimeout(t);
+  }, [step, garment, positions.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // the team page's way in: the Team jersey layout, then the assistant asks for the players
   // withAssistant: "Design with the Assistant" opens it; "Design it myself" doesn't (the editor opens on the layout,
   // and the assistant's note about the list is there if they open it later — or they fill the list in Review)
@@ -5062,7 +5077,7 @@ export default function DesignRoomPage() {
             groups={placeGroups()}
             suggest={active}
             onPlace={placeMyPicture}
-            onForget={forgetMyPicture}
+            onForget={placePic.wall ? null : forgetMyPicture}
             onClose={() => setPlacePic(null)}
             anywhere={anywhereInfo}
             onAnywhere={() => startAnywhere(activePos?.side || AREA_GROUPS.find(([t]) => t === areaTab)?.[1][0] || "front", placePic)}

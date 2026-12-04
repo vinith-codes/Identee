@@ -87,6 +87,7 @@ export const ADMIN_MENU = [
       { to: "/admin/video-banner", label: "Video banner" },
       { to: "/admin/offers", label: "Coupons" },
       { to: "/admin/reviews", label: "Reviews" },
+      { to: "/admin/wall", label: "IDENTEE Wall" }, // customers' own designs: approve, comments, reports (4 Dec 2026)
     ],
   },
   {

@@ -27,6 +27,7 @@ const TYPE_ICON = {
   LOW_STOCK: "⚠️",
   NEW_REVIEW: "⭐",
   NEW_ENQUIRY: "✉️",
+  NEW_WALL_POST: "📌",
   PAYMENT_FAILED: "❌",
 };
 

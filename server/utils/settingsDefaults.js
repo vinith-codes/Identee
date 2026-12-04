@@ -135,6 +135,15 @@ export const GENERAL_SETTINGS_DEFAULTS = [
     description: "Shop your IDENTEE is open (off: Coming soon)",
   },
   {
+    // IDENTEE Wall (4 Dec 2026): customers post designs for everyone to browse, like, save and put on a tee.
+    // off = customers get "not open yet" and its menu links are hidden; the team can still use it and fill it
+    key: "general.wallOpen",
+    value: false,
+    type: "boolean",
+    isPublic: true,
+    description: "IDENTEE Wall is open to customers (off: hidden, only the team gets in)",
+  },
+  {
     // the thin "under development · Notify me" strip at the very top of every customer page (22 Oct 2026)
     key: "general.notifyStrip",
     value: true,

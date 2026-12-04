@@ -11,6 +11,7 @@ import { fetchPublicSettings } from "../redux/slices/publicSettingsSlice";
 import shopService from "../services/shopService";
 import { collectionInfo, collectionLink } from "../utils/shopRules";
 import { SHOPS } from "../utils/shopNames";
+import { useWallOpen } from "../utils/wallOpen";
 import OfferStrip from "./OfferStrip";
 import NotifyStrip from "./NotifyStrip";
 import TestModeBand from "./TestModeBand";
@@ -96,6 +97,7 @@ export default function Navbar() {
   }, [dispatch, settingsLoaded]);
 
   const shopOpen = publicSettings["general.shopOpen"] === true; // "Shop your IDENTEE" open, else Coming soon
+  const wallOpen = useWallOpen().open; // IDENTEE Wall: open to customers, or this is the team looking before it opens
   // Phone comes from Admin → Settings → General; hidden until it loads.
   const displayPhone = publicSettings["general.phoneNumber"];
   const phoneDigits = String(displayPhone || "").replace(/\D/g, "");
@@ -149,9 +151,11 @@ export default function Navbar() {
           : [],
     });
     links.push({ to: SHOPS.team.to, label: "Team / group IDENTEE" });
+    // IDENTEE Wall (4 Dec 2026): shown once it is open (Admin → Settings) — and to the team before that
+    if (wallOpen) links.push({ to: "/wall", label: "IDENTEE Wall" });
     links.push(STATIC_NAV_LINKS[1], STATIC_NAV_LINKS[2]); // About / Contact
     return links;
-  }, [productCategoryItems, shopOpen]);
+  }, [productCategoryItems, shopOpen, wallOpen]);
 
   const handleLogout = () => {
     localStorage.removeItem("userInfo");

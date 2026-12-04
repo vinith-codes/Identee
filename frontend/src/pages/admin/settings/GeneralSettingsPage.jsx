@@ -259,6 +259,15 @@ export default function GeneralSettingsPage() {
         />
       </SettingCard>
 
+      <SettingCard title="IDENTEE Wall">
+        <ToggleField
+          label="IDENTEE Wall is open"
+          description="The Wall is where customers post their own designs, like a pin board: others like them, save them to boards, follow the maker, comment, and put a design on their own tee. Off: customers don’t see it at all (no menu link, and its pages say “coming soon”) — your team can still post and approve designs to fill it first. On: it shows in the menu for everyone. Every design and comment still waits for your OK under Storefront → IDENTEE Wall."
+          checked={form["general.wallOpen"] === true}
+          onChange={(v) => set("general.wallOpen", v)}
+        />
+      </SettingCard>
+
       <SettingCard title="Notify me strip">
         <ToggleField
           label="Show the “under development · Notify me” strip"

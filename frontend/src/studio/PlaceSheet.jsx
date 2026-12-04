@@ -15,7 +15,7 @@ import { pictureLabel } from "./pictureHelpers";
  *   groups    [[groupLabel, [{ key, label, where, cm: [w, h], state: "free" | "used" | "blocked", has, blockers, hint }]]]
  *   suggest   the print area to suggest (the one open now, when free)
  *   onPlace(key, replace)   put it there — replace: take off what that area has first
- *   onForget()   take the picture off My pictures
+ *   onForget()   take the picture off My pictures (none: a picture from the IDENTEE Wall — the row is not shown)
  *   anywhere   { used, max } prints in free places on the tee (null: this tee has no free places)
  *   onAnywhere()   "Anywhere on the tee": the picture goes where the tee is tapped next
  */
@@ -46,7 +46,7 @@ export default function PlaceSheet({ picture, groups, suggest, onPlace, onForget
           </span>
           <span className="dr-place-what">
             <b>{pictureLabel(picture)}</b>
-            <small>{picture.kind === "photo" ? "Your photo" : picture.style ? `AI picture · ${picture.style}` : "AI picture"}</small>
+            <small>{picture.wall ? `From the IDENTEE Wall${picture.by ? ` · by ${picture.by}` : ""}` : picture.kind === "photo" ? "Your photo" : picture.style ? `AI picture · ${picture.style}` : "AI picture"}</small>
           </span>
           <button type="button" className="dr-chats-x" aria-label="Close" onClick={onClose}>
             ✕
@@ -112,7 +112,7 @@ export default function PlaceSheet({ picture, groups, suggest, onPlace, onForget
           )}
         </div>
         {why && <p className="dr-place-why">{why}</p>}
-        <div className="dr-place-foot">
+        {onForget && <div className="dr-place-foot">
           {forget ? (
             <span className="dr-place-forget">
               Take it off My pictures? (Designs that use it keep it.){" "}
@@ -128,7 +128,7 @@ export default function PlaceSheet({ picture, groups, suggest, onPlace, onForget
               Take it off My pictures
             </button>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

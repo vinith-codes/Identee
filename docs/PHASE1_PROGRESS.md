@@ -1481,3 +1481,48 @@ even round ink dots and the tee shows between them, like a screen print or an ol
   pink in it. Tests: 2 more in `cutout.test.mjs` (317 in all).
 - Tests: `server/tests/halftoneArt.test.mjs` (10) and `halftoneRequests.test.mjs` (5, through the real request with
   the free stand-in picture maker); website style / photo words tests updated.
+
+## IDENTEE Wall — customers post their own designs, Pinterest-style (4 Dec 2026, branch feature/identee-wall)
+
+What the owner asked for: "another feature which is like pinterest … where the users can upload the designs … the same
+how pinterest functions". Decided with the owner: the name **IDENTEE Wall**; a design shows to others only **after the
+admin approves it**; the first version has likes, save to boards, follow people and comments; every design has a
+**"Put this on my tee"** button (the poster agrees to that with a tick); no re-posting (saving to a board is enough).
+
+- **For customers** (`/wall`, in the top menu, the footer and a fifth tab on phones — only while the switch is on):
+  - `/wall` — the feed in columns (2 on a phone, up to 5 on a wide screen), tabs New / Most liked / Following, a search
+    and tag chips. The view is in the address (`?tab=&q=&tag=`), so it can be shared and Back returns to it.
+  - `/wall/d/:id` — one design: Like, Save (to a board, made on the spot, public or "only me"), Share, Follow the
+    maker, comments, Report, "More like this", and **Put this on my tee** (opens the Design Room on a new tee; after the
+    usual colour-and-size screen it asks "Where should it go?" — `wallPictureFrom` → `PlaceSheet`).
+  - `/wall/u/:id` — a maker's page (first name only, never email or phone), `/wall/b/:id` — a board,
+    `/wall/me` — my designs with their state ("Waiting for approval", "On the Wall", "Not approved" + the reason) and
+    my boards.
+  - Post a design: a picture from the device or from My pictures, a title, an optional line and up to 5 tags, and the
+    tick "this is my own design, anyone may put it on a tee". Browsing needs no login; everything else does.
+- **Rules** (`server/services/wall.js` `WALL_LIMITS`): 10 posts a day, the picture at least 600 px on its longer side,
+  60 comments a day, 50 boards; comments wait for approval too; the owner can delete their own design; a customer's
+  picture file is never deleted from uploads (it may be on a saved tee or an order).
+- **For the admin** — Storefront → **IDENTEE Wall** (`/admin/wall`): Waiting / On the Wall / Not approved / Comments /
+  Reported, each with its count. Approve, "Don't approve" or "Take it down" with a reason the customer reads (ready
+  reasons or your own), Delete for good, approve or hide a comment, clear a report. The admin sees the poster's name
+  and contact; customers never do. A new post puts a 📌 in the admin's bell.
+- **The switch** — Settings → General → "IDENTEE Wall is open" (`general.wallOpen`, **off** by default). Off: customers
+  see no link and a "coming soon" page; the team ("Test as a customer") can still post and approve, to fill the Wall
+  before it opens. The server keeps the same gate (`wallGate`).
+- **Code**: server `routes/wallRoutes.js` (30 routes under `/api/wall`), `controllers/wallController.js`,
+  `controllers/wallAdminController.js`, `services/wall.js`, models `wallPost/Like/Board/Save/Follow/Comment/Report`;
+  uploads go to `uploads/wall/` (`uploadWallPicture`). Website `src/wall/` (helpers, grid, sheets, `wall.css` with
+  `wl-` classes), `src/pages/wall/` (5 pages), `src/pages/admin/wall/WallModerationPage.jsx`,
+  `services/wallService.js`, `utils/wallOpen.js`.
+- **Checked**: server tests `wall.test.mjs` (11; 328 in all), website tests `wall.test.mjs` (10; 401 in all); a real
+  run against the laptop backend and test database (57 checks: posting, approval, likes, boards, follow, comments,
+  reports, limits, the switch); both builds (shop and admin); and on screen on the laptop at laptop width, 375 and
+  360: feed, design page, like, follow, save to a new board, comment, report, post (too-small picture refused, the
+  tick asked for), My Wall, a maker's page, the admin lists, the switch off as a customer, and Put this on my tee
+  (the tiger went onto Full Back with all the edit tools). Found and fixed on screen: the maker had no comment box on
+  their own design; a back link wrapped onto two lines; pale designs were hard to see on the admin page.
+- **Not done / to know**: no AI is used anywhere in the Wall (no cost). Not tried on a real phone or signed out in
+  the browser (signed-out reads are covered by the real run). No home-page teaser yet. A design put on a tee is not
+  marked on the order as "from the Wall". Going live needs the backend + shop + admin files (no `npm ci` — no new
+  packages), a Restart, then the Settings switch when the Wall has enough designs.

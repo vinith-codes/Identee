@@ -46,6 +46,7 @@ const ShopAddManyPage = lazyPage(() => import("../pages/admin/shop/ShopAddManyPa
 const ThemeStudioPage = lazyPage(() => import("../pages/admin/shop/ThemeStudioPage")); // Shop your IDENTEE → Collection themes (1 Dec 2026)
 // Review moderation
 const AdminReviewsPage = lazyPage(() => import("../pages/admin/AdminReviewsPage"));
+const WallModerationPage = lazyPage(() => import("../pages/admin/wall/WallModerationPage")); // Storefront → IDENTEE Wall (4 Dec 2026)
 // Settings module
 const SettingsLayout = lazyPage(() => import("../pages/admin/settings/SettingsLayout"));
 
@@ -155,6 +156,7 @@ export function adminRoutes() {
         <Route path="/admin/waitlist" element={<WaitlistPage />} />
         {/* Review moderation */}
         <Route path="reviews" element={<AdminReviewsPage />} />
+        <Route path="wall" element={<WallModerationPage />} />
       </Route>
 
       {/* Seller routes */}

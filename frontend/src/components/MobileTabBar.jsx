@@ -1,8 +1,10 @@
 // Phones only: a bar fixed to the bottom of every customer page — Home · Create · Team · Cart — so the ways to
 // make a tee and the cart are always one tap away. (Not in the design room, which has its own tool bar.)
+// (4 Dec 2026) With IDENTEE Wall open there is a fifth tab, Wall, in the middle.
 import { NavLink } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { SHOPS } from "../utils/shopNames";
+import { useWallOpen } from "../utils/wallOpen";
 
 const css = `
   .mtb, .mtb-space { display: none; }
@@ -13,6 +15,7 @@ const css = `
     .mtb a { position: relative; display: grid; justify-items: center; gap: 3px; padding: 4px 0; color: #4A453C; text-decoration: none;
       font: 600 11px/1.1 Inter, "Helvetica Neue", Arial, sans-serif; }
     .mtb a.active { color: #9C7A2E; }
+    .mtb.five { grid-template-columns: repeat(5, 1fr); }
     .mtb svg { width: 23px; height: 23px; }
     .mtb .n { position: absolute; top: 0; left: calc(50% + 6px); min-width: 17px; padding: 1px 5px; border-radius: 999px;
       background: #C9A24B; color: #15130F; font-size: 10px; font-weight: 800; text-align: center; }
@@ -31,13 +34,23 @@ const Icon = {
     </>
   ),
   cart: <path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0" />,
+  wall: (
+    <>
+      <rect x="3.5" y="3.5" width="7" height="9" rx="1.6" />
+      <rect x="13.5" y="3.5" width="7" height="5" rx="1.6" />
+      <rect x="3.5" y="15.5" width="7" height="5" rx="1.6" />
+      <rect x="13.5" y="11.5" width="7" height="9" rx="1.6" />
+    </>
+  ),
 };
 
 export default function MobileTabBar() {
   const count = useSelector((s) => s.cartWishlist?.cartItems?.length || 0);
+  const wall = useWallOpen().open;
   const tabs = [
     { to: "/", label: "Home", icon: Icon.home, end: true },
     { to: SHOPS.create.to, label: "Create", icon: Icon.create },
+    ...(wall ? [{ to: "/wall", label: "Wall", icon: Icon.wall }] : []),
     { to: SHOPS.team.to, label: "Team", icon: Icon.team },
     { to: "/cart", label: "Cart", icon: Icon.cart, count },
   ];
@@ -45,7 +58,7 @@ export default function MobileTabBar() {
     <>
       <style>{css}</style>
       <div className="mtb-space" aria-hidden="true" />
-      <nav className="mtb" aria-label="Quick links">
+      <nav className={`mtb${tabs.length === 5 ? " five" : ""}`} aria-label="Quick links">
         {tabs.map((t) => (
           <NavLink key={t.to} to={t.to} end={t.end}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

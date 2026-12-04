@@ -1,0 +1,179 @@
+/* IDENTEE Wall (4 Dec 2026) — one stylesheet for all its pages; every class starts with wl-. */
+.wl { --ink: #15130f; --muted: #71695b; --line: #ece4d2; --gold: #c9a24b; --gold-deep: #9c7a2e; --cream: #fbf7ee; --back: #d9d3c5;
+  color: var(--ink); font-family: Inter, "Helvetica Neue", Arial, sans-serif; background: #fff; min-height: 60vh; }
+.wl *, .wl-sheet * { box-sizing: border-box; }
+.wl-wrap { max-width: 1480px; margin: 0 auto; padding: 22px 20px 56px; }
+.wl a { color: inherit; text-decoration: none; }
+.wl button, .wl-sheet button { font: inherit; cursor: pointer; }
+
+/* head */
+.wl-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.wl-eyebrow { font: 700 11px/1 Inter, sans-serif; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold-deep); margin: 0 0 8px; }
+.wl-title { font: 800 clamp(26px, 4.4vw, 40px) / 1.05 "Bricolage Grotesque", Inter, sans-serif; margin: 0; letter-spacing: -0.01em; }
+.wl-sub { margin: 8px 0 0; color: var(--muted); font-size: 15px; line-height: 1.45; max-width: 56ch; }
+.wl-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.wl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 999px;
+  border: 1px solid var(--line); background: #fff; color: var(--ink); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.wl-btn:hover { border-color: var(--gold); }
+.wl-btn.gold { background: linear-gradient(135deg, #b8912f, #e8c877); border-color: transparent; color: #15130f; }
+.wl-btn.dark { background: var(--ink); border-color: var(--ink); color: #fff; }
+.wl-btn.small { min-height: 36px; padding: 0 14px; font-size: 13px; }
+.wl-btn.danger { color: #b3261e; }
+.wl-btn:disabled { opacity: 0.55; cursor: default; }
+.wl-btn:focus-visible, .wl-icon:focus-visible, .wl-chip:focus-visible, .wl-tab:focus-visible, .wl-card a:focus-visible { outline: 2px solid #b8912f; outline-offset: 2px; }
+.wl-btn svg { width: 18px; height: 18px; flex: none; }
+.wl-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; background: var(--cream); border: 1px solid var(--line); font-size: 13.5px; color: #4a453c; }
+
+/* search, tabs, tags */
+.wl-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-bottom: 12px; }
+.wl-search { position: relative; }
+.wl-search input { width: 100%; height: 46px; border-radius: 999px; border: 1px solid var(--line); background: var(--cream); padding: 0 44px 0 44px; font: 500 16px Inter, sans-serif; color: var(--ink); }
+.wl-search input:focus { outline: 2px solid #b8912f; outline-offset: 1px; background: #fff; }
+.wl-search svg { position: absolute; left: 15px; top: 13px; width: 20px; height: 20px; color: var(--muted); pointer-events: none; }
+.wl-search .wl-clear { position: absolute; right: 6px; top: 5px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 18px; }
+.wl-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--cream); border: 1px solid var(--line); }
+.wl-tab { border: 0; background: transparent; min-height: 36px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+.wl-tab.on { background: var(--ink); color: #fff; }
+.wl-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 12px; scrollbar-width: none; }
+.wl-chips::-webkit-scrollbar { display: none; }
+.wl-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-weight: 600; font-size: 13px; color: #4a453c; }
+.wl-chip.on { background: var(--gold); border-color: var(--gold); color: #15130f; }
+.wl-chip span { color: var(--muted); font-weight: 500; }
+.wl-chip.on span { color: #4a3a12; }
+
+/* the columns of designs */
+.wl-grid { display: flex; gap: 14px; align-items: flex-start; }
+.wl-col { flex: 1 1 0; min-width: 0; display: grid; gap: 14px; }
+.wl-card { position: relative; }
+.wl-pic { position: relative; display: block; width: 100%; border-radius: 16px; overflow: hidden; background: var(--back); }
+.wl-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.wl-pic::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0, 0, 0, 0.28), transparent 34%); opacity: 0; transition: opacity 0.15s; pointer-events: none; }
+.wl-card:hover .wl-pic::after, .wl-card:focus-within .wl-pic::after { opacity: 1; }
+.wl-save { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 0;
+  background: rgba(255, 255, 255, 0.94); color: #15130f; font-weight: 700; font-size: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+.wl-save.on { background: var(--ink); color: #fff; }
+.wl-save svg { width: 16px; height: 16px; }
+.wl-state { position: absolute; left: 8px; top: 8px; z-index: 2; padding: 5px 10px; border-radius: 999px; font-weight: 700; font-size: 11.5px; background: rgba(21, 19, 15, 0.86); color: #fff; }
+.wl-state.no { background: #b3261e; }
+.wl-state.ok { background: #1e7a46; }
+.wl-meta { padding: 8px 4px 2px; }
+.wl-name { display: block; padding: 4px 0; font-weight: 700; font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-by { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; }
+.wl-maker { display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: 36px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.wl-maker span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-av { flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: #efe6cf; color: #6b5420; font-weight: 800; overflow: hidden; }
+.wl-av img { width: 100%; height: 100%; object-fit: cover; }
+.wl-icon { display: inline-flex; align-items: center; gap: 5px; min-width: 40px; min-height: 36px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: #4a453c; font-weight: 700; font-size: 12.5px; }
+.wl-icon svg { width: 19px; height: 19px; }
+.wl-icon.on { color: #c62828; }
+.wl-icon:hover { background: var(--cream); }
+.wl-more { display: flex; justify-content: center; padding: 26px 0 0; min-height: 70px; }
+.wl-empty { text-align: center; padding: 56px 16px; color: var(--muted); }
+.wl-empty h2 { font: 800 22px/1.2 "Bricolage Grotesque", Inter, sans-serif; color: var(--ink); margin: 0 0 8px; }
+.wl-empty p { margin: 0 auto 18px; max-width: 46ch; line-height: 1.5; }
+.wl-skel { border-radius: 16px; background: linear-gradient(100deg, #efeadd 30%, #f8f4ea 50%, #efeadd 70%); background-size: 200% 100%; animation: wl-shine 1.2s linear infinite; }
+@keyframes wl-shine { to { background-position: -200% 0; } }
+
+/* one design */
+.wl-one { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.wl-stage { position: relative; border-radius: 22px; overflow: hidden; background: var(--back); display: grid; place-items: center; min-height: 280px; }
+.wl-stage.dark { background: #1b1917; }
+.wl-stage.light { background: #f6f3ec; }
+.wl-stage img { display: block; max-width: 100%; max-height: min(78vh, 900px); width: auto; height: auto; }
+.wl-backs { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.9); }
+.wl-backs button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #cfc7b3; padding: 0; }
+.wl-backs button.on { box-shadow: 0 0 0 2px #15130f; }
+.wl-info h1 { font: 800 clamp(24px, 3.6vw, 34px) / 1.1 "Bricolage Grotesque", Inter, sans-serif; margin: 0 0 8px; overflow-wrap: anywhere; }
+.wl-about { margin: 0 0 12px; color: #4a453c; line-height: 1.5; overflow-wrap: anywhere; }
+.wl-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.wl-tags a { padding: 5px 11px; border-radius: 999px; background: var(--cream); border: 1px solid var(--line); font-size: 12.5px; font-weight: 600; color: #6b5420; }
+.wl-person { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.wl-person .who { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.wl-person b { display: block; font-size: 15px; }
+.wl-person small { color: var(--muted); font-size: 12.5px; }
+.wl-cta { display: grid; gap: 10px; margin-bottom: 8px; }
+.wl-cta .wl-btn.gold { min-height: 52px; font-size: 16px; }
+.wl-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.wl-row .wl-btn { flex: 1 1 auto; }
+.wl-fine { margin: 6px 0 18px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.wl-h2 { font: 800 19px/1.2 "Bricolage Grotesque", Inter, sans-serif; margin: 26px 0 12px; }
+.wl-comment { display: flex; gap: 10px; padding: 9px 0; }
+.wl-comment p { margin: 2px 0 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.wl-comment small { color: var(--muted); font-size: 12px; }
+.wl-comment .x { margin-left: 8px; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; padding: 0; }
+.wl-write { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 10px; }
+.wl-write input, .wl-field input, .wl-field textarea { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: 500 16px/1.4 Inter, sans-serif; color: var(--ink); background: #fff; }
+.wl-write input:focus, .wl-field input:focus, .wl-field textarea:focus { outline: 2px solid #b8912f; outline-offset: 1px; }
+
+/* a maker, a board, my wall */
+.wl-profile { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.wl-profile h1 { font: 800 clamp(24px, 4vw, 34px) / 1.1 "Bricolage Grotesque", Inter, sans-serif; margin: 0; }
+.wl-counts { display: flex; gap: 16px; margin-top: 6px; color: var(--muted); font-size: 13.5px; }
+.wl-counts b { color: var(--ink); }
+.wl-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+.wl-board { display: block; }
+.wl-board .cover { display: block; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: var(--back); position: relative; }
+.wl-board .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wl-board .lock { position: absolute; left: 8px; top: 8px; padding: 4px 9px; border-radius: 999px; background: rgba(21, 19, 15, 0.82); color: #fff; font-size: 11px; font-weight: 700; }
+.wl-board b { display: block; margin-top: 8px; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-board small { color: var(--muted); font-size: 12.5px; }
+.wl-back { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-bottom: 8px; font-weight: 700; font-size: 13.5px; color: #4a453c; white-space: nowrap; }
+.wl-back svg { width: 18px; height: 18px; flex: none; }
+
+/* sheets (save to a board, post a design, report) */
+.wl-shade { position: fixed; inset: 0; z-index: 400; background: rgba(21, 19, 15, 0.5); display: grid; place-items: center; padding: 16px; }
+.wl-sheet:focus { outline: none; }
+.wl-sheet { width: min(520px, 100%); max-height: min(92vh, 860px); overflow: auto; background: #fff; border-radius: 22px; padding: 20px; color: #15130f; font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+  --ink: #15130f; --muted: #71695b; --line: #ece4d2; --gold: #c9a24b; --cream: #fbf7ee; --back: #d9d3c5; }
+.wl-sheet.wide { width: min(720px, 100%); }
+.wl-sheet h2 { font: 800 21px/1.2 "Bricolage Grotesque", Inter, sans-serif; margin: 0; }
+.wl-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.wl-x { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: #fff; font-size: 18px; line-height: 1; color: #4a453c; }
+.wl-field { display: grid; gap: 6px; margin-bottom: 14px; }
+.wl-field label, .wl-label { font-weight: 700; font-size: 13.5px; }
+.wl-field small { color: var(--muted); font-size: 12.5px; }
+.wl-field textarea { min-height: 76px; resize: vertical; }
+.wl-drop { display: grid; place-items: center; gap: 8px; text-align: center; padding: 26px 16px; border: 2px dashed #d8cdb0; border-radius: 16px; background: var(--cream); color: #4a453c; cursor: pointer; }
+.wl-drop.over { border-color: #b8912f; background: #f6edd6; }
+.wl-drop b { font-size: 15px; }
+.wl-drop small { color: var(--muted); }
+.wl-preview { position: relative; border-radius: 16px; overflow: hidden; background: var(--back); display: grid; place-items: center; max-height: 320px; }
+.wl-preview img { max-width: 100%; max-height: 320px; display: block; }
+.wl-preview button { position: absolute; right: 8px; top: 8px; }
+.wl-mine { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: 240px; overflow: auto; padding: 2px; }
+.wl-mine button { aspect-ratio: 1; border-radius: 12px; overflow: hidden; border: 2px solid transparent; background: var(--back); padding: 0; }
+.wl-mine button.on { border-color: #15130f; }
+.wl-mine img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wl-check { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 12px; background: var(--cream); border: 1px solid var(--line); font-size: 13.5px; line-height: 1.45; margin-bottom: 14px; cursor: pointer; }
+.wl-check input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: #15130f; }
+.wl-err { margin: 0 0 12px; color: #b3261e; font-size: 13.5px; font-weight: 600; }
+.wl-bar2 { height: 6px; border-radius: 999px; background: #efe6cf; overflow: hidden; margin: 0 0 12px; }
+.wl-bar2 i { display: block; height: 100%; background: #b8912f; transition: width 0.2s; }
+.wl-pick { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px; border-radius: 14px; border: 1px solid var(--line); background: #fff; text-align: left; margin-bottom: 8px; }
+.wl-pick .cover { flex: none; width: 52px; height: 52px; border-radius: 10px; overflow: hidden; background: var(--back); }
+.wl-pick .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wl-pick b { display: block; font-size: 14.5px; }
+.wl-pick small { color: var(--muted); font-size: 12.5px; }
+.wl-pick .tick { margin-left: auto; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #cfc7b3; display: grid; place-items: center; font-size: 14px; color: #fff; flex: none; }
+.wl-pick.on { border-color: #15130f; }
+.wl-pick.on .tick { background: #15130f; border-color: #15130f; }
+.wl-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--cream); border: 1px solid var(--line); margin-bottom: 14px; }
+.wl-seg button { border: 0; background: transparent; min-height: 34px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-size: 13px; color: var(--muted); }
+.wl-seg button.on { background: #15130f; color: #fff; }
+
+@media (max-width: 760px) {
+  .wl-wrap { padding: 16px 16px 40px; }
+  .wl-grid, .wl-col { gap: 10px; }
+  .wl-bar { grid-template-columns: minmax(0, 1fr); }
+  .wl-tabs { justify-self: start; max-width: 100%; overflow-x: auto; }
+  .wl-one { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .wl-pic, .wl-skel { border-radius: 13px; }
+  .wl-save { min-height: 34px; padding: 0 10px; top: 6px; right: 6px; }
+  .wl-save b { display: none; }
+  .wl-head .wl-actions { width: 100%; }
+  .wl-head .wl-actions .wl-btn { flex: 1 1 0; padding: 0 10px; }
+  .wl-shade { align-items: end; padding: 0; }
+  .wl-sheet, .wl-sheet.wide { width: 100%; max-height: 92vh; border-radius: 22px 22px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .wl-boards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .wl-skel { animation: none; } }
