@@ -95,7 +95,7 @@ export function placesPrompt({ name, pictures, choices }) {
     "Only use the places listed for that picture, with its id. Every picture does not have to be in every layout. Don't repeat a layout.",
     "",
     "Answer JSON only:",
-    '{"seen": "one short sentence: what the design is", "layouts": [{"title": "2-5 plain words naming the layout", "short": "1-3 words for the end of the tee\'s name, e.g. Chest Logo, Big Back", "reason": "one plain sentence, at most 16 words, why it looks good", "places": [{"picture": "front", "spot": "left-chest"}]}]}',
+    '{"seen": "one short sentence: what the design is", "layouts": [{"title": "2-5 plain words naming the layout", "short": "1-4 words saying WHERE it prints, for the end of the tee\'s name, e.g. Chest Logo, Big Back, Chest + Back, Side Strip", "reason": "one plain sentence, at most 16 words, why it looks good", "places": [{"picture": "front", "spot": "left-chest"}]}]}',
   );
   return lines.join("\n");
 }

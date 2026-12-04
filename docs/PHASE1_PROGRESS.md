@@ -1587,4 +1587,12 @@ can be kept and from that the admin can select the good t-shirts and make the te
   tee, tick, rename, same-name refusal, Change places + redraw, Make 2 tees → Check and show (right names, places,
   colours, separate families, still drafts), the big view, 375 and 360 wide. Found and fixed on screen: a name
   tidy-up removed every letter "s"; a changed layout kept its old title.
-- **Not done / to know**: only on **Add a tee** (not Add many tees yet). A real AI run is still to be done.
+- **Real AI run** (4 Dec, laptop, ₹0.2, one look recorded as `placement`): on the neon tiger head (2987×3319 PNG)
+  the AI saw "a fierce roaring tiger head illustration with neon green glowing eyes and halftone accents" and
+  suggested 5 tees — Centre Chest Statement (top pick), Chest Badge and Big Back, Oversized Back Graphic, Full Front
+  Roar, Left Chest and Sleeve — each with a fitting reason; all 5 drawn on the tee correctly. Its name endings were
+  "Back Print Combo" and "Full Back", so the prompt now asks for 1–4 words saying WHERE it prints ("Chest + Back");
+  that wording change is not yet seen in a real run.
+- **Not done / to know**: only on **Add a tee** (not Add many tees yet). The first picture of a run can take ~30 s
+  when the style has no hanger photo for that colour (the 3D tee loads first).
+
