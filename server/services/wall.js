@@ -26,8 +26,10 @@ export const POST_STATES = ["waiting", "approved", "rejected"];
 export const ON_WALL = { status: "approved", kind: "tee" };
 // a print file has to be 4K: its longer side at least 3,840 px (the same 4K as Prepare for print, FOUR_K there)
 export const FOUR_K = 3840;
-// the sides a maker's own tee pictures can show (sleeve prints come only from a My designs tee)
-export const OWN_SIDES = ["front", "back"];
+// the sides a maker's own tee can print on (5 Dec 2026: the sleeves too). A sleeve needs its 4K print file; a picture
+// of the sleeve is optional (the owner's choice) — front and back need their picture.
+export const OWN_SIDES = ["front", "back", "left", "right"];
+export const SLEEVE_SIDES = ["left", "right"];
 export const WALL_TABS = ["new", "liked", "following"];
 
 const oneLine = (v) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();

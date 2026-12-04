@@ -20,7 +20,7 @@ import { aiDesignAddOn, hasPaidPicture } from "../utils/aiPricing.js";
 import { localFilePath, uploadFile } from "../utils/imageStorage.js";
 import { createNotification } from "./notificationController.js";
 import { cleanDesign } from "./customizationController.js";
-import { FOUR_K, OWN_SIDES, WALL_LIMITS, cleanTags, cleanText, cleanTitle, fitPrint, fourKCheck, ownWallFile, publicName, sameShape, shownPost, sizeCheck } from "../services/wall.js";
+import { FOUR_K, OWN_SIDES, SLEEVE_SIDES, WALL_LIMITS, cleanTags, cleanText, cleanTitle, fitPrint, fourKCheck, ownWallFile, publicName, sameShape, shownPost, sizeCheck } from "../services/wall.js";
 
 const isId = (v) => mongoose.isValidObjectId(v);
 const fail = (res, status, message) => {
@@ -156,21 +156,28 @@ async function teeFromOwn(req, res) {
     const side = String(s?.side || "");
     if (!OWN_SIDES.includes(side) || seen.has(side)) continue;
     seen.add(side);
-    const word = side === "front" ? "front" : "back";
+    const sleeve = SLEEVE_SIDES.includes(side);
+    const word = sleeve ? `${side} sleeve` : side;
     if (!s.print) continue;
-    if (!ownWallFile(s.mockup, req.user._id, "wall")) fail(res, 400, `Add a picture of the tee's ${word}.`);
+    // a sleeve's picture is optional; front and back always show theirs
+    const withPicture = !sleeve || Boolean(s.mockup);
+    if (withPicture && !ownWallFile(s.mockup, req.user._id, "wall")) fail(res, 400, `Add a picture of the tee's ${word}.`);
     const pos = positions.find((p) => p.key === String(s.position || "") && p.side === side);
     if (!pos) fail(res, 400, `Choose where the ${word} print goes.`);
     const size = await checkedPrint(res, s.print, req.user._id);
-    const mock = await pictureSize(s.mockup);
-    const fits = sizeCheck(mock?.width, mock?.height);
-    if (!fits.ok) fail(res, 400, fits.why);
+    if (withPicture) {
+      const mock = await pictureSize(s.mockup);
+      const fits = sizeCheck(mock?.width, mock?.height);
+      if (!fits.ok) fail(res, 400, fits.why);
+      mockups[side] = s.mockup;
+    }
     const cm = pos.cmBySize?.M || pos.cmBySize?.L;
-    mockups[side] = s.mockup;
     elements.push({ type: "image", src: s.print, position: pos.key, side, ...fitPrint(cm, size.width / size.height), rotation: 0, zIndex: elements.length + 1 });
     prints.push({ side, position: pos.key, url: s.print, width: size.width, height: size.height, sent: true });
   }
   if (!elements.length) fail(res, 400, "Add at least one side: a picture of the tee and its 4K print file.");
+  // (sleeves only, without their pictures: nothing would show the tee)
+  if (!Object.keys(mockups).length) fail(res, 400, "Add a picture of the tee's front or back, so others can see it.");
   return { from: "own", garmentType: garment.key, color: colour.slug, size: "M", elements, mockups, prints };
 }
 

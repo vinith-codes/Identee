@@ -90,6 +90,13 @@ test("the tee post form asks for each thing in turn", () => {
   assert.equal(teePostProblem({ ...own, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), "");
   assert.equal(teePostProblem({ ...own, title: "ab", sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), "Give your tee a title.");
   assert.match(teePostProblem({ ...own, agree: false, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), /Tick the box/);
+  // (5 Dec 2026) sleeves: a 4K print file each, a picture of the sleeve optional — but something shows the tee
+  const front = { print: "/p.png", mockup: "/m.png", position: "centre-front" };
+  assert.equal(teePostProblem({ ...own, sides: { front, left: { print: "/l.png", position: "left-sleeve" } } }), "", "no sleeve picture needed");
+  assert.match(teePostProblem({ ...own, sides: { front, right: { mockup: "/r.png" } } }), /4K print file for the right sleeve/);
+  assert.match(teePostProblem({ ...own, sides: { front, left: { print: "/l.png" } } }), /where the left sleeve print goes/);
+  assert.match(teePostProblem({ ...own, sides: { left: { print: "/l.png", position: "left-sleeve" } } }), /front or back/);
+  assert.equal(teePostProblem({ ...own, sides: { right: { print: "/l.png", mockup: "/r.png", position: "right-sleeve" } } }), "", "a sleeve with its picture can stand alone");
 });
 
 test("the sizes a buyer picked, as the cart wants them", () => {

@@ -174,6 +174,31 @@ test("posting your own tee: the tee's pictures, a 4K print file per side and whe
   assert.equal(JSON.stringify(ok.body).includes("wall-print"), false, "the answer has no print file");
 });
 
+// (5 Dec 2026) the owner: own tee pictures can have sleeve prints too; the sleeve's picture is optional
+test("posting your own tee with sleeve prints: a 4K print file per sleeve, its picture optional", async (t) => {
+  const f = await files(t);
+  const made = { posts: [], designs: [] };
+  swap(t, GarmentType, { findOne: () => q(GARMENT) });
+  swap(t, WallPost, { countDocuments: async () => 0, exists: async () => null, create: async (row) => (made.posts.push(row), { ...row, toObject: () => ({ ...row, createdAt: new Date() }) }) });
+  swap(t, Customization, { create: async (row) => (made.designs.push(row), { ...row, _id: DESIGN_ID }) });
+  swap(t, Notification, { create: async () => ({}) });
+  const post = (sides) => run(createTeePost, { user: ME, body: { title: "Sleeve tiger", agree: true, from: "own", garmentType: "oversized-tee", color: "black", sides } });
+  const front = { side: "front", mockup: f.mockFront, print: f.print4k, position: "centre-front" };
+
+  assert.match((await post([{ side: "left", print: f.print4k, position: "left-sleeve" }])).message, /front or back/, "a sleeve alone, with no picture of the tee");
+  assert.match((await post([front, { side: "left", print: f.print4k, position: "right-sleeve" }])).message, /where the left sleeve print goes/);
+  assert.match((await post([front, { side: "right", print: f.printSmall, position: "right-sleeve" }])).message, /must be 4K/);
+  assert.match((await post([front, { side: "left", mockup: f.mockFront.replace(ME._id, BUYER._id), print: f.print4k, position: "left-sleeve" }])).message, /picture of the tee's left sleeve/, "a sleeve picture, when given, is the maker's own");
+  assert.equal(made.posts.length, 0);
+
+  const ok = await post([front, { side: "left", print: f.printWide, position: "left-sleeve" }, { side: "right", mockup: f.mockBack, print: f.print4k, position: "right-sleeve" }]);
+  assert.equal(ok.status, 201, ok.message);
+  const [p] = made.posts;
+  assert.deepEqual(p.mockups, { front: f.mockFront, right: f.mockBack }, "only the pictures sent: no left sleeve picture");
+  assert.deepEqual(p.prints.map((x) => [x.side, x.position, x.width]), [["front", "centre-front", 3840], ["left", "left-sleeve", 4096], ["right", "right-sleeve", 3840]]);
+  assert.deepEqual(made.designs[0].elements.map((e) => [e.side, e.position, e.src]), [["front", "centre-front", f.print4k], ["left", "left-sleeve", f.printWide], ["right", "right-sleeve", f.print4k]]);
+});
+
 test("posting from My designs: every picture 4K, or a 4K print file of the same shape sent for it", async (t) => {
   const f = await files(t);
   const mine = { _id: DESIGN_ID, user: ME._id, garmentType: "oversized-tee", color: "black", size: "M", name: "Tiger", hiddenAt: null, players: [], mockups: { front: f.mockFront, back: f.mockBack, label: "/l.png" }, elements: [{ type: "image", src: f.design1k, position: "centre-front", side: "front", x: 10, y: 0, width: 80, height: 80, printFile: { key: "old" } }, { type: "text", text: "TIGER", position: "full-back", side: "back", x: 0, y: 0, width: 100, height: 20 }] };

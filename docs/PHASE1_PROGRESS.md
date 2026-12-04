@@ -1651,3 +1651,12 @@ and for a Wall tee lets the draft go of that id (the customer's own earlier work
 Also: closing the post form takes ?post= off the address; the cart's heading says "IDENTEE Wall tee"; the admin card
 says "Oversized Tee · Black"; the maker's line on the tee page says when the emails come.
 Not part of this work: the shop header is 8 px wider than a 375/360 phone (already so on other pages).
+
+**Sleeves on own tee pictures (5 Dec 2026, branch feature/wall-sleeves)** — the owner: "In my own tee pictures there is no
+slots for sleeves". My own tee pictures now has Left sleeve and Right sleeve too (services/wall.js OWN_SIDES), each with a
+4K print file (needed) and a picture of the sleeve (OPTIONAL — the owner's choice; shown with the tee's pictures when
+given). A sleeve has one print area, so it is picked when the print file is sent. Something must show the tee: a sleeve
+without a picture needs a front or back picture. A style with no sleeve areas shows no sleeve boxes. Admin print-file
+lines say a sleeve once ("Left sleeve · 4096 × 3123 px"). Tests: server wallTees (13), website wall.test.mjs. Laptop
+browser test passed: front + left sleeve (no picture) + right sleeve (with picture), small file refused, admin showed
+3 print files, approved, the tee page shows Front + Right sleeve; 375/360/desktop.

@@ -137,7 +137,8 @@ function PostCard({ post, onGone, onBig }) {
                 <div key={i} style={{ ...muted, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <span style={{ color: Math.max(p.width, p.height) >= 3840 ? "#1f6b33" : theme.danger, fontWeight: 700 }}>{Math.max(p.width, p.height) >= 3840 ? "4K ✓" : "not 4K"}</span>
                   <span>
-                    {SIDE_WORDS[p.side] || p.side} · {placeName(p.position)} · {p.width} × {p.height} px · {p.sent ? "sent by the maker" : "the design's own picture"}
+                    {/* (a sleeve's one place has the sleeve's own name: said once) */}
+                    {[SIDE_WORDS[p.side] || p.side, placeName(p.position)].filter((w, i, all) => i === 0 || w.toLowerCase() !== all[0].toLowerCase()).join(" · ")} · {p.width} × {p.height} px · {p.sent ? "sent by the maker" : "the design's own picture"}
                   </span>
                   <a href={imageUrl(p.url)} target="_blank" rel="noreferrer" style={{ color: theme.goldDeep || "#8A6F2E", fontWeight: 700 }}>
                     Open

@@ -119,10 +119,14 @@ export function teePostProblem({ from, design, prints = {}, garment, colour, sid
     const used = Object.entries(sides).filter(([, s]) => s?.mockup || s?.print);
     if (!used.some(([, s]) => s.print)) return "Add at least one side: a picture of the tee and its 4K print file.";
     for (const [side, s] of used) {
-      if (!s.mockup) return `Add a picture of the tee's ${side}.`;
-      if (!s.print) return `Add the 4K print file for the ${side}.`;
-      if (!s.position) return `Choose where the ${side} print goes.`;
+      // (5 Dec 2026) a sleeve's picture is optional; front and back need theirs
+      const sleeve = side === "left" || side === "right";
+      const word = sleeve ? `${side} sleeve` : side;
+      if (!s.mockup && !sleeve) return `Add a picture of the tee's ${word}.`;
+      if (!s.print) return `Add the 4K print file for the ${word}.`;
+      if (!s.position) return `Choose where the ${word} print goes.`;
     }
+    if (!used.some(([, s]) => s.mockup)) return "Add a picture of the tee's front or back, so others can see it.";
   }
   if (String(title || "").trim().length < 3) return "Give your tee a title.";
   if (!agree) return "Tick the box to let others order this tee.";

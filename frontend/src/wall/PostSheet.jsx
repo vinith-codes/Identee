@@ -3,7 +3,7 @@
 //   - From My designs: a tee made in Create your IDENTEE. Its pictures are the Design Room's; any picture on it that is
 //     not 4K needs its 4K print file (the same picture, bigger).
 //   - My own tee pictures: the style and colour, then for the front and/or back a picture of the tee, the 4K print file
-//     and where it prints.
+//     and where it prints. (5 Dec 2026) The sleeves too: a 4K print file each, a picture of the sleeve optional.
 // Everyone else sees only the tee's pictures and orders it as it is; the print files go only to the IDENTEE team.
 // It then waits for the admin's approval.
 import { useEffect, useRef, useState } from "react";
@@ -16,6 +16,8 @@ import { FOUR_K, LIMITS, MY_WALL, fourKProblem, sameShape, sizeProblem, tagsFrom
 import { Sheet } from "./WallBits";
 
 const SIDE_WORDS = { front: "Front", back: "Back", left: "Left sleeve", right: "Right sleeve" };
+// the sides a maker's own tee can print on (5 Dec 2026: the sleeves too)
+const OWN_SIDES = ["front", "back", "left", "right"];
 
 // a picked file's size in px, read in the browser before it is sent (null: it can't be opened)
 const sizeOfFile = (file) =>
@@ -32,7 +34,8 @@ const sizeOfFile = (file) =>
  * kind: "print" (4K, private) | "mockup" (a picture of the tee); check(size) → words when it can't be used;
  * value: { url, width, height, preview }; onChange(value | null)
  */
-function FileBox({ kind, label, hint, value, check, onChange, compact = false }) {
+// noun: what the picture shows ("tee", or "sleeve" for a sleeve's picture)
+function FileBox({ kind, label, hint, value, check, onChange, compact = false, noun = "tee" }) {
   const input = useRef(null);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(null); // 0–1 while sending
@@ -66,7 +69,7 @@ function FileBox({ kind, label, hint, value, check, onChange, compact = false })
         <div className="wl-file-done">
           <img src={value.preview || imageUrl(value.url, 240)} alt="" />
           <span>
-            <b>{kind === "print" ? "4K print file ✓" : "Tee picture ✓"}</b>
+            <b>{kind === "print" ? "4K print file ✓" : `${noun === "sleeve" ? "Sleeve" : "Tee"} picture ✓`}</b>
             <small>
               {value.width} × {value.height} px{kind === "print" && value.alpha === false ? " · no see-through background" : ""}
             </small>
@@ -86,7 +89,7 @@ function FileBox({ kind, label, hint, value, check, onChange, compact = false })
             </>
           ) : (
             <>
-              <b>{kind === "print" ? "Choose the 4K print file" : "Choose a picture of the tee"}</b>
+              <b>{kind === "print" ? "Choose the 4K print file" : `Choose a picture of the ${noun}`}</b>
               {hint && <small>{hint}</small>}
             </>
           )}
@@ -283,17 +286,26 @@ function FromOwn({ garment, setGarment, colour, setColour, sides, setSides }) {
           ))}
         </div>
       </div>
-      {["front", "back"].map((side) => {
+      {OWN_SIDES.map((side) => {
         const s = sides[side] || {};
         const places = positions.filter((p) => p.side === side);
+        const sleeve = side === "left" || side === "right";
+        if (sleeve && !places.length) return null; // (a style with no sleeve print areas)
         return (
           <fieldset className="wl-side" key={side}>
             <legend>
-              {SIDE_WORDS[side]} {side === "back" ? <small>(optional)</small> : null}
+              {SIDE_WORDS[side]} {side !== "front" ? <small>(optional)</small> : null}
             </legend>
             <div className="wl-side-files">
-              <FileBox kind="mockup" label="Picture of the tee" hint="What everyone sees" value={s.mockupFile || null} onChange={(v) => setSide(side, { mockup: v?.url || "", mockupFile: v })} />
-              <FileBox kind="print" label="4K print file" hint={`At least ${FOUR_K} px · only our team sees it`} value={s.printFile || null} onChange={(v) => setSide(side, { print: v?.url || "", printFile: v })} />
+              <FileBox kind="mockup" noun={sleeve ? "sleeve" : "tee"} label={sleeve ? "Picture of the sleeve" : "Picture of the tee"} hint={sleeve ? "Optional · shown with the tee’s pictures" : "What everyone sees"} value={s.mockupFile || null} onChange={(v) => setSide(side, { mockup: v?.url || "", mockupFile: v })} />
+              <FileBox
+                kind="print"
+                label="4K print file"
+                hint={`At least ${FOUR_K} px · only our team sees it`}
+                value={s.printFile || null}
+                // (a sleeve has one print area: it is picked for them)
+                onChange={(v) => setSide(side, { print: v?.url || "", printFile: v, ...(v && !s.position && places.length === 1 ? { position: places[0].key } : {}) })}
+              />
             </div>
             <div className="wl-field" style={{ marginBottom: 0 }}>
               <label htmlFor={`wl-place-${side}`}>Where it prints</label>
@@ -350,7 +362,7 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
       const body =
         from === "design"
           ? { ...common, from, design: design.id, prints: Object.fromEntries(Object.entries(prints).filter(([, v]) => v?.url).map(([k, v]) => [k, v.url])) }
-          : { ...common, from, garmentType: garment, color: colour, sides: ["front", "back"].map((side) => ({ side, ...sides[side] })).filter((s) => s.print).map(({ side, mockup, print, position }) => ({ side, mockup, print, position })) };
+          : { ...common, from, garmentType: garment, color: colour, sides: OWN_SIDES.map((side) => ({ side, ...sides[side] })).filter((s) => s.print).map(({ side, mockup, print, position }) => ({ side, mockup, print, position })) };
       const r = await wallService.create(body);
       setDone(r.post);
       onPosted?.(r.post);
