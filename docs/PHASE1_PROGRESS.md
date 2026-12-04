@@ -1555,3 +1555,36 @@ admin approves it**; the first version has likes, save to boards, follow people 
   the browser (signed-out reads are covered by the real run). No home-page teaser yet. A design put on a tee is not
   marked on the order as "from the Wall". Going live needs the backend + shop + admin files (no `npm ci` — no new
   packages), a Restart, then the Settings switch when the Wall has enough designs.
+
+## Add a tee: the AI suggests where the design prints (4 Dec 2026, branch feature/ai-placements)
+
+The owner: "if we upload the designs the AI itself should suggest what are the multiple possible positions the design
+can be kept and from that the admin can select the good t-shirts and make the tees and make live in the shop".
+
+- **Where**: Admin → Shop your IDENTEE → **Add a tee** → step 3 "Where it prints" → **AI: suggest places**.
+- **How it works**:
+  1. The website first works out, for free, which places each added picture fits on the first ticked style: sharp
+     enough (150 dots per inch or more at the printed size) and not tiny in a wrongly shaped area (it must cover 30%
+     or more of the area, so a square picture is not put in a thin strip). The places left out are listed under
+     "Places left out".
+  2. The AI (Gemini, one look ≈ ₹0.2, recorded on the AI usage page as kind `placement`) sees the pictures and those
+     places (with sizes in cm) and suggests 4–6 different layouts, best first, each with a title, a plain reason and
+     a few words for the tee's name. One picture may be used twice (small chest mark + big back). Its answer is
+     checked: only the listed places, one per side (front / back / sleeves), no repeats, six at most.
+  3. Each layout is pictured on the style's hanger photo in its first ticked colour (free, the same camera as "See it
+     on the tee"). Click the pictures to see them big.
+  4. The admin ticks the good ones, may rename each ("Tiger – Big Back"), or **Change places** by hand (the title
+     follows the new places; "See it on the tee" redraws it). **Suggest more** keeps the ticked ones and adds new.
+  5. **Make** makes each ticked layout as its **own tee** (its own family), in every ticked style and colour, as
+     drafts — **Check and show** puts them in the shop, as before. With nothing ticked, Make uses the places picked by
+     hand (unchanged). Same names are refused; a layout already made in a style is skipped.
+- **Code**: server `services/shopPlaces.js` (prompt, checks, laptop stand-in), `controllers/shopPlacesController.js`,
+  route `POST /api/studio/shop/places` (admin, 12 a minute), AiUsage kind `placement`. Website
+  `src/studio/shopPlaces.js` (the free check, layout → tee, names), `src/pages/admin/shop/AiPlaces.jsx` (the cards,
+  `ap-` classes in `shopEasy.css`), Add a tee (`ShopAddPage.jsx`), `studioService.suggestPlaces`.
+- **Checked**: server tests `shopPlaces.test.mjs` (5; 338 in all), website tests `shopPlaces.test.mjs` (8; 410 in
+  all), lint; on screen on the laptop with the stand-in AI (AI_CHAT_PROVIDER=mock, no cost): suggest, pictures on the
+  tee, tick, rename, same-name refusal, Change places + redraw, Make 2 tees → Check and show (right names, places,
+  colours, separate families, still drafts), the big view, 375 and 360 wide. Found and fixed on screen: a name
+  tidy-up removed every letter "s"; a changed layout kept its old title.
+- **Not done / to know**: only on **Add a tee** (not Add many tees yet). A real AI run is still to be done.

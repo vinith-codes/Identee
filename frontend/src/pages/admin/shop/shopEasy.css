@@ -168,3 +168,52 @@
 @media (max-width: 400px) {
   .am-pics figure { width: 46px; height: 46px; }
 }
+
+/* Add a tee → step 3: "AI: suggest where it prints" (AiPlaces.jsx, 4 Dec 2026) */
+.ap { margin: 4px 0 14px; padding: 14px; border-radius: 14px; background: #FBF7EE; border: 1px solid #ECE4D2; min-width: 0; }
+.ap-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.ap-head > div { flex: 1 1 280px; min-width: 0; }
+.ap-head .sm-note { margin: 4px 0 0; }
+.ap-title { font-size: 15px; }
+.ap-spark { color: #C9A24B; }
+.ap-ask { flex: none; }
+.ap-status, .ap-wait { margin: 8px 0 0; }
+.ap-seen { margin: 10px 0 0; font-size: 13px; font-style: italic; color: #3F3A31; line-height: 1.45; }
+.ap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; margin-top: 12px; }
+.ap-card { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 10px; border-radius: 12px; background: #fff; border: 1.5px solid #ECE4D2; }
+.ap-card.is-on { border-color: #15130F; box-shadow: 0 0 0 3px rgba(201, 162, 75, .35); }
+.ap-tick { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 1.35; cursor: pointer; }
+.ap-tick input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: #15130F; }
+.ap-tick span { display: grid; gap: 4px; min-width: 0; }
+.ap-top { justify-self: start; padding: 2px 8px; border-radius: 999px; background: #15130F; color: #F0D585; font-size: 11px; font-weight: 700; }
+.ap-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 0; border: 0; background: none; font: inherit; cursor: zoom-in; }
+.ap-pics:disabled { cursor: default; }
+.ap-pics img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; background: #EDEAE3; }
+.ap-pics-wait { grid-column: 1 / -1; display: grid; place-items: center; aspect-ratio: 8 / 5; padding: 8px; border-radius: 8px; background: #EDEAE3; color: #71695B;
+  font-size: 13px; font-weight: 600; text-align: center; }
+.ap-why { margin: 0; font-size: 13px; line-height: 1.45; color: #3F3A31; }
+.ap-where { margin: 0; font-size: 12px; line-height: 1.4; color: #71695B; }
+.ap-card .sa-warn { margin: 0; }
+.ap-name { margin: 0; }
+.ap-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ap-acts .sm-btn { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
+.ap-edit { display: grid; gap: 8px; }
+.ap-edit select { width: 100%; min-width: 0; }
+.ap-foot { margin: 10px 0 0; }
+.ap-left { margin-top: 6px; font-size: 13px; }
+.ap-left summary { cursor: pointer; font-weight: 700; color: #3F3A31; }
+.ap-left .sm-note { margin: 6px 0 0; }
+.ap-or { margin: 0 0 10px; font-weight: 600; }
+.ap-or.is-ai { color: #8A5A00; }
+.ap-big { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(21, 19, 15, .6); }
+.ap-big-box { width: min(900px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 14px; border-radius: 16px; background: #fff; }
+.ap-big-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.ap-big-pics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.ap-big-pics figure { margin: 0; }
+.ap-big-pics img { display: block; width: 100%; border-radius: 10px; background: #EDEAE3; }
+.ap-big-pics figcaption { margin-top: 4px; font-size: 12px; text-align: center; color: #71695B; }
+@media (max-width: 480px) {
+  .ap { padding: 12px 10px; }
+  .ap-ask { width: 100%; }
+  .ap-grid { grid-template-columns: minmax(0, 1fr); }
+}

@@ -56,6 +56,8 @@ const saveShopCollections = async (body) => (await axios.put(`${API}/shop/collec
 // the shop's styles (Admin → Shop your IDENTEE → Styles, 25 Nov 2026)
 const shopStyles = async () => (await axios.get(`${API}/shop/styles`, auth())).data;
 const saveShopStyle = async (key, body) => (await axios.put(`${API}/shop/styles/${encodeURIComponent(key)}`, body, auth())).data;
+// Add a tee: the AI suggests where the design prints (4 Dec 2026) — { name, pictures, choices } -> { layouts, seen, cost }
+const suggestPlaces = async (body) => (await axios.post(`${API}/shop/places`, body, { ...auth(), timeout: 150000 })).data;
 
 // Collection themes (1 Dec 2026): Admin → Shop your IDENTEE → Collection themes (server: controllers/shopThemeController.js)
 const T = (key) => `${API}/shop/themes/${encodeURIComponent(key)}`;
@@ -78,5 +80,5 @@ const aiTheme = async (key, body) => (await axios.post(`${T(key)}/ai`, body, { .
 const saveThemeTemplate = async (name, look) => (await axios.post(`${API}/shop/theme-templates`, { name, look }, auth())).data;
 const deleteThemeTemplate = async (i) => (await axios.delete(`${API}/shop/theme-templates/${i}`, auth())).data;
 
-const studioService = { themes, theme, saveTheme, publishTheme, plainTheme, restoreTheme, copyTheme, themePreviewLink, keepTheme, uploadThemeBanner, aiTheme, saveThemeTemplate, deleteThemeTemplate, shopTees, shopBulk, saveShopCollections, shopStyles, saveShopStyle, getSetup, makePicture, changePicture, improve, plan, printCheck, printPack, enlarge, listDesigns, getDesign, saveDesign, publish, modelPhotos, removeModelPhoto, removeDesign, act };
+const studioService = { themes, theme, saveTheme, publishTheme, plainTheme, restoreTheme, copyTheme, themePreviewLink, keepTheme, uploadThemeBanner, aiTheme, saveThemeTemplate, deleteThemeTemplate, shopTees, shopBulk, saveShopCollections, shopStyles, saveShopStyle, suggestPlaces, getSetup, makePicture, changePicture, improve, plan, printCheck, printPack, enlarge, listDesigns, getDesign, saveDesign, publish, modelPhotos, removeModelPhoto, removeDesign, act };
 export default studioService;

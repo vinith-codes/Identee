@@ -8,6 +8,7 @@ import { aiTheme, copyTheme, deleteThemeTemplate, getTheme, listThemes, makePrev
   keepTheme, plainLook, publishTheme, restoreThemeVersion, saveThemeDraft, saveThemeTemplate, uploadThemeBanner } from "../controllers/shopThemeController.js";
 import { bulkShopTees, listShopTees, saveShopCollections } from "../controllers/shopManageController.js";
 import { listShopStyles, saveShopStyle } from "../controllers/shopStylesController.js";
+import { suggestPlaces } from "../controllers/shopPlacesController.js";
 import { addSizesToShopTees, changePicture, createStudioDesign, deleteStudioDesign, enlargeDesign, getStudioDesign, getStudioSetup, improvePrompt, listStudioDesigns, makeModelPhotos, makePicture, planTee, printCheck, publishStudioDesign, removeModelPhoto, studioPrintPack, updateStudioDesign } from "../controllers/studioController.js";
 
 const router = express.Router();
@@ -39,6 +40,8 @@ router.put("/shop/collections", protect, admin, saveShopCollections);
 // the shop's styles (25 Nov 2026): each garment used for shop tees or not, its name, wearer, order, category, colours
 router.get("/shop/styles", protect, admin, listShopStyles);
 router.put("/shop/styles/:key", protect, admin, saveShopStyle);
+// Add a tee: the AI suggests where the design prints, from the places it fits (4 Dec 2026, controllers/shopPlacesController.js)
+router.post("/shop/places", protect, admin, aiLimit, suggestPlaces);
 // each collection's theme (1 Dec 2026): Admin → Shop your IDENTEE → Collection themes (controllers/shopThemeController.js)
 router.get("/shop/themes", protect, admin, listThemes);
 router.get("/shop/themes/:key", protect, admin, getTheme);

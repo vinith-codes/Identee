@@ -13,6 +13,8 @@ import { imageUrl } from "../../../utils/imageUrl";
 import useTeeMaker, { familyFor, uploadPicture, why } from "./useTeeMaker";
 import { PictureBox, SpotPicker, StylesPicker } from "./shopAddParts";
 import { collectionTitles } from "./shopAddUtils";
+import AiPlaces from "./AiPlaces";
+import { layoutName, layoutTee } from "../../../studio/shopPlaces";
 import "../shopManage.css";
 import "./shopEasy.css";
 
@@ -45,6 +47,11 @@ export default function ShopAddPage() {
   const [featured, setFeatured] = useState(false);
   // a quick look before making
   const [preview, setPreview] = useState(null); // { busy } | { front, back, style, colour } | { error }
+  // the AI's suggested layouts (AiPlaces) — they start again when a picture changes
+  const [ai, setAi] = useState(null);
+  const pickFront = (p) => (setFront(p), setAi(null));
+  const pickBack = (p) => (setBack(p), setAi(null));
+  const pickSleeve = (p) => (setSleeve(p), setAi(null));
 
   useEffect(() => {
     Promise.all([studioService.getSetup(), studioService.listDesigns()])
@@ -65,16 +72,48 @@ export default function ShopAddPage() {
   const chosen = styles.filter((g) => picks[g.key]?.on);
   const taken = chosen.filter((g) => designs.some((d) => d.status !== "removed" && d.garmentType === g.key && d.name.trim().toLowerCase() === full.toLowerCase()));
   const first = chosen[0];
+  const firstColour = first ? first.colours.find((c) => c.slug === picks[first.key]?.colours[0]) || first.colours[0] || null : null;
+  // the AI's ticked layouts (step 3): when any is ticked, Make makes those — each its own tee — not the places picked by hand
+  const ticked = (ai?.layouts || []).filter((l) => l.on);
+  const aiNames = ticked.map((l) => String(l.name ?? layoutName(name, l, ticked.length)).replace(/\s+/g, " ").trim());
+  const isTaken = (g, teeName) => designs.some((d) => d.status !== "removed" && d.garmentType === g.key && d.name.trim().toLowerCase() === teeName.toLowerCase());
+  const aiJobs = (withFamily) =>
+    ticked.flatMap((l, i) => {
+      const label = aiNames[i];
+      const teeName = fullName(collectionName, label);
+      const family = withFamily ? familyFor(teeName, designs) : undefined;
+      const tee = layoutTee(l, { front, back, sleeve });
+      return chosen
+        .filter((g) => !isTaken(g, teeName))
+        .map((g) => ({
+          t: { name: teeName, label, about: about.trim() || collectionName, frontSpot: tee.frontSpot, backSpot: tee.backSpot, sleeveSpot: tee.sleeveSpot, lockFront: lockFront && Boolean(tee.front), price: Number(picks[g.key].price) || 0, oldPrice: Number(picks[g.key].oldPrice) || 0, description, featured, family },
+          garment: g,
+          front: tee.front,
+          back: tee.back,
+          sleeve: tee.sleeve,
+          colours: g.colours.filter((c) => picks[g.key].colours.includes(c.slug)),
+        }));
+    });
+  const toMake = ticked.length ? aiJobs(false).length : Math.max(0, chosen.length - taken.length);
 
   // what still has to be done before Make
   const missing = [];
   if (!name.trim()) missing.push("a name for the tee");
   if (collection === NEW && !newCollection.trim()) missing.push("the new collection's name");
   if (full.length > 60) missing.push(`a shorter name (${full.length} letters with the collection, 60 at most)`);
-  if (!(front && frontSpot !== "none") && !(back && backSpot !== "none")) missing.push("a front or a back picture");
+  if (!ticked.length && !(front && frontSpot !== "none") && !(back && backSpot !== "none")) missing.push("a front or a back picture");
   if (!chosen.length) missing.push("at least one style");
   for (const g of chosen) if (!picks[g.key].colours.length) missing.push(`a colour for ${styleLabel(g)}`);
-  if (taken.length && taken.length === chosen.length) missing.push("a name not used yet (this tee is already made in every ticked style)");
+  if (!ticked.length && taken.length && taken.length === chosen.length) missing.push("a name not used yet (this tee is already made in every ticked style)");
+  if (ticked.length) {
+    aiNames.forEach((n, i) => {
+      if (!n) missing.push(`a name for “${ticked[i].title}”`);
+      else if (fullName(collectionName, n).length > 60) missing.push(`a shorter name for “${ticked[i].title}” (60 letters at most with the collection)`);
+    });
+    if (new Set(aiNames.map((n) => n.toLowerCase())).size < aiNames.length) missing.push("a different name for each ticked AI tee");
+    if (ticked.some((l) => !l.places.length)) missing.push("at least one place on each ticked AI tee");
+    if (!toMake && chosen.length && aiNames.every(Boolean)) missing.push("names not used yet (the ticked AI tees are already made in every ticked style)");
+  }
 
   const setPick = (key, patch) => setPicks((p) => ({ ...p, [key]: { ...p[key], ...patch } }));
   const dpiOf = (pic, spot, side) => {
@@ -98,7 +137,7 @@ export default function ShopAddPage() {
 
   const make = async () => {
     if (missing.length || maker.state?.making) return;
-    const jobs = jobsFor(familyFor(full, designs));
+    const jobs = ticked.length ? aiJobs(true) : jobsFor(familyFor(full, designs));
     const shots = jobs.reduce((n, j) => n + j.colours.length, 0);
     if (!window.confirm(`Make ${jobs.length} tee${jobs.length === 1 ? "" : "s"} (${shots} sets of pictures)? They are saved as drafts — nothing goes in the shop until you press Show in Check and show. Keep this page open — about ${Math.max(1, Math.round((shots * 8) / 60))} minute${shots * 8 > 90 ? "s" : ""}.`)) return;
     const { made } = await maker.run(jobs, designs);
@@ -130,6 +169,7 @@ export default function ShopAddPage() {
     setSleeve(null);
     setDescription("");
     setPreview(null);
+    setAi(null);
     maker.setState(null);
   };
 
@@ -199,9 +239,9 @@ export default function ShopAddPage() {
             </h2>
             <p className="sm-note">PNG, JPG or WebP, full size — they are never made smaller. Either one may be left empty.</p>
             <div className="sa-pics">
-              <PictureBox label="Front picture" pic={front} onPick={setFront} dpi={dpiOf(front, frontSpot, "front")} disabled={making} />
-              <PictureBox label="Back picture" pic={back} onPick={setBack} dpi={dpiOf(back, backSpot, "back")} disabled={making} />
-              <PictureBox label="Sleeve picture (optional)" pic={sleeve} onPick={setSleeve} dpi={dpiOf(sleeve, sleeveSpot, "left")} disabled={making} />
+              <PictureBox label="Front picture" pic={front} onPick={pickFront} dpi={dpiOf(front, frontSpot, "front")} disabled={making} />
+              <PictureBox label="Back picture" pic={back} onPick={pickBack} dpi={dpiOf(back, backSpot, "back")} disabled={making} />
+              <PictureBox label="Sleeve picture (optional)" pic={sleeve} onPick={pickSleeve} dpi={dpiOf(sleeve, sleeveSpot, "left")} disabled={making} />
             </div>
           </section>
 
@@ -209,6 +249,10 @@ export default function ShopAddPage() {
             <h2 id="sa-3">
               <span className="sa-n">3</span>Where it prints
             </h2>
+            <AiPlaces ai={ai} setAi={setAi} style={first} pics={{ front, back, sleeve }} name={name.trim()} colour={firstColour} maker={maker} disabled={making} />
+            <p className={`sm-note ap-or${ticked.length ? " is-ai" : ""}`}>
+              {ticked.length ? `Make will make the ${ticked.length} ticked AI tee${ticked.length === 1 ? "" : "s"} — the places below are not used.` : "Or pick the places yourself:"}
+            </p>
             <SpotPicker title="Front" side="front" spots={FRONT_SPOTS} noteOf={(k) => spotNote(k, chosen)} value={front ? frontSpot : "none"} onChange={setFrontSpot} disabled={!front || making} empty={!front && "Add a front picture first"} />
             <SpotPicker title="Back" side="back" spots={BACK_SPOTS} noteOf={(k) => spotNote(k, chosen)} value={back ? backSpot : "none"} onChange={setBackSpot} disabled={!back || making} empty={!back && "Add a back picture first"} />
             <SpotPicker title="Sleeves" side="sleeve" spots={SLEEVE_SPOTS} noteOf={(k) => spotNote(k, chosen)} value={sleeve ? sleeveSpot : "none"} onChange={setSleeveSpot} disabled={!sleeve || making} empty={!sleeve && "Add a sleeve picture first (optional)"} />
@@ -285,7 +329,7 @@ export default function ShopAddPage() {
           )}
           {(!finished || maker.state.failed?.length > 0) && ( /* a tee that failed can be tried again (the made ones are skipped) */
             <button type="button" className="sm-btn sm-btn-dark sa-make" onClick={make} disabled={missing.length > 0 || making}>
-              {making ? `Making… ${maker.state.done} / ${maker.state.total}` : `Make ${Math.max(0, chosen.length - taken.length)} tee${chosen.length - taken.length === 1 ? "" : "s"}`}
+              {making ? `Making… ${maker.state.done} / ${maker.state.total}` : `Make ${toMake} tee${toMake === 1 ? "" : "s"}`}
             </button>
           )}
           {making && (
