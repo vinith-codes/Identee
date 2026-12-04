@@ -1481,3 +1481,32 @@ even round ink dots and the tee shows between them, like a screen print or an ol
   pink in it. Tests: 2 more in `cutout.test.mjs` (317 in all).
 - Tests: `server/tests/halftoneArt.test.mjs` (10) and `halftoneRequests.test.mjs` (5, through the real request with
   the free stand-in picture maker); website style / photo words tests updated.
+
+## A copied tee photo is laid out as on that tee (4 Dec 2026, branch feature/photo-copy-placement)
+
+"Copy the design" on a photo of a tee (a chest logo and a scene along the hem) put the whole copy on the print area as
+one picture, its parts wherever the picture AI had drawn them in the frame: the chest logo at the stomach, the hem scene
+above the hem. The owner, on the laptop: "same mistake occuring the image on the chest is not on chest" — the concept
+sheets had it on 21 Nov, and only that route (makeDevelop) cut a side into parts and measured them.
+
+- **Now:** `makeAiDesign` takes `layout` ("front" / "back"), `layoutCm` and `freePlaces` with a copy. The copy is cut
+  into its parts (`splitParts`), each part is found on the CUSTOMER'S PHOTO (`measureParts`, photo mode) and comes back
+  in `images[i].parts` with its place on the tee; the page (`chatPhotoMake`) puts each one there, a free print of its
+  own (`partsAsSpots`) — the same as a concept's laid-out side. The earlier prints of that side's layout are replaced.
+- **When:** `copyIsTeeSide` (assistantV2.js) — the job is copy, onto ONE of a side's big areas (Centre Front, Full
+  Front, Full Back, Centre Back), and the photo reading saw a garment (its `seen` / `design` words; `seen` now travels
+  with the plan). A logo for the left chest, a poster, a sticker: on its print area as before, and no measuring
+  (about 10 s and one chat message's cost). A photo that turns out not to show that side: the copy goes on whole.
+- **Found by the replay (real reading, the stand-in picture):** the reading answered for the scene alone, and
+  `toTeeMeasure` gave part 2's box to part 1 too (it fell back to the answer's ORDER for any part with no number) — a
+  logo as big as the scene, on top of it. That rule was there before today and is on the concept route too. Now: by the
+  parts' own numbers; by order only when none is numbered. Also: a small photo (under 1024 px) is shown to the reader
+  enlarged — it then found the logo; and a part still not found is placed from the found parts and the copy's own
+  layout (`placeFromLayout`, marked `guessed`), not by the drawing's frame.
+- **Replay result (laptop, ~₹1 of chat messages, no new picture):** the same two photos, the plan's own default
+  (Centre Front): Front 1 the logo 12.5 × 11.8 cm, 5 cm below the collar, 8.6 cm to the wearer's left; Front 2 the scene
+  38.7 × 26.9 cm from 28.2 cm down — as the tee made from words (13.2 × 12.6 at 5.9 / 9.8; 43 × 28.5 at 27.8).
+- Not done: a full run with new pictures (front and back); a halftone copy is not laid out; the plan still proposes
+  Centre Front for a whole front.
+- Tests: `server/tests/photoCopyLayout.test.mjs` (4, through the real request), 1 more in `photoMeasure.test.mjs`,
+  1 more in the website's `assistantV2.test.mjs`. Server 322, website 392.

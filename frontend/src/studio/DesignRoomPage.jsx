@@ -42,7 +42,7 @@ import { accountChat, chatTitle, DRAFT_PREFIX, hashText, historyFor, keptChat, l
 import { AFTER_AI_SLOGANS, AFTER_DESIGN_CHIPS, BACK, CHANGE_IDEA, DRAW_MINE, PHOTO_AS_IS, PHOTO_CHOICES, PHOTO_CUT, PHOTO_REVERT, PROMPT_MAX, bot as botSays, checkMessages, chips as chipRow, firstMessages, firstState, smartPlan } from "./assistantScript";
 import { makeShareCard, shareTee } from "./shareTee";
 import { makeShareLink, shareMessage, whatsappUrl } from "../services/shareService";
-import { firstMessagesV2, isUntouchedStart, sheetsFromChat, nextConceptNumber, findConcept, piecesOf, pieceArea, pieceName, placedWords, placementHint, shrinkForHint, partsAsSpots, sleeveAsSpot, aiPictureOnTee, ideaSheet, STARTER_CHIP, suggestionsFor } from "./assistantV2";
+import { firstMessagesV2, isUntouchedStart, sheetsFromChat, nextConceptNumber, findConcept, piecesOf, pieceArea, pieceName, placedWords, placementHint, shrinkForHint, partsAsSpots, copyIsTeeSide, sleeveAsSpot, aiPictureOnTee, ideaSheet, STARTER_CHIP, suggestionsFor } from "./assistantV2";
 import { styleIn } from "./styleInfo";
 import { costLine, makeSideBySide, noPhotoNote, photoDataUrl, planSides, printedSides, sideLabel, sideWords, skippedNote, tryOnSides, wornCaption } from "./wornPhotos";
 import TryOnPhotos from "./TryOnPhotos";
@@ -3572,13 +3572,45 @@ export default function DesignRoomPage() {
       const { W, H } = areaPx(pos);
       const tee = { teeColour: colour?.name || "white", teeIsDark: lum(fabricHex) < 0.55, ratio: W / H };
       const body = a.job === "copy" ? { copyUrl: photo.url, change: a.change || "", design: a.design || "", words: a.words || [] } : a.job === "inspired" ? { refUrl: photo.url, subject: a.subject, style: a.style, asked: a.asked || "" } : { photoUrl: photo.url, artStyle: a.style, asked: a.asked || "" };
-      const res = await aiService.design({ ...body, ...tee });
+      // (4 Dec 2026) a copy of a whole side of a tee is laid out as on that tee: the server cuts it into its parts and
+      // finds each on the photo (it needs the print area's width and how many free places are left — the parts of an
+      // earlier layout of this side are replaced, so they count as free)
+      const laidOut = copyIsTeeSide(a, pos, keys.length);
+      const layout = laidOut ? { layout: pos.side, layoutCm: areaBoxCm(pos, size, garment).w, freePlaces: Math.max(0, MAX_SPOTS - spotsIn(elementsRef.current).filter((b) => !aiPlaced[b.key]?.layout).length) } : {};
+      const res = await aiService.design({ ...body, ...tee, ...layout });
       if (res.left != null) setAi((cur) => ({ ...cur, left: res.left }));
       res.images.forEach((im) => {
         aiCuts.current.set(im.url, { path: im.url, w: im.width, h: im.height });
         loadImage(im.url).catch(() => {});
+        (im.parts || []).forEach((p) => {
+          aiCuts.current.set(p.url, { path: p.url, w: p.width, h: p.height });
+          loadImage(p.url).catch(() => {});
+        });
       });
       const first = res.images[0];
+      // the parts found on the photo: each a print of its own, where it is on the tee in the photo (as a concept's
+      // laid-out side is put on — partsAsSpots); the earlier prints of this side's layout, and the picture the chat
+      // put on this area before, go
+      if (laidOut && first.parts?.some((p) => p.at)) {
+        const now = elementsRef.current;
+        const old = [aiPlaced[pos.key]?.elId, ...Object.values(aiPlaced).filter((put) => put.layout === pos.side).map((put) => put.elId), ...now.filter((e) => e.aiLayout === pos.side).map((e) => e.id)].filter(Boolean);
+        const base = now.filter((e) => !old.includes(e.id));
+        const split = partsAsSpots(base, aiElement(pos, { path: first.url, w: first.width, h: first.height }, base.length + 1), first.parts, pos, { positions, garment, size, maxPrint, makeId });
+        if (split) {
+          commit(split.elements);
+          setAiPlaced((cur) => ({ ...cur, ...Object.fromEntries(split.spots.map((sp) => [sp.key, { url: sp.url, elId: sp.elId, layout: pos.side }])) }));
+          if (split.spots[0].key !== active) openArea(split.spots[0].key, { force: true });
+          setSelectedId(null);
+          setChatState((st) => ({ ...st, photoLastKeys: [pos.key] }));
+          const names = split.spots.map((sp) => sp.label);
+          const leftNow = res.left == null ? "" : ` ${res.left} request${res.left === 1 ? "" : "s"} left today.`;
+          return [
+            botSays(`Here’s the design from your photo, on the ${pos.side} as ${names.length === 1 ? `1 print (${names[0]})` : `${names.length} prints (${andList(names)})`} — each where it is on the tee in your photo. Move, resize or remove any of them on its own.${leftNow} Not quite the same? Tap Try another, or Change to fix a part.`),
+            { designs: res.images.map((im) => im.url), again: { type: "photoMake", ...a } },
+            chipRow(["Check my design", "Something else"]),
+          ];
+        }
+      }
       const placed = putOn(first.url);
       const onWhere = placed.where || pos.label;
       const left = res.left == null ? "" : ` ${res.left} request${res.left === 1 ? "" : "s"} left today.`;

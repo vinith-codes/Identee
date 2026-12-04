@@ -7,6 +7,9 @@
 // pixel it had. Parts closer than `gapCm` stay together (they would be pressed as one transfer anyway).
 import sharp from "sharp";
 
+// parts of a laid-out side closer than this (cm) stay one print: with the 0.5 cm round each print's box, every two
+// prints are then at least JOIN_CM (1 cm) apart, so none is pressed together with another
+export const SPLIT_GAP_CM = 2;
 const INK_ALPHA = 16; // a pixel at least this opaque is part of the print
 const GRID = 1024; // the parts are found on a grid about this many cells on the long side (fast; a cell is ~4 px of 4K)
 const MAX_PIECES = 4000; // more separate bits than this is noise or a texture: keep the picture whole

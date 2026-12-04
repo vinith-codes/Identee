@@ -305,3 +305,31 @@ test("the real GTA sheet: the back poster is measured on the centre line, three 
   near(m.at[0].r, 0, 0.03, "on the centre line (it was 0.17 to one side)");
   near(m.at[0].w, 1.52, 0.05, "1.52 half-widths wide (it was 1.78)");
 });
+
+// (4 Dec 2026) the replay of a real photo copy: the reading answered for part 2 alone (the small chest logo, part 1, was
+// not found on a 340 px screenshot) — and part 1 was given part 2's box: a logo as big as the hem scene, on top of it
+test("a part the AI left out is not given another part's box; unnumbered answers still go by their order", async () => {
+  const { placeFromLayout } = await import("../services/photoMeasure.js");
+  const size = { width: 1000, height: 1000 };
+  const base = { found: true, collar: [57, 308, 151, 608], body: [58, 0, 978, 977] };
+  const scene = [525, 188, 915, 781];
+  const m = toTeeMeasure({ ...base, parts: [{ part: 2, box: scene }] }, size, 2);
+  assert.equal(m.at[0], null, "part 1 was not found");
+  assert.ok(m.at[1] && m.at[1].d > 0.3, "part 2 is the scene");
+  // the same answer without numbers: taken in order, as before
+  const plain = toTeeMeasure({ ...base, parts: [{ box: [200, 560, 290, 700] }, { box: scene }] }, size, 2);
+  assert.ok(plain.at[0] && plain.at[1] && plain.at[0].d < plain.at[1].d);
+
+  // …and then its place comes from the found part and the copy's own layout: above the scene, small, to the right
+  const layout = [{ x: 0.6, y: 0.15, w: 0.26, h: 0.21 }, { x: 0.08, y: 0.52, w: 0.85, h: 0.41 }];
+  const filled = placeFromLayout(m.at, layout);
+  const [logo, sc] = filled;
+  assert.equal(sc, m.at[1], "a found part is left as measured");
+  assert.equal(logo.guessed, true);
+  assert.ok(logo.d < sc.d - 0.2 && logo.d >= 0, `the logo is well above the scene: ${logo.d} vs ${sc.d}`);
+  assert.ok(Math.abs(logo.w / sc.w - 0.26 / 0.85) < 0.01 && Math.abs(logo.h / sc.h - 0.21 / 0.41) < 0.01, "as big against the scene as in the copy");
+  assert.ok(logo.r > sc.r + 0.1, "to the viewer's right of the scene's middle, as in the copy");
+  // nothing found: nothing guessed; everything found: nothing changed
+  assert.deepEqual(placeFromLayout([null, null], layout), [null, null]);
+  assert.equal(placeFromLayout(plain.at, layout), plain.at);
+});

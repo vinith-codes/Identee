@@ -28,6 +28,8 @@ import Order from "../models/orderModel.js";
 import Customization from "../models/customizationModel.js";
 import GarmentType from "../models/garmentTypeModel.js";
 import { uploadFile, deleteStoredFile } from "../utils/imageStorage.js";
+import { SPLIT_GAP_CM, splitParts } from "../services/splitParts.js";
+import { measureParts, placeFromLayout } from "../services/photoMeasure.js";
 import { clearKeyColour, cutOutPlainBackground, KEY_BACKGROUND, onPlainBackground } from "../services/cutoutService.js";
 import { fitCopyToSheet } from "../services/alignCopy.js";
 import { aiTextConfigured, improveIdea, planEdit, readPhotoRequest, writeSlogans } from "../services/aiTextService.js";
@@ -391,6 +393,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
   let photoJob = null; // photo to art, a change to a design, or a fix: what Grok needs if Google refuses the picture
   let drawJob = null; // a new drawing: what Grok needs if Google refuses the words (a named person)
   const teeName = String(req.body.teeColour || "white").replace(/[^\w \-]/g, "").slice(0, 30) || "white";
+  let copiedPhoto = null; // the photo a copy is made from, as the picture AI saw it (its parts are found on it below)
   if (copying || inspired) {
     const src = copying ? req.body.copyUrl : req.body.refUrl;
     if (!isOurUpload(src)) {
@@ -400,6 +403,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     const photo = await fetchOurImage(src, req);
     const small = await sharp(photo.data).rotate().resize(1536, 1536, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
     const dark = Boolean(req.body.teeIsDark);
+    if (copying) copiedPhoto = { data: small, mime: "image/jpeg" };
     const prompt = copying
       ? copyDesignPrompt({
           change: (halftone ? aiWords : String)(String(req.body.change || "").replace(/\s+/g, " ").trim().slice(0, PROMPT_MAX)),
@@ -548,6 +552,43 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     sources = await Promise.all(smooth.map((c, i) => (cut[i] !== c ? uploadFile(c.buffer, c.mime, "ai-designs").then((u) => u.url) : null)));
   }
   const stored = await Promise.all(cut.map((c) => uploadFile(c.buffer, c.mime, "ai-designs")));
+  // (4 Dec 2026) A copy of a whole side of a tee ("Copy the design" on a photo of a tee: a chest logo and a scene along
+  // the hem) used to go on the print area as one picture, its parts wherever the picture AI drew them in the frame:
+  // the chest logo landed at the stomach, the hem scene above the hem — the mistake the concept sheets had on 21 Nov.
+  // Now, as there (assistantController makeDevelop): the copy is cut into its separate parts, each part is found on the
+  // customer's own photo (photoMeasure.js), and the page puts each one where it is on that tee, a print of its own in
+  // a free place. Only when the page asks (layout: the side, for a copy onto one of that side's big areas) and the
+  // photo does show that side of a tee; a close-up, a poster or a logo is not found there and goes on as before.
+  const layoutSide = copying && !halftone && ["front", "back"].includes(req.body.layout) ? req.body.layout : null;
+  const freePlaces = Math.max(0, Math.min(12, Math.floor(Number(req.body.freePlaces) || 0)));
+  let measured = 0;
+  const parts = await Promise.all(
+    cut.map(async (c) => {
+      if (!layoutSide || !copiedPhoto || !c.cut || freePlaces < 1) return null;
+      try {
+        const widthCm = Math.max(5, Math.min(80, Number(req.body.layoutCm) || 35));
+        const r = await splitParts(c.buffer, { widthCm, gapCm: SPLIT_GAP_CM, maxParts: freePlaces, minParts: 1 });
+        if (!r) return null;
+        const copyLayout = r.parts.map(({ x, y, w, h }) => ({ x, y, w, h }));
+        // (a small photo — a screenshot 340 px wide — is shown bigger: the AI marks small things poorly on it)
+        const seenAt = await sharp(copiedPhoto.data).metadata();
+        const readable = Math.max(seenAt.width, seenAt.height) < 1024 ? { data: await sharp(copiedPhoto.data).resize(1024, 1024, { fit: "inside", kernel: "lanczos3" }).jpeg({ quality: 92 }).toBuffer(), mime: "image/jpeg" } : copiedPhoto;
+        const place = await measureParts(readable, r.parts.map((p) => p.buffer), layoutSide, { layout: copyLayout, aspect: c.width / c.height }).finally(() => measured++);
+        // (a part inside the collar ring is left off: our own neck label goes there)
+        const keep = r.parts.map((p, k) => k).filter((k) => !place?.at[k]?.inCollar);
+        const found = keep.filter((k) => place?.at[k]).length;
+        console.log(`[ai] photo copy, the ${layoutSide}: ${place ? `${found} of ${keep.length} part(s) found on the photo (${place.how})` : "the photo could not be measured — the copy goes on whole"}`);
+        if (!found) return null;
+        // a part not found there is placed by the found ones and the copy's own layout (placeFromLayout)
+        place.at = placeFromLayout(place.at, copyLayout);
+        const up = await Promise.all(keep.map((k) => uploadFile(r.parts[k].buffer, r.parts[k].mime, "ai-designs")));
+        return keep.map((k, j) => { const p = r.parts[k]; return { url: up[j].url, width: p.width, height: p.height, x: p.x, y: p.y, w: p.w, h: p.h, ...(place.at[k] ? { at: place.at[k] } : {}) }; });
+      } catch (err) {
+        console.log(`[ai] photo copy, the ${layoutSide}: not laid out (${err?.message || err})`);
+        return null;
+      }
+    }),
+  );
   // the style this picture is listed with (a halftone picture whose dots were taken off is no longer one)
   const madeStyle = (i) => {
     if (halftone) return sources[i] ? HALFTONE_STYLE : "";
@@ -562,7 +603,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     style: halftone ? HALFTONE_STYLE : fromPhoto ? req.body.artStyle : changing || copying ? undefined : req.body.style,
     images: made.length,
     // (Google's 4K pictures at the 4K price, 15 Nov 2026; the one-line banner lettering is still drawn at 1K)
-    costInr: Math.round(made.length * (byGrok ? settings.grokPricePerImageInr : banner ? settings.pricePerImageInr : designPictureCost(settings)) * 100) / 100,
+    costInr: Math.round((made.length * (byGrok ? settings.grokPricePerImageInr : banner ? settings.pricePerImageInr : designPictureCost(settings)) + measured * (settings.chatPricePerMessageInr || 0)) * 100) / 100,
     model: byGrok ? xaiModel() : aiImageModel(),
     ...(byGrok ? { grokUrls: stored.map((s) => s.url) } : {}),
   });
@@ -579,7 +620,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
           ? [await wasAbout(req.body.baseUrl), text].filter(Boolean).join(", ")
           : text;
   await rememberPictures(req.user._id, stored.map((s, i) => ({ url: s.url, kind: "ai", about, style: madeStyle(i), source: sources[i] || "", width: cut[i].width, height: cut[i].height })));
-  res.status(201).json({ images: stored.map((s, i) => ({ url: s.url, width: cut[i].width, height: cut[i].height })), left: Math.max(0, settings.dailyPerUser - used - made.length) });
+  res.status(201).json({ images: stored.map((s, i) => ({ url: s.url, width: cut[i].width, height: cut[i].height, ...(parts[i] ? { parts: parts[i] } : {}) })), left: Math.max(0, settings.dailyPerUser - used - made.length) });
 });
 
 // POST /api/ai/slogans  (no login needed; limited per address in the route)
