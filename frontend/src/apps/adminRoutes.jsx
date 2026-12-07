@@ -30,6 +30,7 @@ const AdminInvoicesPage = lazyPage(() => import("../pages/admin/AdminInvoicesPag
 const PrintSheetsPage = lazyPage(() => import("../pages/admin/PrintSheetsPage"));
 const InvoicePreviewPage = lazyPage(() => import("../pages/admin/InvoicePreviewPage"));
 const AdminOrdersPage = lazyPage(() => import("../pages/admin/AdminOrdersPage"));
+const ParcelLabelsPage = lazyPage(() => import("../pages/admin/ParcelLabelsPage")); // Orders → Parcel label (8 Dec 2026)
 const ProductBulkUploadPage = lazyPage(() => import("../pages/admin/ProductBulkUploadPage"));
 const ArtBulkUploadPage = lazyPage(() => import("../pages/admin/ArtBulkUploadPage"));
 // (the Collection maker page, pages/admin/CollectionMakerPage.jsx, is parked since 25 Oct 2026 — not routed, not built)
@@ -158,6 +159,16 @@ export function adminRoutes() {
         <Route path="reviews" element={<AdminReviewsPage />} />
         <Route path="wall" element={<WallModerationPage />} />
       </Route>
+
+      {/* the parcel labels print on their own page: no admin menu around them */}
+      <Route
+        path="/admin/labels"
+        element={
+          <AdminRoute>
+            <ParcelLabelsPage />
+          </AdminRoute>
+        }
+      />
 
       {/* Seller routes */}
       <Route
