@@ -314,6 +314,13 @@ export default function AdminOrdersPage() {
   // "Delete selected" — for clearing the test orders made while checking the site (to be taken out afterwards)
   const [picked, setPicked] = useState(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // the parcel labels open in their own tab (pages/admin/ParcelLabelsPage.jsx), so the orders list stays as it is
+  const openLabels = (ids) => {
+    if (!ids.length) return;
+    const tab = window.open(`/admin/labels?ids=${ids.join(",")}`, "_blank"); // (not "noopener": then it returns null)
+    if (tab) tab.opener = null;
+    else navigate(`/admin/labels?ids=${ids.join(",")}`); // (a blocked pop-up: open it here instead)
+  };
 
   useEffect(() => {
     dispatch(fetchAllOrders());
@@ -476,6 +483,10 @@ export default function AdminOrdersPage() {
       {pickedOrders.length > 0 && (
         <div role="region" aria-label="Selected orders" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, margin: "0 0 12px", padding: "10px 14px", borderRadius: 10, background: "#FEF3F2", border: "1px solid #F5C2BC" }}>
           <b style={{ fontSize: 13 }}>{pickedOrders.length} order{pickedOrders.length === 1 ? "" : "s"} selected</b>
+          {/* 8 Dec 2026: the labels for the top of the boxes, all at once */}
+          <button type="button" onClick={() => openLabels(pickedOrders.map((o) => o._id))} style={{ ...control, background: "#141110", borderColor: "#141110", color: "#F0D585", fontWeight: 700, cursor: "pointer" }}>
+            Print parcel labels
+          </button>
           <button type="button" onClick={() => setConfirmDelete(true)} style={{ ...control, background: "#B42318", borderColor: "#B42318", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
             Delete selected
           </button>
@@ -659,6 +670,16 @@ export default function AdminOrdersPage() {
                       <span style={{ display: "block", marginTop: 4, fontFamily: "monospace", fontSize: 10.5, color: THEME.textMuted, whiteSpace: "nowrap" }}>
                         {order.invoiceDetails.invoiceNumber}
                       </span>
+                    )}
+                    {/* 8 Dec 2026: the label for the top of the box (like Flipkart's) — opens in its own tab to print */}
+                    {order.orderStatus !== "CANCELLED" && (
+                      <button
+                        type="button"
+                        onClick={() => openLabels([order._id])}
+                        style={{ display: "block", marginTop: 6, background: "none", border: `1px solid ${THEME.border}`, color: THEME.text, borderRadius: 6, padding: "4px 10px", cursor: "pointer", fontSize: 11.5, fontWeight: 600, whiteSpace: "nowrap" }}
+                      >
+                        Parcel label
+                      </button>
                     )}
                   </td>
                 </tr>
