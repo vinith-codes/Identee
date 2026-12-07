@@ -21,6 +21,16 @@ test("an answer to the fixed chat's own question stays with the fixed chat", () 
   for (const wait of ["size", "sloganTopic", "drawWhat", "aiChange", "idea", "photoWhat", "name", "aiStyle", "sloganTone"]) assert.equal(can("something typed", { ...firstState(), wait }), false, wait);
 });
 
+test("the new Assistant: a question typed back while the fixed chat waits still gets a real answer (8 Dec 2026)", () => {
+  const v2 = makeCtx({ ai: { smart: true, v2: true } });
+  for (const wait of ["size", "sloganTopic", "drawWhat", "name"]) {
+    assert.equal(can("what font suits a farewell?", { ...firstState(), wait }, v2), true, wait);
+    assert.equal(can("Priya", { ...firstState(), wait }, v2), false, `${wait}: a plain answer stays with the fixed chat`);
+  }
+  // the old Assistant (v2 off) keeps the old rule
+  assert.equal(can("what font suits a farewell?", { ...firstState(), wait: "name" }), false);
+});
+
 test("a button's own words typed exactly keep the button's answer", () => {
   for (const t of ["Colour help", "Size help", "Check my design", "Team order", "Make a design", "Something else", BACK, NOT_NOW, PHOTO_AS_IS, "Team jersey", "Log in", "Use size M", "Open Left chest"]) assert.equal(can(t), false, t);
   assert.equal(can(`${IMPROVE}: a tiger`), false);

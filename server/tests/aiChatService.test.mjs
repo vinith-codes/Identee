@@ -37,7 +37,7 @@ test("at most 3 pictures, 4 ideas and 4 chips", () => {
 
 test("texts are kept short", () => {
   const r = clean({ reply: "a".repeat(5000), do: { tool: "edit", message: "b".repeat(5000) } });
-  assert.ok(r.reply.length <= 900);
+  assert.ok(r.reply.length <= 3000); // (8 Dec 2026: a full ChatGPT-style answer may be long, not endless)
   assert.ok(r.do.message.length <= 500);
 });
 

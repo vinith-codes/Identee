@@ -21,7 +21,8 @@ import { rememberPictures } from "./myPictureController.js";
 import { GROK_BEST, xaiConfigured, xaiEditImage, xaiModel, xaiNewImage } from "../services/xaiImageService.js";
 import { AI_STYLES, PHOTO_STYLES, aiImageModel, generateImage, nearestRatio } from "../services/aiImageService.js";
 import { brainConfigured, brainReply, CONCEPTS_PER_SHEET, MAX_PHOTOS, PIECES } from "../services/assistantBrain.js";
-import { chatModel, MEMORY_MAX } from "../services/aiChatService.js";
+import { chatModel, HISTORY_TEXT_MAX, MEMORY_MAX } from "../services/aiChatService.js";
+import { liveSite, siteGuide } from "../data/siteKnowledge.js";
 import { developPrompt, matchPrompt, mockSheet, piecesOf, SHEET_COST_FACTOR, SHEET_RATIO, SHEET_SIZE, sheetPrompt, tryOnPrompt, tryOnSidePrompt, WORN_SIDES, wornPrompt } from "../services/conceptSheets.js";
 import User from "../models/userModel.js";
 import { DESIGN_SIZE, designPictureCost, googleCapped, grokCapped, isOurUpload, noPicturesLeft, readSettings, usedToday, whyOff } from "./aiController.js";
@@ -89,7 +90,7 @@ export const makeAssist = asyncHandler(async (req, res) => {
   const said = (list, n) =>
     (Array.isArray(list) ? list : [])
       .slice(-n)
-      .map((h) => ({ who: h?.who === "customer" ? "customer" : "assistant", text: String(h?.text || "").slice(0, 500) }))
+      .map((h) => ({ who: h?.who === "customer" ? "customer" : "assistant", text: String(h?.text || "").slice(0, HISTORY_TEXT_MAX) }))
       .filter((h) => h.text);
   const areas = (Array.isArray(req.body?.areas) ? req.body.areas : [])
     .slice(0, AI_AREAS_MAX) // (every place a garment can offer: none is silently left out)
@@ -103,7 +104,7 @@ export const makeAssist = asyncHandler(async (req, res) => {
       concepts: (Array.isArray(sh?.concepts) ? sh.concepts : []).slice(0, CONCEPTS_PER_SHEET).map((c, j) => ({ n: Number(c?.n) || i * CONCEPTS_PER_SHEET + j + 1, title: text(c?.title, 50) })),
       developed: (Array.isArray(sh?.developed) ? sh.developed : []).map(Number).filter(Number.isInteger).slice(0, 12),
     }));
-  const FACT_KEYS = ["garment", "teeColour", "teeColours", "size", "sizes", "price", "wasPrice", "pictureAddOn", "shipping", "offer", "picturesLeft", "canDraw", "pieces"];
+  const FACT_KEYS = ["garment", "fit", "fabric", "about", "teeColour", "teeColours", "size", "sizes", "price", "wasPrice", "pictureAddOn", "shipping", "offer", "picturesLeft", "canDraw", "pieces"];
   const given = req.body?.facts && typeof req.body.facts === "object" ? req.body.facts : {};
   const facts = Object.fromEntries(
     FACT_KEYS.filter((k) => given[k] !== undefined && given[k] !== null).map((k) => [k, Array.isArray(given[k]) ? given[k].slice(0, 20).map((x) => String(x).slice(0, 40)) : typeof given[k] === "number" || typeof given[k] === "boolean" ? given[k] : String(given[k]).slice(0, 200)]),
@@ -160,6 +161,7 @@ export const makeAssist = asyncHandler(async (req, res) => {
       photos: photos.length > 1 ? photos : [],
       photosEarlier: Boolean(req.body?.photosEarlier),
       photoStyles: Object.keys(PHOTO_STYLES),
+      guide: siteGuide(await liveSite()),
     });
   } catch (err) {
     console.error("💥 ERROR: Assistant v2 failed:", err?.message || err);

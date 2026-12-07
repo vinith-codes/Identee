@@ -158,8 +158,9 @@ export function smartCanAnswer(text, ctx, st) {
   const t = String(text || "").trim();
   if (!t) return false;
   // the script just asked something (a size, a slogan topic, what to draw, what to do with the photo …): this is
-  // the answer to its own question
-  if (st?.wait) return false;
+  // the answer to its own question — unless (the new Assistant, 8 Dec 2026) the customer asks something back
+  // ("what font suits a farewell?"): every question gets a real answer, and the script's question stays open
+  if (st?.wait && !(ctx.ai.v2 && /\?\s*$/.test(t))) return false;
   if (t.startsWith(IMPROVE)) return false; // the ✨ button
   if (BUTTON_WORDS.has(t) || /^(use size \S+|open .+)$/i.test(t) || t === TREND_MORE || t === TREND_READY) return false;
   if (wantsMyPictures(t)) return false; // (the pictures they made before: shown straight away, no AI needed)

@@ -51,6 +51,7 @@ import { areasFromWords, photoJobFrom, SAME_THEME } from "./photoIntent";
 import { limitLine, makeActFor, noWordsLine, photosFromWords, pictureCost, picturesNeeded, planPhotos } from "./multiPhoto";
 import aiService from "../services/aiService";
 import { applyAiOps, areaFor, describeDesign } from "./aiOps";
+import { garmentFacts } from "./assistantExtras";
 import WaitCard from "./WaitCard";
 import PriceTag from "../components/PriceTag";
 import { shippingNote, useShippingRule, useSiteOffer } from "../utils/sitePricing";
@@ -2207,6 +2208,7 @@ export default function DesignRoomPage() {
         // what the page shows the customer — the AI quotes these, never its own numbers
         facts: {
           garment: garment?.label || "",
+          ...garmentFacts(garment),
           teeColour: colour?.name || "",
           teeColours: colours.map((x) => x.name),
           size: sizeNow,
@@ -2270,6 +2272,8 @@ export default function DesignRoomPage() {
   // comes with its develop step ready (assistantV2.assistAct) and skips the brain.
   const v2Facts = () => ({
     garment: garment?.label || "",
+    // (8 Dec 2026) the garment as the admin set it up — "what fabric / GSM is it?", "is it oversized?"
+    ...garmentFacts(garment),
     teeColour: colour?.name || "",
     teeColours: colours.map((x) => x.name),
     size: sizeNow,

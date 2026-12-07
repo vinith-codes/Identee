@@ -84,7 +84,8 @@ export async function writeSlogans({ ask, tone, avoid = [], count = 5 }) {
 // A shared way to ask the text model for a JSON answer.
 // (exported for the smart Assistant, services/aiChatService.js — 23 Oct 2026)
 // timeoutMs: how long to wait (a long request, like the Collection maker's plan, takes Google longer — 25 Oct 2026)
-export async function askJson(prompt, temperature = 0.3, modelName = model(), { timeoutMs = TIMEOUT_MS, thinking = null } = {}) {
+// plainAs (8 Dec 2026): for a chat answer — plain words back instead of JSON become { [plainAs]: words } (readLoose)
+export async function askJson(prompt, temperature = 0.3, modelName = model(), { timeoutMs = TIMEOUT_MS, thinking = null, plainAs = null } = {}) {
   const key = apiKey();
   if (!key) throw Object.assign(new Error("not set up"), { status: 503 });
   const ctrl = new AbortController();
@@ -109,7 +110,31 @@ export async function askJson(prompt, temperature = 0.3, modelName = model(), { 
     throw Object.assign(new Error("failed"), { status: 502 });
   }
   const text = (json?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
-  return JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim());
+  return plainAs ? readLoose(text, plainAs) : JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim());
+}
+
+/**
+ * (8 Dec 2026, free chat) The Assistant's answer, even when Google writes plain words instead of the JSON asked for —
+ * it did for "I'm very stressed about my exams": the words were thrown away and the customer got "couldn't answer".
+ * JSON → as it is; JSON inside other words → that object; only words → { [plainAs]: the words } (no steps).
+ */
+export function readLoose(text, plainAs = "reply") {
+  const t = String(text ?? "").replace(/^\s*```(?:json)?|```\s*$/g, "").trim();
+  try {
+    return JSON.parse(t);
+  } catch {
+    const [a, b] = [t.indexOf("{"), t.lastIndexOf("}")];
+    if (a >= 0 && b > a) {
+      try {
+        const inner = JSON.parse(t.slice(a, b + 1));
+        if (inner && typeof inner === "object" && !Array.isArray(inner)) return inner;
+      } catch {
+        /* words only */
+      }
+    }
+    if (!t) throw Object.assign(new Error("empty answer"), { status: 502 });
+    return { [plainAs]: t };
+  }
 }
 
 /**
@@ -246,7 +271,7 @@ export async function askGrounded(prompt, temperature = 0.3, modelName = ideaMod
 
 // The text model with a picture: the same as askJson, with the photo sent along (Gemini reads images).
 // (exported for the Collection maker's example pictures, 25 Oct 2026; `image` may be a list — all are sent)
-export async function askJsonWithImage(prompt, image, temperature = 0.2, modelName = ideaModel(), { timeoutMs = TIMEOUT_MS, thinking = null } = {}) {
+export async function askJsonWithImage(prompt, image, temperature = 0.2, modelName = ideaModel(), { timeoutMs = TIMEOUT_MS, thinking = null, plainAs = null } = {}) {
   const images = Array.isArray(image) ? image : [image];
   const key = apiKey();
   if (!key) throw Object.assign(new Error("not set up"), { status: 503 });
@@ -275,7 +300,7 @@ export async function askJsonWithImage(prompt, image, temperature = 0.2, modelNa
     throw Object.assign(new Error("failed"), { status: res.status === 402 || res.status === 403 || res.status === 429 ? 503 : 502 });
   }
   const text = (json?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
-  return JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim());
+  return plainAs ? readLoose(text, plainAs) : JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim());
 }
 
 /**

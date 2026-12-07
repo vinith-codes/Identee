@@ -111,6 +111,18 @@ export function cleanForVoice(t) {
   return end > 200 ? cut.slice(0, end + 1) : cut.trim();
 }
 
+// (8 Dec 2026) The garment as the admin set it up, for the Assistant's answers: its cut, its fabric(s) and the
+// admin's own description — only what is filled in, kept short.
+export function garmentFacts(garment) {
+  const out = {};
+  if (garment?.fit === "oversized" || garment?.fit === "regular") out.fit = garment.fit;
+  const fabric = (Array.isArray(garment?.fabrics) ? garment.fabrics : []).map((f) => String(f?.name || "").trim()).filter(Boolean).join(" / ");
+  if (fabric) out.fabric = fabric.slice(0, 120);
+  const about = String(garment?.description || "").replace(/\s+/g, " ").trim();
+  if (about) out.about = about.slice(0, 200);
+  return out;
+}
+
 // What of a chat message is read out: the Assistant's words, or a concept sheet's numbered titles. Nothing else.
 export function spokenLine(m) {
   if (!m || m.pending) return "";

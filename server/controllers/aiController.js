@@ -21,7 +21,8 @@ import Setting from "../models/settingModel.js";
 import { AI_ADDON_DEFAULT, AI_ADDON_KEY, isAiDesignUrl } from "../utils/aiPricing.js";
 import AiUsage from "../models/aiUsageModel.js";
 import AiChatUsage from "../models/aiChatUsageModel.js";
-import { MEMORY_MAX, chatConfigured, chatModel, chatReply } from "../services/aiChatService.js";
+import { HISTORY_TEXT_MAX, MEMORY_MAX, chatConfigured, chatModel, chatReply } from "../services/aiChatService.js";
+import { liveSite, siteGuide } from "../data/siteKnowledge.js";
 import { brainConfigured } from "../services/assistantBrain.js";
 import { conceptSummary, unfinishedDesigns } from "../services/conceptSheets.js";
 import Order from "../models/orderModel.js";
@@ -259,7 +260,7 @@ export const makeChat = asyncHandler(async (req, res) => {
   const said = (list, n) =>
     (Array.isArray(list) ? list : [])
       .slice(-n)
-      .map((h) => ({ who: h?.who === "customer" ? "customer" : "assistant", text: String(h?.text || "").slice(0, 500) }))
+      .map((h) => ({ who: h?.who === "customer" ? "customer" : "assistant", text: String(h?.text || "").slice(0, HISTORY_TEXT_MAX) }))
       .filter((h) => h.text);
   const history = said(req.body?.history, 14);
   // a long chat: the older messages not in its memory note yet, and the note (aiChatService.chatReply)
@@ -270,14 +271,14 @@ export const makeChat = asyncHandler(async (req, res) => {
     .map((a) => ({ key: String(a?.key || "").slice(0, 40), label: String(a?.label || "").slice(0, 60), free: a?.free !== false, ...spotWhereOf(a) }))
     .filter((a) => a.key);
   // what the page shows the customer (prices, shipping, the tee): only these fields, each kept short
-  const FACT_KEYS = ["garment", "teeColour", "teeColours", "size", "sizes", "price", "wasPrice", "pictureAddOn", "shipping", "offer", "picturesLeft", "canDraw", "pieces"];
+  const FACT_KEYS = ["garment", "fit", "fabric", "about", "teeColour", "teeColours", "size", "sizes", "price", "wasPrice", "pictureAddOn", "shipping", "offer", "picturesLeft", "canDraw", "pieces"];
   const given = req.body?.facts && typeof req.body.facts === "object" ? req.body.facts : {};
   const facts = Object.fromEntries(
     FACT_KEYS.filter((k) => given[k] !== undefined && given[k] !== null).map((k) => [k, Array.isArray(given[k]) ? given[k].slice(0, 20).map((x) => String(x).slice(0, 40)) : typeof given[k] === "number" || typeof given[k] === "boolean" ? given[k] : String(given[k]).slice(0, 200)]),
   );
   let answer;
   try {
-    answer = await chatReply({ message: message.slice(0, PROMPT_MAX), history, earlier, memory, design: req.body?.design || {}, facts: { ...facts, loggedIn: Boolean(req.user) }, areas, styles: Object.keys(AI_STYLES) });
+    answer = await chatReply({ message: message.slice(0, PROMPT_MAX), history, earlier, memory, design: req.body?.design || {}, facts: { ...facts, loggedIn: Boolean(req.user) }, areas, styles: Object.keys(AI_STYLES), guide: siteGuide(await liveSite()) });
   } catch (err) {
     console.error("💥 ERROR: smart Assistant failed:", err?.message || err);
     res.status(err.status === 503 ? 503 : 502);

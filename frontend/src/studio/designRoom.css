@@ -485,7 +485,16 @@
 .dr-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .dr-chatlog { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; }.dr-msg { max-width: 88%; padding: 10px 13px; border-radius: 16px; font-size: 13.5px; }
 .dr-msg.bot { align-self: flex-start; background: #FAF7F1; border: 1px solid var(--line); border-bottom-left-radius: 5px; }
-.dr-msg.me { align-self: flex-end; background: var(--ink); color: #fff; border-bottom-right-radius: 5px; }
+.dr-msg.me { align-self: flex-end; background: var(--ink); color: #fff; border-bottom-right-radius: 5px; white-space: pre-line; }
+/* (8 Dec 2026, free chat) a longer answer: paragraphs, bullet and numbered lists, a few bold words */
+.dr-msg { overflow-wrap: anywhere; }
+.dr-rich { display: grid; gap: 8px; line-height: 1.5; }
+.dr-rich p, .dr-rich ul, .dr-rich ol { margin: 0; }
+.dr-rich ul, .dr-rich ol { padding-left: 1.25em; display: grid; gap: 3px; }
+.dr-rich ul { list-style: disc; }
+.dr-rich ol { list-style: decimal; }
+.dr-rich li::marker { color: var(--muted, #7a716a); }
+.dr-rich strong { font-weight: 700; }
 .dr-chatchips { display: flex; flex-wrap: wrap; gap: 6px; }
 .dr-chatchips.done { opacity: .4; }
 .dr-chatcards { display: grid; gap: 8px; }

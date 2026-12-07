@@ -17,6 +17,7 @@ import { MAX_PHOTOS, roomFor, tooManyLine } from "./multiPhoto";
 import "./multiPhotos.css";
 import MyPictures from "./MyPictures";
 import SheetCard from "./SheetCard";
+import ChatText from "./ChatText";
 import { TREND_MORE } from "./trends";
 import { assistAct, STARTER_CHIP, ASK_TEAM, STARTER, starterStep, starterOptions, starterBrief, BROWSE_CHIP } from "./assistantV2";
 import { speak, speechSupported, startListening, stopSpeaking, touchScreen, unlockVoice, voiceOutSupported } from "./voiceInput";
@@ -1136,7 +1137,8 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
               </div>
             );
           }
-          return <div key={i} className={`dr-msg ${m.from}`}>{m.text}</div>;
+          // (8 Dec 2026) the Assistant's answers may be paragraphs and lists now; the customer's own words stay as typed
+          return <div key={i} className={`dr-msg ${m.from}`}>{m.from === "bot" ? <ChatText text={m.text} /> : m.text}</div>;
         })}
         {thinking === true && <div className="dr-typing">Thinking…</div>}
         {thinking && thinking !== true && <WaitCard key={`${messages.length}-${thinking.label}`} {...thinking} tips={WAIT_TIPS} onStop={thinking.noStop ? undefined : stop} />}

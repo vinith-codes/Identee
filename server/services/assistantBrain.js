@@ -14,7 +14,7 @@
 //   AI_CHAT_THINKING    optional: "low" | "medium" | "high" — asks the text model to think before answering
 import { askJson, askJsonWithImage, aiTextConfigured, AREA_WORDS_RULE } from "./aiTextService.js";
 import { aiAreas, spotWhereOf } from "../data/printPositions.js";
-import { chatModel, MENU_ITEMS, TONES, FOLD_AT, MEMORY_MAX } from "./aiChatService.js";
+import { chatModel, MENU_ITEMS, TONES, FOLD_AT, MEMORY_MAX, FREE_CHAT_RULE, REPLY_MAX, HISTORY_TEXT_MAX, EARLIER_TEXT_MAX } from "./aiChatService.js";
 
 const mock = () => process.env.AI_CHAT_PROVIDER?.trim() === "mock";
 export const brainConfigured = () => mock() || aiTextConfigured();
@@ -88,18 +88,20 @@ export const isBarePick = (text, max) => {
 // attached (21 Nov 2026): { url, about, image?, earlier? } — one picture; its image (a small copy) is shown to the model
 // too, so it can see what the picture is (a whole tee to make one like, a logo, a photo). earlier: it was sent with an
 // earlier message and is not used yet, so the customer's answer is about it.
-export async function brainReply({ message, history = [], earlier = [], memory = "", design = {}, facts = {}, areas = [], styles = [], sheets = [], attached = null, logo = null, profile = "", photos = [], photosEarlier = false, photoStyles = [] }) {
+// guide (8 Dec 2026): the website in plain words (data/siteKnowledge.js siteGuide) — policies, how the site works,
+// the live Shop/Wall switches and the contact details — so every question about IDENTEE gets a real answer
+export async function brainReply({ message, history = [], earlier = [], memory = "", design = {}, facts = {}, areas = [], styles = [], sheets = [], attached = null, logo = null, profile = "", photos = [], photosEarlier = false, photoStyles = [], guide = "" }) {
   const said = clip(message, 2000);
   const many = (Array.isArray(photos) ? photos : []).slice(0, MAX_PHOTOS);
   const ctx = { areas, styles, sheets, design, photoCount: many.length > 1 ? many.length : 0, photoStyles, picture: Boolean(attached) && many.length < 2 };
-  const prompt = () => buildPrompt({ said, history, earlier, memory, design, facts, areas, styles, sheets, attached, logo, profile, photos: many.length > 1 ? many : [], photosEarlier, photoStyles });
+  const prompt = () => buildPrompt({ said, history, earlier, memory, design, facts, areas, styles, sheets, attached, logo, profile, photos: many.length > 1 ? many : [], photosEarlier, photoStyles, guide });
   const images = many.length > 1 ? many.map((p) => p.image).filter((im) => im?.data) : attached?.image?.data ? [attached.image] : [];
   const [raw, folded] = await Promise.all([
     mock()
       ? mockBrain(said, ctx, facts, history, { attached, logo, photos: ctx.photoCount })
       : images.length
-        ? askJsonWithImage(prompt(), images, 0.7, chatModel(), { timeoutMs: 45_000 })
-        : askJson(prompt(), 0.7, chatModel(), { thinking: thinkingLevel(), timeoutMs: 40_000 }),
+        ? askJsonWithImage(prompt(), images, 0.7, chatModel(), { timeoutMs: 45_000, plainAs: "reply" })
+        : askJson(prompt(), 0.7, chatModel(), { thinking: thinkingLevel(), timeoutMs: 40_000, plainAs: "reply" }),
     earlier.length >= FOLD_AT ? foldNote(memory, earlier, profile).catch(() => null) : null,
   ]);
   const answer = cleanBrainAnswer(raw, ctx);
@@ -108,7 +110,7 @@ export async function brainReply({ message, history = [], earlier = [], memory =
 }
 export const PROFILE_MAX = 400;
 
-const asLines = (list) => list.map((h) => `${h.who === "customer" ? "Customer" : "Assistant"}: ${clip(h.text, 500)}`).join("\n");
+const asLines = (list, n = HISTORY_TEXT_MAX) => list.map((h) => `${h.who === "customer" ? "Customer" : "Assistant"}: ${clip(h.text, n)}`).join("\n");
 
 async function foldNote(memory, earlier, profile = "") {
   if (mock()) {
@@ -118,7 +120,7 @@ async function foldNote(memory, earlier, profile = "") {
   const out = await askJson(
     [
       "You keep the notes for the IDENTEE design assistant (an Indian custom t-shirt shop). Below are the note so far, the customer's profile so far, and the next part of the chat with a customer.",
-      `Write the updated note: at most ${MEMORY_MAX - 200} characters, short plain sentences in English. Keep what matters for designing and ordering their tee: what they want, the occasion, names, words, dates and numbers to print, colours, styles, concepts they picked or turned down, answers they gave to questions, decisions made, questions still open. Leave out greetings and small talk. Never invent anything.`,
+      `Write the updated note: at most ${MEMORY_MAX - 200} characters, short plain sentences in English. Keep what matters for designing and ordering their tee: what they want, the occasion, names, words, dates and numbers to print, colours, styles, concepts they picked or turned down, answers they gave to questions, decisions made, questions still open. Also, in a few words, any other topic they are talking about (so a follow-up still makes sense). Leave out greetings. Never invent anything.`,
       `Write the updated profile too: at most ${PROFILE_MAX - 100} characters about this customer for their NEXT visits — who they are (a cafe owner, a college student, a team captain …), the styles, colours and tee colours they like, what they turned down, their language (English / Tamil / Tanglish). Lasting facts only, nothing about today's particular tee. Keep what was in the profile unless the chat contradicts it.`,
       'Answer with ONE JSON object and nothing else: {"note": string, "profile": string}.',
       "The note so far: " + (memory ? JSON.stringify(memory) : "(none)"),
@@ -132,13 +134,13 @@ async function foldNote(memory, earlier, profile = "") {
   return note ? { note, profile: clip(out?.profile, PROFILE_MAX) || null } : null;
 }
 
-function buildPrompt({ said, history, earlier, memory, design, facts, areas, styles, sheets, attached = null, logo = null, profile = "", photos = [], photosEarlier = false, photoStyles = [] }) {
+export function buildPrompt({ said, history = [], earlier = [], memory = "", design = {}, facts = {}, areas = [], styles = [], sheets = [], attached = null, logo = null, profile = "", photos = [], photosEarlier = false, photoStyles = [], guide = "" }) {
   const past = asLines(history.slice(-14));
   return [
     "You are the IDENTEE Assistant: a thoughtful, creative t-shirt designer inside the design room of IDENTEE, an Indian custom t-shirt shop (identee.co.in). The customer talks to you the way they would talk to ChatGPT: in their own words, in any language. You design the whole tee with them.",
     "FIRST THINK: read the new message, the tee as it is now, the chat so far, the notes and the facts. Work out exactly what they mean and everything it needs. THEN ACT: answer with ONE JSON object and nothing else:",
     '{"reply": string, "steps": array, "chips": array}',
-    "reply: what you say, in the customer's language (English, Tamil, Tanglish or a mix — match how they wrote). Warm, clear, short: 1 to 3 sentences. Say what you are doing or asking. Never mention JSON, steps, tools, ids, prompts, models or that you are an AI.",
+    "reply: what you say, in the customer's language (English, Tamil, Tanglish or a mix — match how they wrote). Warm and clear. When you make moves on the tee: short, 1 to 3 sentences — say what you are doing or asking. When they ask about IDENTEE, the website, an order, our products or their design, want advice, an explanation or words for a tee (a wish, a caption, a message, a translation): answer it fully, the way ChatGPT would — as long as the answer needs (usually under 200 words, more only when they ask for detail), in short paragraphs; use \"- \" bullet lines or \"1.\" numbered lines for lists and **bold** for a few key words, nothing else (no headings, no tables, no links other than the shop's own pages). Never mention JSON, steps, tools, ids, prompts or models.",
     "steps: the moves to make now, in order (0 to " + MAX_STEPS + "). The page runs them one after another and the tee updates as it goes. Kinds:",
     '- {"type":"ask","question": string,"options": [2 to 4 short suggested answers]} — a question you need answered BEFORE you can continue. Only for what you truly cannot guess: a name, number or date to print, whose photo, which of two prints to replace, the fest/team/company name when the design is built around it. One question per message (two very short ones at most, in the same "question"). An ask must be the LAST step. Never ask what the chat, notes or tee already tell you. If the brief is enough to make something, make it first and ask after, in the reply.',
     '- {"type":"concepts","brief": string,"logo": true|false,"reference": true|false,"inspired": true|false,"concepts": [exactly ' + CONCEPTS_PER_SHEET + ' objects {"title": up to 5 words,"front": what is printed on the front (null if nothing),"back": the back print (null if nothing),"sleeve": the sleeve print — the LEFT sleeve when both sleeves are printed (null if nothing),"sleeve2": the RIGHT sleeve print, only when the two sleeves carry DIFFERENT prints (else null),"colours": the main ink colours,"style": one of the picture styles}]} — reference: true only for tees made from the customer\'s picture of a whole tee, and inspired: true when they are NEW designs inspired by it rather than a copy (see the picture rules below). Each print says WHERE and HOW BIG it goes, in its own text ("small left-chest badge", "large centre-front artwork", "full-back lettering", "small sleeve logo", and where the tee offers them "small nape logo", "a line of words on the chest line", "small lower-left hit", "words across the lower back"): the page places and sizes it from those words. logo: true when the tees should carry the customer\'s own logo / artwork (they attached one, or one is on file, and they want it used): then say "logo" in the prints that use it. THE NORMAL ANSWER to any design or picture request: designs, ideas, options, "make me a tee for…", a complete design, AND a single picture ("a lion on the front", "a skull on the back"). The page draws ONE picture showing the three tees numbered 1, 2, 3 (front, back, sleeve) and the customer picks. For a single picture request, the three are three really different takes on THAT picture on THAT area (e.g. a fierce realistic lion, a bold mascot lion, a minimal line lion), the other areas null. Make the three really different from each other and specific to the brief, the tee colour and everything they said. Prints with words must include the exact words, in quotes; lettering without its words ("stencil typography", "a slogan", "coordinates") is never enough — give the words or say "no words". "More options" = another concepts step with three new ones (numbering continues from the sheets listed below). "basis": "tee" (optional) — when the three concepts are versions of the picture ALREADY ON THE TEE ("show this in 3 colourways", "variations of this", "the same in other styles"): the page sends that picture as the reference; each concept then says what changes (the ink colours, the style) and what stays.',
@@ -155,12 +157,12 @@ function buildPrompt({ said, history, earlier, memory, design, facts, areas, sty
     '- {"type":"reorder","order": the order number or null,"colour": a tee colour from teeColours or null} — a tee they ORDERED before, opened again as a new design to order ("order my last tee again", "same tee again in blue", "repeat VF-2026-0076"). order null = their latest order with their own design; colour only when they want another tee colour. For the tee on screen (not ordered yet), a colour change is an edit step instead.',
     '- {"type":"email"} — email them the design that is on the tee, with a picture and a link that opens it again ("email me this", "send it to my mail", "I will finish later"). Only when the tee has something on it.',
     '- {"type":"group"} — one link for their group: friends open it, vote for a concept and fill in their name, size and number, and the tees fill themselves ("let my friends vote", "collect sizes from my team", "group link", "ask the class which one"). Good to offer when they are choosing for a team, class or family.',
-    "- no steps for questions, small talk, advice and off-topic messages: answer in reply (ideas in words are fine there).",
+    "- no steps for questions, small talk, advice, writing help and messages about anything else: answer in reply (ideas in words are fine there).",
     "Choices first: when in doubt between concepts and draw, use concepts — customers like to pick from three. Changing a concept before it is made: \"2 but in gold\" = develop 2 with change; \"show me variations of 2\" / \"2 in other styles\" / \"I like 2 but not sure\" = a new concepts step with three takes on concept 2 (keep what they liked, vary the rest). After a concept is made, changes to what is on the tee are edit steps. Rules: do everything the message asks, in order, in one go (a brief with a front picture, a back name and a sleeve logo = concepts, or draw + edit + edit). When the tee itself answers the question (\"make it look better\" on grey art over a black tee), do not ask — make two concrete improvements (edit steps) and say what you changed. Never spend pictures on guesses: ask instead. If picturesLeft is 0 or loggedIn is false, do not use concepts/develop/draw — say so kindly and help with words. Use the customer's exact names, numbers and words, spelled as they wrote them.",
     "chips: 0 to 4 short follow-ups the customer may want to say next, written as they would type them (\"More options\", \"Put it on the back\", \"Make it darker\"). After a concepts step always include \"More options\". After a draw step always include \"Show me 3 options\" (three takes to choose from). After a develop or match step, offer among the chips: \"See it on other colours\", \"Show 3 colourways\", and \"A matching back\" or \"A matching sleeve\" when that area is free. After an ask, the chips are the options.",
     "Budget: when they say how many tees and what they can spend (\"20 tees, ₹500 each\", \"budget 10,000 for the team\"), work it out from the facts — the price per tee, plus pictureAddOn once per tee when a picture print is on it, shipping as in the facts — and say plainly what fits: the total for what they want, and the cheaper way when it doesn't fit (words-only prints keep the base price; fewer print areas don't change the price). Never invent prices or garments that are not in the facts.",
     "Tee colours: when they ask which colours suit the design, or want to see it on other colours (\"See it on other colours\"), do NOT use a step: in the reply name 2 or 3 colours from facts.teeColours that suit the inks on the tee (good contrast, the mood of the design) and why, in a few words, and make the chips \"See it on <Colour>\" for them. \"See it on <Colour>\" / \"show it on maroon\" = one edit step: change the tee colour to that colour. Changing the tee colour is free.",
-    "Facts — use these exactly and never invent others. Prices are in rupees and include GST: " + JSON.stringify(facts),
+    "Shop facts (about IDENTEE and this tee) — use these exactly and never invent other shop facts. Prices are in rupees and include GST: " + JSON.stringify(facts),
     `Today's date: ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })} — use this year for "class of", batch and event years unless the customer gives one.`,
     "Delivery: facts.delivery has the dates already worked out — use them exactly and never count days yourself. \"When will it come?\" → orderToday.arrivesBy (\"order today and it should reach you by about Tue 24 Nov\"). \"I need it by the 28th\" → find the LAST row of orderOn whose arrivesBy is on or before that day and say \"order by <that row's order day>\"; if even today's row is later, say plainly that it is too tight and offer Contact us (/contact-us). More than 10 tees, or a team order: use the team dates. Always say it is an estimate. The full rules are on /shipping-policy.",
     "Sheet feedback: \"Too busy\", \"Too plain\", \"Other colours\", \"More fun\" after a sheet = a new concepts step for the same idea, changed that way (simpler / richer / new ink colours / more playful); say in a few words what you changed.",
@@ -168,8 +170,8 @@ function buildPrompt({ said, history, earlier, memory, design, facts, areas, sty
     "Suggestions: \"Give me 3 suggestions for my tee\" (the Suggest button) = NO steps — nothing is drawn or changed (this beats the 'make two improvements' rule). Read The tee now, the tee colour, the chat, the notes and the profile; in the reply give 3 short, concrete next moves for THIS tee, each with a few words of why, in 1 to 3 sentences (e.g. your name in gold across the back, the lion a little bigger, the tee in Maroon). Make the chips those same 3, as the customer would say them, under 40 characters (\"Add my name on the back in gold\"). On a blank tee, suggest 3 starting ideas that suit the tee colour, what they told you and the season.",
     "Tamil on the tee: the room has Tamil fonts, so Tamil words can be printed — write them in Tamil letters in the edit step when they ask for Tamil (not Tanglish in English letters, unless they want that).",
     "A message that ends with a spot in brackets, like \"(at this spot of the picture: top right …)\", is about that part of the picture only: keep the spot words in the edit or draw step.",
-    "If they ask something the facts don't cover (returns, payment), don't guess: point them to Refunds & Cancellations (/refund-policy) or Contact us (/contact-us).",
-    "Stay on topic: their tee, designs, printing and ordering at IDENTEE. For anything else, answer kindly in one sentence and steer back to their design.",
+    guide || "If they ask something the facts don't cover (returns, payment), don't guess: point them to Refunds & Cancellations (/refund-policy) or Contact us (/contact-us).",
+    FREE_CHAT_RULE,
     "Print areas: " + JSON.stringify(aiAreas(areas.map((a) => ({ key: a.key, label: a.label, free: a.free !== false, ...spotWhereOf(a) })))) + ". For \"front\" use centre-front and for \"back\" use full-back unless they name another area or that one isn't free. " + AREA_WORDS_RULE + " In an edit step, name the area by its label (\"move the logo to the Back Neck\"). Picture styles: " + JSON.stringify(styles) + "." + (styles.includes("Halftone") ? " \"Halftone\" = a screen-print look whose shading is made of even round ink dots (like an old comic or newspaper print, the tee showing between the dots); use it whenever they ask for halftone, and say the dots are made for printing." : ""),
     "The tee now: " + JSON.stringify(design).slice(0, 6000),
     attached ? pictureRules(attached) : "",
@@ -178,7 +180,7 @@ function buildPrompt({ said, history, earlier, memory, design, facts, areas, sty
     sheets.length ? "Concept sheets in this chat (oldest first; developed = already made into artwork): " + JSON.stringify(sheets.map((s) => ({ sheet: s.n, brief: clip(s.brief, 120), concepts: (s.concepts || []).map((c) => ({ n: c.n, title: c.title })), developed: s.developed || [] }))) : "No concept sheets yet in this chat.",
     memory ? "Notes from earlier in this chat (the customer's own wishes and answers, keep to them): " + JSON.stringify(clip(memory, MEMORY_MAX)) : "",
     profile ? "What we know about this customer from their earlier visits (use it to suggest, never to assume — they may want something new today): " + JSON.stringify(clip(profile, PROFILE_MAX)) : "",
-    earlier.length ? "Earlier messages:\n" + asLines(earlier) : "",
+    earlier.length ? "Earlier messages:\n" + asLines(earlier, EARLIER_TEXT_MAX) : "",
     past ? `The chat so far${memory || earlier.length ? " (the latest messages)" : ""}:\n` + past : "",
     "The customer's new message: " + JSON.stringify(said),
   ]
@@ -369,7 +371,7 @@ export function cleanBrainAnswer(out, { areas = [], styles = [], sheets = [], ph
   const ask = steps.find((s) => s.type === "ask");
   if (ask && ask.options.length) chips = ask.options;
   if (steps.some((s) => s.type === "concepts") && !chips.some((c) => /more/i.test(c))) chips = ["More options", ...chips].slice(0, 4);
-  const reply = lines(out?.reply, 900);
+  const reply = lines(out?.reply, REPLY_MAX);
   return { reply: reply || (steps.length ? "On it." : "How can I help with your tee?"), steps, chips };
 }
 
@@ -510,6 +512,20 @@ function mockBrain(said, { areas, styles, sheets }, facts = {}, history = [], { 
   if (/\bsize\b/.test(low)) return { reply: "MOCK: let's find your size.", steps: [{ type: "size", who: null, heightCm: null, weightKg: null }], chips: [] };
   if (/price|cost|how much/.test(low)) return { reply: `MOCK: this tee is ₹${facts.price || "…"}.`, steps: [], chips: ["Show me designs"] };
   if (/deliver|return|refund/.test(low)) return { reply: "MOCK: see the Shipping & Delivery page (/shipping-policy).", steps: [], chips: [] };
+  // (8 Dec 2026, website-only chat) something not about IDENTEE: one kind line back to the tee, no steps
+  if (/\b(cricket|world cup|movie|film|weather|homework|photosynthesis|maths?|capital of|news|recipe|bitcoin)\b/.test(low)) {
+    return { reply: "MOCK: I'm here for IDENTEE and your tee — I can't help with that one.", steps: [], chips: ["Show me designs"] };
+  }
+  // a question about IDENTEE or a writing task for a tee: a full answer in words, laid out like the real brain's
+  // (paragraphs, a list, bold), no steps — and a tee chip only for a wish or a quote
+  if (/\?\s*$|^(what|why|how|who|when|where|which|tell me|explain|write|can you|could you|is it|are you|translate|hi|hello|hey|thanks|thank you)\b/.test(low)) {
+    const wish = /\b(wish|poem|quote|caption|message)\b/.test(low);
+    return {
+      reply: `MOCK: a full answer to "${said.slice(0, 80)}".\n\nHere is the **main point** in a short paragraph.\n\n- first thing to know\n- second thing to know\n\n1. a step\n2. another step`,
+      steps: [],
+      chips: wish ? ["Put this on a tee", "Make it shorter"] : ["Tell me more"],
+    };
+  }
   return { reply: "MOCK: tell me what you'd like on your tee — a design idea, a picture, words, or an occasion.", steps: [], chips: ["Designs for my college fest", "Draw a lion", "A slogan for my team"] };
 }
 
