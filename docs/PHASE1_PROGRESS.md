@@ -1660,3 +1660,25 @@ without a picture needs a front or back picture. A style with no sleeve areas sh
 lines say a sleeve once ("Left sleeve · 4096 × 3123 px"). Tests: server wallTees (13), website wall.test.mjs. Laptop
 browser test passed: front + left sleeve (no picture) + right sleeve (with picture), small file refused, admin showed
 3 print files, approved, the tee page shows Front + Right sleeve; 375/360/desktop.
+
+**4K print files only after an order (7 Dec 2026, branch feature/wall-files-on-order)** — the owner: "dont ask [4K
+pictures]. Ask only the t-shirt mockup. When any user ordered the t-shirt we'll get the 4k picture … Because we want to
+store all designs it requires more space". Posting asks for the tee's pictures and where each side prints only (sleeves:
+ticked, picture optional); from My designs nothing more at all. Each print the maker still owes is marked on the post
+(prints[].wait = "own" | "bigger", index, place) and on the tee's elements (waitFile): "own" = the maker's own tee, no
+picture until the file comes (no src); "bigger" = a My designs picture under 4K (it keeps its picture). The price is the
+same (aiPricing counts a waiting picture). On the first real order (services/wallSales.js tellOrder) the maker's order
+email also asks for the 4K file(s) — within 2 days, at least 3840 px — with a link to /wall/me?files=<tee>; a maker
+ordering their own tee gets only the ask; a test order asks nobody. My Wall shows "Send the print file(s)" (FilesSheet:
+each file sent as picked, the same 4K/shape checks; POST /api/wall/posts/:id/files) — the files go on the locked tee and
+every buyer's copy (putTeeFiles; an own tee's picture is fitted to its print area by the file's shape; a picture the
+admin already prepared keeps it), so they are sent once for all orders; the team gets a notification when all are in.
+The maker can't take the tee down while an order waits for its files. Admin: the Wall card shows "4K to come" lines,
+when the maker was asked, and "Ask the maker now/again" (POST /api/wall/admin/posts/:id/ask-files; a maker with no email:
+the phone number is shown). The order's print-files window shows the waiting box with "Ask the designer again"; an own
+tee blocks Send/Download (and the print guard refuses Prepare); a "bigger" picture is left out of Prepare all and Send
+asks before preparing it from the small picture. The day's print sheets leave a waiting tee off with a warning. Tees
+posted before keep their 4K files. When the team asks before any real order, the email, My Wall and the send window
+don't say "ordered" (makerFiles.ordered / makerEmail ordered:false). Tests: server wallTees (17), website wall.test.mjs.
+Laptop browser test 7 Dec: own tee (order → ask → small file refused → partial → all in → admin window unlocks) and a
+My designs tee (3 pictures under 4K → ask → wrong-shape file refused → 3 right files in), at 375/360/desktop.

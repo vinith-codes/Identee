@@ -17,13 +17,33 @@ const backendBase = () => {
 };
 const absolute = (url) => (!url ? "" : /^https?:\/\//i.test(url) ? url : `${backendBase()}${url.startsWith("/") ? "" : "/"}${url}`);
 
-async function mailMaker(post, event, { pieces = 1, total = 0 } = {}) {
+async function mailMaker(post, event, { pieces = 1, total = 0, files = 0, ordered = true } = {}) {
   const to = String(post.user?.email || "").trim();
   if (!isEmail(to)) return false; // (a maker who signed up with a phone number has no email)
   const site = await siteAddress();
-  const words = makerEmail({ event, makerName: publicName(post.user) === "IDENTEE maker" ? "" : publicName(post.user), title: post.title, pieces, total, link: `${site}/wall/d/${post._id}`, picture: absolute(post.image) });
+  const words = makerEmail({ event, makerName: publicName(post.user) === "IDENTEE maker" ? "" : publicName(post.user), title: post.title, pieces, total, link: `${site}/wall/d/${post._id}`, picture: absolute(post.image), files, filesLink: `${site}/wall/me?files=${post._id}`, ordered });
   await mailer().sendMail({ from: fromAddress(), to, subject: words.subject, text: words.text, html: words.html });
   return true;
+}
+
+/** (7 Dec 2026) The 4K print files a Wall tee still needs from its maker (0 = all in). */
+export const filesNeeded = (post) => (Array.isArray(post?.prints) ? post.prints.filter((p) => p.wait).length : 0);
+
+// the maker is being asked for the print files: remembered (My Wall shows the send boxes from then on)
+const markAsked = (post) => WallPost.updateOne({ _id: post._id }, { $set: { filesAskedAt: post.filesAskedAt || new Date() }, $inc: { filesAsks: 1 } }, { timestamps: false });
+
+/**
+ * Ask a Wall tee's maker for its 4K print files on their own (the team's "Ask the designer" button, or the maker
+ * ordered their own tee). post: with user populated (name, email). ordered: has it been ordered (the email says so
+ * only then) — by default, when real orders were counted. → { sent: emailed?, files }
+ */
+export async function askForFiles(post, { ordered = (post?.orders || 0) > 0 } = {}) {
+  const files = filesNeeded(post);
+  if (!files) return { sent: false, files: 0 };
+  await markAsked(post);
+  const sent = await mailMaker(post, "files", { files, ordered });
+  console.log(`[wall] asked for the print files of "${post.title}" (${files}) — the maker ${sent ? "was emailed" : "has no email"}`);
+  return { sent, files };
 }
 
 /**
@@ -48,8 +68,10 @@ export async function tellCart(design, buyerId) {
 }
 
 /**
- * An order was placed (services/orderPlacement.js): for each Wall tee in it, the maker is told how many were ordered.
- * A test order (the team trying the shop) tells nobody and counts nothing; nor does a maker ordering their own tee.
+ * An order was placed (services/orderPlacement.js): for each Wall tee in it, the maker is told how many were ordered —
+ * and (7 Dec 2026) asked for its 4K print files when they have not been sent yet.
+ * A test order (the team trying the shop) tells nobody and counts nothing (the team can ask from the admin's Wall
+ * page); a maker ordering their own tee is not counted or congratulated, only asked for the print files.
  */
 export async function tellOrder(order, lines, buyerId) {
   if (order?.isTest) return;
@@ -66,11 +88,17 @@ export async function tellOrder(order, lines, buyerId) {
   for (const [postId, n] of pieces) {
     try {
       const post = await WallPost.findById(postId).populate("user", "name email");
-      if (!post || !post.user || String(post.user._id) === String(buyerId) || n <= 0) continue;
+      if (!post || !post.user || n <= 0) continue;
+      const files = filesNeeded(post);
+      if (String(post.user._id) === String(buyerId)) {
+        if (files) await askForFiles(post, { ordered: true });
+        continue;
+      }
       const after = await WallPost.findOneAndUpdate({ _id: post._id }, { $inc: { orders: n } }, { new: true, timestamps: false }).select("orders").lean();
       await WallBuyer.updateOne({ post: post._id, buyer: buyerId }, { $inc: { ordered: n } }, { upsert: true }).catch(() => {});
-      const sent = await mailMaker(post, "order", { pieces: n, total: after?.orders || n });
-      console.log(`[wall] "${post.title}" was ordered (${n}) in ${order.invoiceNumber || order._id} — the maker ${sent ? "was emailed" : "has no email"}`);
+      if (files) await markAsked(post);
+      const sent = await mailMaker(post, "order", { pieces: n, total: after?.orders || n, files });
+      console.log(`[wall] "${post.title}" was ordered (${n}) in ${order.invoiceNumber || order._id} — the maker ${sent ? "was emailed" : "has no email"}${files ? ` and asked for ${files} print file${files === 1 ? "" : "s"}` : ""}`);
     } catch (err) {
       console.error("[wall] the maker could not be told about an order:", err.message);
     }

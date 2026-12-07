@@ -45,6 +45,10 @@ const elementSchema = new mongoose.Schema(
     printSrc: { type: String },
     // (16 Nov 2026) the admin dropped the AI's 4K copy: Prepare for print enlarges the original and won't copy it again
     aiCopyOff: { type: Boolean },
+    // (7 Dec 2026) an IDENTEE Wall tee whose maker has not sent this picture's 4K print file yet (it is asked for when the
+    // tee is ordered): "own" = the maker's own tee, no picture to print until the file comes (no src); "bigger" = a
+    // My designs picture under 4K (src is that picture). Set only on Wall tees; cleared when the file arrives.
+    waitFile: { type: String, enum: ["own", "bigger"] },
     // the picture made print-ready the approved way (6 Nov 2026: enlarged on Replicate, vector edge, 600 DPI), kept on
     // this server under print-work/<key>/; the print files draw it in place of src / printSrc
     printFile: {

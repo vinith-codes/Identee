@@ -134,6 +134,8 @@ export const removePost = asyncHandler(async (req, res) => {
   if (!isId(req.params.id)) fail(res, 404, "That design is not on the Wall.");
   const post = await WallPost.findOne({ _id: req.params.id, user: req.user._id });
   if (!post) fail(res, 404, "That design is not on the Wall.");
+  // (7 Dec 2026) an order waits for this tee's print files: they come first
+  if (post.filesAskedAt && (post.prints || []).some((p) => p.wait)) fail(res, 400, "Someone has ordered this tee and we need its 4K print files to print it. Send them first (on this page), then you can take it down.");
   await removePostFully(post);
   res.json({ ok: true });
 });

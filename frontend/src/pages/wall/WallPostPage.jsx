@@ -10,7 +10,7 @@ import customizationService from "../../services/customizationService";
 import { fetchCart } from "../../redux/slices/cartWishlistSlice";
 import PriceTag from "../../components/PriceTag";
 import { useWallOpen } from "../../utils/wallOpen";
-import { LIMITS, MY_WALL, WALL, makerPath, pickedSizes, shortCount, timeAgo, wallAddress, withPost } from "../../wall/wallHelpers";
+import { LIMITS, MY_WALL, WALL, filesNote, makerPath, pickedSizes, shortCount, timeAgo, wallAddress, withPost } from "../../wall/wallHelpers";
 import { Avatar, Icons, Sheet, TeamNote, WallClosed, loggedIn, useNeedLogin } from "../../wall/WallBits";
 import WallGrid from "../../wall/WallGrid";
 import SaveSheet from "../../wall/SaveSheet";
@@ -339,6 +339,19 @@ function PostView({ id }) {
                 {post.carts > 0 || post.orders > 0
                   ? `Added to ${post.carts} cart${post.carts === 1 ? "" : "s"} · ${post.orders} tee${post.orders === 1 ? "" : "s"} ordered. We email you on every order, and the first time each person adds it to their cart.`
                   : "We email you when someone adds your tee to their cart or orders it."}
+                {/* (7 Dec 2026) the 4K print files: asked for when it is ordered, sent on My Wall */}
+                {filesNote(post.files) && (
+                  <>
+                    {" "}
+                    {filesNote(post.files)}
+                    {post.files.asked && (
+                      <>
+                        {" "}
+                        <Link to={`${MY_WALL}?files=${post.id}`}>Send {post.files.waiting.length === 1 ? "it" : "them"} now</Link>
+                      </>
+                    )}
+                  </>
+                )}
               </p>
             )}
             {onWall && shop?.open && (

@@ -1,14 +1,17 @@
 // IDENTEE Wall (4 Dec 2026) — "My Wall": the customer's own designs with their state (waiting, on the Wall, not approved
-// and why), and their boards.
+// and why), and their boards. (7 Dec 2026) A tee that was ordered and still needs its 4K print files shows first, with
+// "Send the print files" (the maker's email links here: ?files=<tee>).
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import wallService, { wallError } from "../../services/wallService";
 import { useWallOpen } from "../../utils/wallOpen";
-import { LIMITS, WALL, makerPath, withPost } from "../../wall/wallHelpers";
+import { imageUrl } from "../../utils/imageUrl";
+import { LIMITS, WALL, filesNote, makerPath, withPost } from "../../wall/wallHelpers";
 import { Icons, Sheet, TeamNote, WallClosed, loggedIn } from "../../wall/WallBits";
 import WallGrid from "../../wall/WallGrid";
 import PostSheet from "../../wall/PostSheet";
+import FilesSheet from "../../wall/FilesSheet";
 import { BoardCards } from "./WallMakerPage";
 
 export default function WallMePage() {
@@ -22,6 +25,11 @@ export default function WallMePage() {
   const [name, setName] = useState("");
   const [isPublic, setPublic] = useState(true);
   const me = loggedIn();
+  // the tee whose print files are being sent (the email's link opens it straight away)
+  const filesFor = params.get("files") || "";
+  const [thanked, setThanked] = useState(""); // the tee whose last print file was just handed in (its Thank you stays open)
+  const openFiles = (id) => setParams((cur) => { const p = new URLSearchParams(cur); p.set("files", id); return p; }, { replace: true });
+  const closeFiles = () => setParams((cur) => { const p = new URLSearchParams(cur); p.delete("files"); return p; }, { replace: true });
 
   useEffect(() => {
     if (!open) return;
@@ -43,6 +51,8 @@ export default function WallMePage() {
     }
   };
   const waiting = (posts || []).filter((p) => p.status === "waiting").length;
+  const owed = (posts || []).filter((p) => p.files?.asked && p.files.waiting?.length);
+  const filesPost = filesFor ? (posts || []).find((p) => p.id === filesFor) : null;
   const refused = (posts || []).filter((p) => p.status === "rejected");
   return (
     <div className="wl">
@@ -80,6 +90,23 @@ export default function WallMePage() {
         </div>
         {view === "designs" ? (
           <>
+            {owed.map((p) => (
+              <div className="wl-owe" key={p.id} role="status">
+                <img src={imageUrl(p.image, 200)} alt="" />
+                <span>
+                  <b>“{p.title}”</b> — {filesNote(p.files)}
+                </span>
+                <button type="button" className="wl-btn dark" onClick={() => openFiles(p.id)}>
+                  Send the print file{p.files.waiting.length === 1 ? "" : "s"}
+                </button>
+              </div>
+            ))}
+            {filesFor && posts && !filesPost && <p className="wl-note">That tee is not one of yours here. Sign in with the account you posted it from.</p>}
+            {filesPost && !filesPost.files?.waiting?.length && thanked !== filesPost.id && (
+              <p className="wl-note">
+                <b>“{filesPost.title}”</b> has all its print files. Thank you!
+              </p>
+            )}
             {waiting > 0 && (
               <p className="wl-note">
                 {waiting} design{waiting === 1 ? " is" : "s are"} waiting for our team’s approval. {waiting === 1 ? "It shows" : "They show"} on the Wall once approved.
@@ -116,6 +143,16 @@ export default function WallMePage() {
           <BoardCards boards={boards} />
         )}
       </div>
+      {filesPost && (filesPost.files?.waiting?.length > 0 || thanked === filesPost.id) && (
+        <FilesSheet
+          post={filesPost}
+          onClose={() => (setThanked(""), closeFiles())}
+          onSent={(p) => {
+            if (!p.files?.waiting?.length) setThanked(p.id);
+            setPosts((cur) => withPost(cur, p.id, p));
+          }}
+        />
+      )}
       {posting && <PostSheet onClose={() => setPosting(false)} onPosted={(p) => setPosts((cur) => [p, ...(cur || [])])} />}
       {making && (
         <Sheet title="New board" onClose={() => setMaking(false)}>

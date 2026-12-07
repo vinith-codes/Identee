@@ -2,7 +2,7 @@
 // the tags, what the post form asks for, the feed's address and the picture handed to the Design Room.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FOUR_K, LIMITS, cardShape, columnsFor, fileProblem, fourKProblem, pickedSizes, sameShape, shortCount, sizeProblem, splitColumns, tagsFrom, timeAgo, wallAddress, wallPictureFrom, wallFileProblem, teePostProblem, withPost } from "../src/wall/wallHelpers.js";
+import { FOUR_K, LIMITS, cardShape, columnsFor, fileProblem, fourKProblem, pickedSizes, sameShape, shortCount, sizeProblem, splitColumns, tagsFrom, timeAgo, wallAddress, wallPictureFrom, wallFileProblem, teePostProblem, withPost, ownSidesUsed, filesNote } from "../src/wall/wallHelpers.js";
 
 test("two columns on a phone, up to five on a wide screen", () => {
   assert.equal(columnsFor(360), 2);
@@ -73,30 +73,41 @@ test("a print file is 4K, and a 4K file sent for a smaller picture is the same s
   assert.match(wallFileProblem({ type: "application/pdf", name: "a.pdf", size: 10 }), /not a picture/);
 });
 
-test("the tee post form asks for each thing in turn", () => {
+test("the tee post form asks for each thing in turn — pictures and places only, no print files", () => {
   const design = { id: "d1", pictures: [{ index: 0, fourK: false }, { index: 2, fourK: true }] };
   const base = { title: "Tiger tee", agree: true };
   assert.equal(teePostProblem({ ...base, from: "design" }), "Choose one of your designs.");
-  assert.match(teePostProblem({ ...base, from: "design", design }), /4K print file for the picture/);
-  assert.equal(teePostProblem({ ...base, from: "design", design, prints: { 0: { url: "/u/p.png" } } }), "");
-  assert.match(teePostProblem({ ...base, from: "design", design: { pictures: [{ index: 0 }, { index: 1 }] } }), /the 2 pictures/);
+  // (7 Dec 2026) a picture under 4K needs nothing now: its 4K file is asked for when the tee is ordered
+  assert.equal(teePostProblem({ ...base, from: "design", design }), "");
   assert.equal(teePostProblem({ ...base, from: "own" }), "Choose the tee style.");
   assert.equal(teePostProblem({ ...base, from: "own", garment: "oversized-tee" }), "Choose the tee colour.");
   const own = { ...base, from: "own", garment: "oversized-tee", colour: "black" };
   assert.match(teePostProblem({ ...own, sides: {} }), /at least one side/);
-  assert.match(teePostProblem({ ...own, sides: { front: { print: "/p.png" } } }), /picture of the tee's front/);
-  assert.match(teePostProblem({ ...own, sides: { front: { print: "/p.png", mockup: "/m.png" } } }), /where the front print goes/);
-  assert.match(teePostProblem({ ...own, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" }, back: { mockup: "/b.png" } } }), /4K print file for the back/);
-  assert.equal(teePostProblem({ ...own, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), "");
-  assert.equal(teePostProblem({ ...own, title: "ab", sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), "Give your tee a title.");
-  assert.match(teePostProblem({ ...own, agree: false, sides: { front: { print: "/p.png", mockup: "/m.png", position: "centre-front" } } }), /Tick the box/);
-  // (5 Dec 2026) sleeves: a 4K print file each, a picture of the sleeve optional — but something shows the tee
-  const front = { print: "/p.png", mockup: "/m.png", position: "centre-front" };
-  assert.equal(teePostProblem({ ...own, sides: { front, left: { print: "/l.png", position: "left-sleeve" } } }), "", "no sleeve picture needed");
-  assert.match(teePostProblem({ ...own, sides: { front, right: { mockup: "/r.png" } } }), /4K print file for the right sleeve/);
-  assert.match(teePostProblem({ ...own, sides: { front, left: { print: "/l.png" } } }), /where the left sleeve print goes/);
-  assert.match(teePostProblem({ ...own, sides: { left: { print: "/l.png", position: "left-sleeve" } } }), /front or back/);
-  assert.equal(teePostProblem({ ...own, sides: { right: { print: "/l.png", mockup: "/r.png", position: "right-sleeve" } } }), "", "a sleeve with its picture can stand alone");
+  assert.match(teePostProblem({ ...own, sides: { front: { position: "centre-front" } } }), /picture of the tee's front/);
+  assert.match(teePostProblem({ ...own, sides: { front: { mockup: "/m.png" } } }), /where the front print goes/);
+  assert.match(teePostProblem({ ...own, sides: { front: { mockup: "/m.png", position: "centre-front" }, back: { mockup: "/b.png" } } }), /where the back print goes/);
+  assert.equal(teePostProblem({ ...own, sides: { front: { mockup: "/m.png", position: "centre-front" } } }), "");
+  assert.equal(teePostProblem({ ...own, title: "ab", sides: { front: { mockup: "/m.png", position: "centre-front" } } }), "Give your tee a title.");
+  assert.match(teePostProblem({ ...own, agree: false, sides: { front: { mockup: "/m.png", position: "centre-front" } } }), /Tick the box/);
+  // (5 Dec 2026) sleeves: ticked, a picture of the sleeve optional — but something shows the tee
+  const front = { mockup: "/m.png", position: "centre-front" };
+  assert.equal(teePostProblem({ ...own, sides: { front, left: { on: true, position: "left-sleeve" } } }), "", "no sleeve picture needed");
+  assert.equal(teePostProblem({ ...own, sides: { front, right: { on: false, mockup: "/r.png" } } }), "", "an unticked sleeve is left out");
+  assert.match(teePostProblem({ ...own, sides: { front, left: { on: true } } }), /where the left sleeve print goes/);
+  assert.match(teePostProblem({ ...own, sides: { left: { on: true, position: "left-sleeve" } } }), /front or back/);
+  assert.equal(teePostProblem({ ...own, sides: { right: { on: true, mockup: "/r.png", position: "right-sleeve" } } }), "", "a sleeve with its picture can stand alone");
+  assert.deepEqual(ownSidesUsed({ front, back: {}, left: { on: false, position: "left-sleeve" }, right: { on: true, position: "right-sleeve" } }).map(([s]) => s), ["front", "right"]);
+});
+
+test("the maker is told about the 4K print files their tee still needs", () => {
+  assert.equal(filesNote(null), "");
+  assert.equal(filesNote({ asked: true, waiting: [] }), "");
+  assert.match(filesNote({ asked: false, waiting: [{ index: 0 }] }), /When someone orders it, we'll ask you for its 4K print file\./);
+  assert.match(filesNote({ asked: true, waiting: [{ index: 0 }, { index: 1 }] }), /Ordered! Please send its 2 print files \(4K\)/);
+  // the team asked before anyone ordered it
+  const early = filesNote({ asked: true, ordered: false, waiting: [{ index: 0 }] });
+  assert.equal(/Ordered/.test(early), false);
+  assert.match(early, /Please send its 4K print file, so we can print it as soon as someone orders it/);
 });
 
 test("the sizes a buyer picked, as the cart wants them", () => {

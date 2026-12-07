@@ -4,8 +4,8 @@ import optionalAuth from "../middleware/optionalAuthMiddleware.js";
 import rateLimit from "../middleware/rateLimit.js";
 import { readWallFile } from "../multer/multer.js";
 import { addComment, createBoard, getBoard, getMaker, getPost, listBoards, listComments, listMakerPosts, listMine, listPosts, listTags, removeBoard, removeComment, removePost, reportPost, savePost, toggleFollow, toggleLike, unsavePost, updateBoard, wallGate } from "../controllers/wallController.js";
-import { checkDesign, copyTee, createTeePost, uploadWallFile } from "../controllers/wallTeeController.js";
-import { adminCheckComment, adminCheckPost, adminClearReport, adminListComments, adminListPosts, adminListReports, adminRemovePost, wallCounts } from "../controllers/wallAdminController.js";
+import { checkDesign, copyTee, createTeePost, sendTeeFiles, uploadWallFile } from "../controllers/wallTeeController.js";
+import { adminCheckComment, adminCheckPost, adminClearReport, adminListComments, adminListPosts, adminListReports, adminRemovePost, adminAskFiles, wallCounts } from "../controllers/wallAdminController.js";
 
 // IDENTEE Wall (4 Dec 2026): customers post designs; everyone browses, likes, saves to boards, follows, comments —
 // see services/wall.js. Looking needs no login; doing anything does. Until the Wall is opened in Settings only the
@@ -20,6 +20,7 @@ router.get("/admin/counts", protect, admin, wallCounts);
 router.get("/admin/posts", protect, admin, adminListPosts);
 router.put("/admin/posts/:id", protect, admin, adminCheckPost);
 router.delete("/admin/posts/:id", protect, admin, adminRemovePost);
+router.post("/admin/posts/:id/ask-files", protect, admin, perMinute(10), adminAskFiles); // (7 Dec 2026) ask the maker for the 4K print files
 router.get("/admin/comments", protect, admin, adminListComments);
 router.put("/admin/comments/:id", protect, admin, adminCheckComment);
 router.get("/admin/reports", protect, admin, adminListReports);
@@ -44,6 +45,7 @@ router.delete("/boards/:id", protect, wallGate, removeBoard);
 router.post("/files", protect, wallGate, perMinute(30), readWallFile, uploadWallFile);
 router.get("/designs/:id", protect, wallGate, perMinute(30), checkDesign);
 router.post("/posts", protect, wallGate, perMinute(6), createTeePost);
+router.post("/posts/:id/files", protect, wallGate, perMinute(20), sendTeeFiles); // (7 Dec 2026) the maker sends the 4K print files after an order
 router.get("/posts/:id", optionalAuth, wallGate, getPost);
 router.delete("/posts/:id", protect, wallGate, removePost);
 router.post("/posts/:id/like", protect, wallGate, perMinute(90), toggleLike);

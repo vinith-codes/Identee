@@ -152,6 +152,11 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
     throw err;
   }
   const { design, el } = found;
+  // (7 Dec 2026) an IDENTEE Wall tee whose designer has not sent this print's 4K file yet: there is nothing to prepare
+  if (el.waitFile === "own") {
+    res.status(400);
+    throw new Error("This print waits for the designer's 4K print file (asked for when the tee was ordered). Prepare it once the file has come.");
+  }
   if (!isOurUpload(el.src)) {
     res.status(400);
     throw new Error("This picture is not stored with us, so it can't be prepared.");

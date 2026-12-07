@@ -1,10 +1,11 @@
 // IDENTEE Wall — "Post a tee" (4 Dec 2026). The owner: "the uploaders can only upload the mock t-shirts with their
 // designs … they send all the designs needed for printing to us". Two ways:
-//   - From My designs: a tee made in Create your IDENTEE. Its pictures are the Design Room's; any picture on it that is
-//     not 4K needs its 4K print file (the same picture, bigger).
-//   - My own tee pictures: the style and colour, then for the front and/or back a picture of the tee, the 4K print file
-//     and where it prints. (5 Dec 2026) The sleeves too: a 4K print file each, a picture of the sleeve optional.
-// Everyone else sees only the tee's pictures and orders it as it is; the print files go only to the IDENTEE team.
+//   - From My designs: a tee made in Create your IDENTEE (its pictures are the Design Room's).
+//   - My own tee pictures: the style and colour, then for the front and/or back a picture of the tee and where it
+//     prints. (5 Dec 2026) The sleeves too: ticked, a picture of the sleeve optional.
+// (7 Dec 2026, the owner: "dont ask [4K pictures]. Ask only the t-shirt mockup. When any user ordered the t-shirt we'll
+// get the 4k picture") No print file is sent with the post: when the tee is ordered, the maker is emailed for its 4K
+// print files and sends them on My Wall (FilesSheet). Everyone else sees only the tee's pictures and orders it as it is.
 // It then waits for the admin's approval.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -12,7 +13,7 @@ import { imageUrl } from "../utils/imageUrl";
 import wallService, { wallError } from "../services/wallService";
 import customizationService from "../services/customizationService";
 import garmentTypeService from "../services/garmentTypeService";
-import { FOUR_K, LIMITS, MY_WALL, fourKProblem, sameShape, sizeProblem, tagsFrom, teePostProblem, wallFileProblem } from "./wallHelpers";
+import { FOUR_K, LIMITS, MY_WALL, fourKProblem, ownSidesUsed, sizeProblem, tagsFrom, teePostProblem, wallFileProblem } from "./wallHelpers";
 import { Sheet } from "./WallBits";
 
 const SIDE_WORDS = { front: "Front", back: "Back", left: "Left sleeve", right: "Right sleeve" };
@@ -35,7 +36,7 @@ const sizeOfFile = (file) =>
  * value: { url, width, height, preview }; onChange(value | null)
  */
 // noun: what the picture shows ("tee", or "sleeve" for a sleeve's picture)
-function FileBox({ kind, label, hint, value, check, onChange, compact = false, noun = "tee" }) {
+export function FileBox({ kind, label, hint, value, check, onChange, compact = false, noun = "tee" }) {
   const input = useRef(null);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(null); // 0–1 while sending
@@ -106,7 +107,7 @@ function FileBox({ kind, label, hint, value, check, onChange, compact = false, n
 }
 
 /* ---------- from My designs ---------- */
-function FromDesign({ startId, design, setDesign, prints, setPrints }) {
+function FromDesign({ startId, design, setDesign }) {
   const [list, setList] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -127,7 +128,6 @@ function FromDesign({ startId, design, setDesign, prints, setPrints }) {
     try {
       const d = await wallService.checkDesign(id);
       setDesign(d);
-      setPrints({});
     } catch (err) {
       setError(wallError(err, "That design could not be opened."));
     } finally {
@@ -147,7 +147,7 @@ function FromDesign({ startId, design, setDesign, prints, setPrints }) {
       <div className="wl-tee-check">
         <div className="wl-row" style={{ alignItems: "center", marginBottom: 10 }}>
           <b style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{design.name || "My design"}</b>
-          <button type="button" className="wl-btn small" onClick={() => (setDesign(null), setPrints({}))}>
+          <button type="button" className="wl-btn small" onClick={() => setDesign(null)}>
             Choose another
           </button>
         </div>
@@ -167,9 +167,9 @@ function FromDesign({ startId, design, setDesign, prints, setPrints }) {
           </p>
         )}
         <p className="wl-label" style={{ margin: "14px 0 6px" }}>
-          Print files (only our team sees these)
+          Pictures on the tee
         </p>
-        {design.pictures.length === 0 && <p className="wl-fine">This tee has only words — they print sharp at any size, so there is nothing to send.</p>}
+        {design.pictures.length === 0 && <p className="wl-fine">This tee has only words — they print sharp at any size, so nothing more is needed.</p>}
         {design.pictures.map((p) => (
           <div className="wl-print-row" key={p.index}>
             <img src={imageUrl(p.url, 160)} alt="" />
@@ -179,18 +179,8 @@ function FromDesign({ startId, design, setDesign, prints, setPrints }) {
                 {p.place ? ` · ${p.place}` : ""}
               </b>
               <small>
-                {p.width} × {p.height} px · {p.fourK ? "4K ✓ — nothing to send" : "not 4K — send its 4K print file"}
+                {p.width ? `${p.width} × ${p.height} px` : "size unknown"} · {p.fourK ? "4K ✓ — nothing more needed" : `under 4K — when someone orders this tee, we’ll ask you for this picture at ${FOUR_K} px or more`}
               </small>
-              {!p.fourK && (
-                <FileBox
-                  kind="print"
-                  compact
-                  hint={`The same picture, at least ${FOUR_K} px on the longer side. PNG with a see-through background is best.`}
-                  value={prints[p.index] || null}
-                  check={(s) => (sameShape(s.width, s.height, p.srcWidth, p.srcHeight) ? "" : `This file is a different shape (${s.width} × ${s.height}) from the picture on the tee (${p.srcWidth} × ${p.srcHeight}). Send the same picture, only bigger.`)}
-                  onChange={(v) => setPrints((cur) => ({ ...cur, [p.index]: v }))}
-                />
-              )}
             </div>
           </div>
         ))}
@@ -291,34 +281,50 @@ function FromOwn({ garment, setGarment, colour, setColour, sides, setSides }) {
         const places = positions.filter((p) => p.side === side);
         const sleeve = side === "left" || side === "right";
         if (sleeve && !places.length) return null; // (a style with no sleeve print areas)
+        const placeBox = (
+          <div className="wl-field" style={{ marginBottom: 0 }}>
+            <label htmlFor={`wl-place-${side}`}>Where it prints</label>
+            <select id={`wl-place-${side}`} value={s.position || ""} onChange={(e) => setSide(side, { position: e.target.value })}>
+              <option value="">Choose a place…</option>
+              {places.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                  {p.cmBySize?.M ? ` — up to ${p.cmBySize.M[0]} × ${p.cmBySize.M[1]} cm` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        );
+        // (7 Dec 2026) a sleeve is ticked when it has a print; its one print area is picked for the maker
+        if (sleeve)
+          return (
+            <fieldset className="wl-side" key={side}>
+              <legend>
+                {SIDE_WORDS[side]} <small>(optional)</small>
+              </legend>
+              <label className="wl-check" style={{ margin: 0 }}>
+                <input type="checkbox" checked={Boolean(s.on)} onChange={(e) => setSide(side, e.target.checked ? { on: true, position: s.position || (places.length === 1 ? places[0].key : "") } : { on: false, position: "", mockup: "", mockupFile: null })} />
+                <span>This tee has a print on the {side} sleeve</span>
+              </label>
+              {s.on && (
+                <>
+                  <div className="wl-side-files one">
+                    <FileBox kind="mockup" noun="sleeve" label="Picture of the sleeve" hint="Optional · shown with the tee’s pictures" value={s.mockupFile || null} onChange={(v) => setSide(side, { mockup: v?.url || "", mockupFile: v })} />
+                  </div>
+                  {places.length > 1 ? placeBox : <p className="wl-fine" style={{ margin: "6px 0 0" }}>Prints on the {places[0].label.toLowerCase()}{places[0].cmBySize?.M ? `, up to ${places[0].cmBySize.M[0]} × ${places[0].cmBySize.M[1]} cm` : ""}.</p>}
+                </>
+              )}
+            </fieldset>
+          );
         return (
           <fieldset className="wl-side" key={side}>
             <legend>
               {SIDE_WORDS[side]} {side !== "front" ? <small>(optional)</small> : null}
             </legend>
-            <div className="wl-side-files">
-              <FileBox kind="mockup" noun={sleeve ? "sleeve" : "tee"} label={sleeve ? "Picture of the sleeve" : "Picture of the tee"} hint={sleeve ? "Optional · shown with the tee’s pictures" : "What everyone sees"} value={s.mockupFile || null} onChange={(v) => setSide(side, { mockup: v?.url || "", mockupFile: v })} />
-              <FileBox
-                kind="print"
-                label="4K print file"
-                hint={`At least ${FOUR_K} px · only our team sees it`}
-                value={s.printFile || null}
-                // (a sleeve has one print area: it is picked for them)
-                onChange={(v) => setSide(side, { print: v?.url || "", printFile: v, ...(v && !s.position && places.length === 1 ? { position: places[0].key } : {}) })}
-              />
+            <div className="wl-side-files one">
+              <FileBox kind="mockup" noun="tee" label="Picture of the tee" hint="What everyone sees" value={s.mockupFile || null} onChange={(v) => setSide(side, { mockup: v?.url || "", mockupFile: v })} />
             </div>
-            <div className="wl-field" style={{ marginBottom: 0 }}>
-              <label htmlFor={`wl-place-${side}`}>Where it prints</label>
-              <select id={`wl-place-${side}`} value={s.position || ""} onChange={(e) => setSide(side, { position: e.target.value })}>
-                <option value="">Choose a place…</option>
-                {places.map((p) => (
-                  <option key={p.key} value={p.key}>
-                    {p.label}
-                    {p.cmBySize?.M ? ` — up to ${p.cmBySize.M[0]} × ${p.cmBySize.M[1]} cm` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {placeBox}
           </fieldset>
         );
       })}
@@ -332,7 +338,6 @@ function FromOwn({ garment, setGarment, colour, setColour, sides, setSides }) {
 export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
   const [from, setFrom] = useState("design"); // "design" | "own"
   const [design, setDesign] = useState(null);
-  const [prints, setPrints] = useState({});
   const [garment, setGarment] = useState("");
   const [colour, setColour] = useState("");
   const [sides, setSides] = useState({});
@@ -350,7 +355,7 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
     if (d?.name && !title.trim()) setTitle(String(d.name).slice(0, LIMITS.title));
   };
 
-  const missing = teePostProblem({ from, design, prints, garment, colour, sides, title, agree });
+  const missing = teePostProblem({ from, design, garment, colour, sides, title, agree });
   const send = async (e) => {
     e.preventDefault();
     if (busy) return;
@@ -361,8 +366,8 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
       const common = { title: title.trim(), about: about.trim(), tags: tagsFrom(tags), agree };
       const body =
         from === "design"
-          ? { ...common, from, design: design.id, prints: Object.fromEntries(Object.entries(prints).filter(([, v]) => v?.url).map(([k, v]) => [k, v.url])) }
-          : { ...common, from, garmentType: garment, color: colour, sides: OWN_SIDES.map((side) => ({ side, ...sides[side] })).filter((s) => s.print).map(({ side, mockup, print, position }) => ({ side, mockup, print, position })) };
+          ? { ...common, from, design: design.id }
+          : { ...common, from, garmentType: garment, color: colour, sides: ownSidesUsed(sides).map(([side, s]) => ({ side, mockup: s.mockup || "", position: s.position || "" })) };
       const r = await wallService.create(body);
       setDone(r.post);
       onPosted?.(r.post);
@@ -380,7 +385,7 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
           <img src={imageUrl(done.image, 800)} alt="" />
         </div>
         <p className="wl-about">
-          <b>“{done.title}”</b> is with our team. Once it is approved it shows on the Wall, and anyone can order it. We email you when someone adds it to their cart or orders it. You can follow it under My Wall.
+          <b>“{done.title}”</b> is with our team. Once it is approved it shows on the Wall, and anyone can order it. We email you when someone adds it to their cart or orders it{done.files?.waiting?.length ? " — and when it is ordered, we ask you for its 4K print file" + (done.files.waiting.length === 1 ? "" : "s") + ", which you send on My Wall" : ""}. You can follow it under My Wall.
         </p>
         <div className="wl-row">
           <Link className="wl-btn dark" to={MY_WALL} onClick={onClose}>
@@ -402,7 +407,7 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
     <Sheet title="Post a tee" onClose={onClose} wide>
       <form onSubmit={send} noValidate>
         <p className="wl-fine" style={{ marginTop: 0 }}>
-          Everyone sees only the tee’s pictures, and can order it exactly as it is. Your print files go only to the IDENTEE team.
+          Post the pictures of your tee — that is all for now. Everyone sees only the tee’s pictures and can order it exactly as it is. When someone orders it, we email you for its 4K print file.
         </p>
         <div className="wl-seg" role="group" aria-label="What you are posting">
           <button type="button" className={from === "design" ? "on" : ""} onClick={() => swap("design")} aria-pressed={from === "design"}>
@@ -414,7 +419,7 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
         </div>
 
         {from === "design" ? (
-          <FromDesign startId={startDesign} design={design} setDesign={pickDesign} prints={prints} setPrints={setPrints} />
+          <FromDesign startId={startDesign} design={design} setDesign={pickDesign} />
         ) : (
           <FromOwn garment={garment} setGarment={setGarment} colour={colour} setColour={setColour} sides={sides} setSides={setSides} />
         )}
@@ -434,7 +439,7 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
         </div>
         <label className="wl-check">
           <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-          <span>This is my own design. Anyone on IDENTEE can order this tee exactly as it is, and IDENTEE prints it from my print files.</span>
+          <span>This is my own design. Anyone on IDENTEE can order this tee exactly as it is. When it is ordered, I will send its 4K print file within 2 days.</span>
         </label>
         {error && (
           <p className="wl-err" role="alert">
@@ -450,7 +455,7 @@ export default function PostSheet({ onClose, onPosted, startDesign = "" }) {
           </button>
         </div>
         <p className="wl-fine" style={{ marginBottom: 0 }}>
-          Our team looks at every tee before it shows on the Wall. We email you when someone adds it to their cart or orders it (we never say who).
+          Our team looks at every tee before it shows on the Wall. We email you when someone adds it to their cart or orders it (we never say who). Your print files go only to the IDENTEE team.
         </p>
       </form>
     </Sheet>

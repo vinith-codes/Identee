@@ -13,10 +13,12 @@ import WallPost from "../models/wallPostModel.js";
 import WallBuyer from "../models/wallBuyerModel.js";
 import { UPLOADS_DIR } from "../utils/imageStorage.js";
 import { mailer } from "../utils/mailer.js";
-import { FOUR_K, feedFilter, fitPrint, fourKCheck, lockedView, makerEmail, ownWallFile, sameShape, shownPost, teeSides } from "../services/wall.js";
-import { checkDesign, copyTee, createTeePost } from "../controllers/wallTeeController.js";
+import { FOUR_K, feedFilter, fitPrint, fourKCheck, lockedView, makerEmail, makerFiles, ownWallFile, sameShape, shownPost, teeSides } from "../services/wall.js";
+import { checkDesign, copyTee, createTeePost, sendTeeFiles } from "../controllers/wallTeeController.js";
 import { tellCart, tellOrder } from "../services/wallSales.js";
 import { customizationLine } from "../services/checkoutService.js";
+import { adminAskFiles } from "../controllers/wallAdminController.js";
+import { removePost } from "../controllers/wallController.js";
 
 const ME = { _id: "64a0000000000000000000aa", name: "Asha Rao", email: "asha@example.com" };
 const BUYER = { _id: "64a0000000000000000000bb", name: "Ravi Kumar", email: "ravi@example.com" };
@@ -138,7 +140,9 @@ async function files(t) {
   };
 }
 
-test("posting your own tee: the tee's pictures, a 4K print file per side and where it prints", async (t) => {
+// (7 Dec 2026) the owner: "dont ask [4K pictures] … Ask only the t-shirt mockup. When any user ordered the t-shirt we'll
+// get the 4k picture" — a tee is posted with its pictures and print places only
+test("posting your own tee: the tee's pictures and where each side prints — no print file", async (t) => {
   const f = await files(t);
   const made = { posts: [], designs: [] };
   swap(t, GarmentType, { findOne: () => q(GARMENT) });
@@ -151,31 +155,35 @@ test("posting your own tee: the tee's pictures, a 4K print file per side and whe
   assert.match((await post({ agree: false })).message, /Tick the box/);
   assert.match((await post({ color: "quartz", sides: [] })).message, /colour/, "a shop-only colour is not offered");
   assert.match((await post({ sides: [] })).message, /at least one side/);
-  assert.match((await post({ sides: [{ side: "front", print: f.print4k, position: "centre-front" }] })).message, /picture of the tee's front/);
-  assert.match((await post({ sides: [{ side: "front", mockup: f.mockFront, print: f.printSmall, position: "centre-front" }] })).message, /must be 4K/);
-  assert.match((await post({ sides: [{ side: "front", mockup: f.mockFront, print: f.print4k, position: "full-back" }] })).message, /where the front print goes/);
-  const theirs = f.print4k.replace(ME._id, BUYER._id);
-  assert.match((await post({ sides: [{ side: "front", mockup: f.mockFront, print: theirs, position: "centre-front" }] })).message, /print file is missing/, "only your own print files");
+  assert.match((await post({ sides: [{ side: "front", position: "centre-front" }] })).message, /picture of the tee's front/);
+  assert.match((await post({ sides: [{ side: "front", mockup: f.mockFront, position: "full-back" }] })).message, /where the front print goes/);
+  assert.match((await post({ sides: [{ side: "front", mockup: f.mockFront.replace(ME._id, BUYER._id), position: "centre-front" }] })).message, /picture of the tee's front/, "only your own pictures");
+  assert.match((await post({ sides: [{ side: "front", mockup: f.mockFront }] })).message, /at least one side/, "a picture with no print place prints nothing");
   assert.equal(made.posts.length, 0);
 
-  const ok = await post({ about: "Hand drawn", tags: "tiger, red", sides: [{ side: "front", mockup: f.mockFront, print: f.print4k, position: "centre-front" }, { side: "back", mockup: f.mockBack, print: f.printWide, position: "full-back" }] });
+  const ok = await post({ about: "Hand drawn", tags: "tiger, red", sides: [{ side: "front", mockup: f.mockFront, position: "centre-front" }, { side: "back", mockup: f.mockBack, position: "full-back" }] });
   assert.equal(ok.status, 201, ok.message);
   const [p] = made.posts;
   assert.deepEqual({ kind: p.kind, from: p.from, status: p.status, garment: p.garmentType, color: p.color, image: p.image, width: p.width, height: p.height }, { kind: "tee", from: "own", status: "waiting", garment: "oversized-tee", color: "black", image: f.mockFront, width: 900, height: 1100 });
   assert.deepEqual(p.mockups, { front: f.mockFront, back: f.mockBack });
-  assert.deepEqual(p.prints.map((x) => [x.side, x.position, x.width, x.height]), [["front", "centre-front", 3840, 3840], ["back", "full-back", 4096, 2048]]);
-  // the locked copy: hidden from the maker's My designs, both print files placed in their areas
+  // both prints wait for the maker's file (asked for when the tee is ordered)
+  assert.deepEqual(p.prints.map((x) => [x.side, x.position, x.index, x.wait, x.url, x.sent]), [["front", "centre-front", 0, "own", "", false], ["back", "full-back", 1, "own", "", false]]);
+  assert.ok(p.prints.every((x) => x.place), "each print's place name, for the maker");
+  assert.equal(p.filesAskedAt, undefined, "not asked yet");
+  // the locked copy: hidden from the maker's My designs, each print place held with no picture
   const [d] = made.designs;
   assert.equal(d.wallSource, true);
   assert.ok(d.hiddenAt instanceof Date);
   assert.equal(String(d.fromWall), String(p._id));
   assert.equal(String(p.design), DESIGN_ID);
-  assert.deepEqual(d.elements.map((e) => [e.position, e.side, e.src, e.y]), [["centre-front", "front", f.print4k, 0], ["full-back", "back", f.printWide, 0]]);
-  assert.equal(JSON.stringify(ok.body).includes("wall-print"), false, "the answer has no print file");
+  assert.deepEqual(d.elements.map((e) => [e.position, e.side, e.src, e.waitFile, e.x, e.y, e.width, e.height]), [["centre-front", "front", undefined, "own", 0, 0, 100, 100], ["full-back", "back", undefined, "own", 0, 0, 100, 100]]);
+  assert.equal(JSON.stringify(ok.body).includes("wall-print"), false);
+  assert.deepEqual(ok.body.post.files.waiting.map((w) => [w.index, w.side, w.kind]), [[0, "front", "own"], [1, "back", "own"]], "the maker sees what will be asked");
+  assert.equal(ok.body.post.files.asked, false);
 });
 
 // (5 Dec 2026) the owner: own tee pictures can have sleeve prints too; the sleeve's picture is optional
-test("posting your own tee with sleeve prints: a 4K print file per sleeve, its picture optional", async (t) => {
+test("posting your own tee with sleeve prints: the sleeve's picture optional", async (t) => {
   const f = await files(t);
   const made = { posts: [], designs: [] };
   swap(t, GarmentType, { findOne: () => q(GARMENT) });
@@ -183,25 +191,24 @@ test("posting your own tee with sleeve prints: a 4K print file per sleeve, its p
   swap(t, Customization, { create: async (row) => (made.designs.push(row), { ...row, _id: DESIGN_ID }) });
   swap(t, Notification, { create: async () => ({}) });
   const post = (sides) => run(createTeePost, { user: ME, body: { title: "Sleeve tiger", agree: true, from: "own", garmentType: "oversized-tee", color: "black", sides } });
-  const front = { side: "front", mockup: f.mockFront, print: f.print4k, position: "centre-front" };
+  const front = { side: "front", mockup: f.mockFront, position: "centre-front" };
 
-  assert.match((await post([{ side: "left", print: f.print4k, position: "left-sleeve" }])).message, /front or back/, "a sleeve alone, with no picture of the tee");
-  assert.match((await post([front, { side: "left", print: f.print4k, position: "right-sleeve" }])).message, /where the left sleeve print goes/);
-  assert.match((await post([front, { side: "right", print: f.printSmall, position: "right-sleeve" }])).message, /must be 4K/);
-  assert.match((await post([front, { side: "left", mockup: f.mockFront.replace(ME._id, BUYER._id), print: f.print4k, position: "left-sleeve" }])).message, /picture of the tee's left sleeve/, "a sleeve picture, when given, is the maker's own");
+  assert.match((await post([{ side: "left", position: "left-sleeve" }])).message, /front or back/, "a sleeve alone, with no picture of the tee");
+  assert.match((await post([front, { side: "left", position: "right-sleeve" }])).message, /where the left sleeve print goes/);
+  assert.match((await post([front, { side: "left", mockup: f.mockFront.replace(ME._id, BUYER._id), position: "left-sleeve" }])).message, /picture of the tee's left sleeve/, "a sleeve picture, when given, is the maker's own");
   assert.equal(made.posts.length, 0);
 
-  const ok = await post([front, { side: "left", print: f.printWide, position: "left-sleeve" }, { side: "right", mockup: f.mockBack, print: f.print4k, position: "right-sleeve" }]);
+  const ok = await post([front, { side: "left", position: "left-sleeve" }, { side: "right", mockup: f.mockBack, position: "right-sleeve" }]);
   assert.equal(ok.status, 201, ok.message);
   const [p] = made.posts;
   assert.deepEqual(p.mockups, { front: f.mockFront, right: f.mockBack }, "only the pictures sent: no left sleeve picture");
-  assert.deepEqual(p.prints.map((x) => [x.side, x.position, x.width]), [["front", "centre-front", 3840], ["left", "left-sleeve", 4096], ["right", "right-sleeve", 3840]]);
-  assert.deepEqual(made.designs[0].elements.map((e) => [e.side, e.position, e.src]), [["front", "centre-front", f.print4k], ["left", "left-sleeve", f.printWide], ["right", "right-sleeve", f.print4k]]);
+  assert.deepEqual(p.prints.map((x) => [x.side, x.position, x.wait]), [["front", "centre-front", "own"], ["left", "left-sleeve", "own"], ["right", "right-sleeve", "own"]]);
+  assert.deepEqual(made.designs[0].elements.map((e) => [e.side, e.position, e.src, e.waitFile]), [["front", "centre-front", undefined, "own"], ["left", "left-sleeve", undefined, "own"], ["right", "right-sleeve", undefined, "own"]]);
 });
 
-test("posting from My designs: every picture 4K, or a 4K print file of the same shape sent for it", async (t) => {
+test("posting from My designs: nothing to send — a picture under 4K is marked for its file later", async (t) => {
   const f = await files(t);
-  const mine = { _id: DESIGN_ID, user: ME._id, garmentType: "oversized-tee", color: "black", size: "M", name: "Tiger", hiddenAt: null, players: [], mockups: { front: f.mockFront, back: f.mockBack, label: "/l.png" }, elements: [{ type: "image", src: f.design1k, position: "centre-front", side: "front", x: 10, y: 0, width: 80, height: 80, printFile: { key: "old" } }, { type: "text", text: "TIGER", position: "full-back", side: "back", x: 0, y: 0, width: 100, height: 20 }] };
+  const mine = { _id: DESIGN_ID, user: ME._id, garmentType: "oversized-tee", color: "black", size: "M", name: "Tiger", hiddenAt: null, players: [], mockups: { front: f.mockFront, back: f.mockBack, label: "/l.png" }, elements: [{ type: "image", src: f.design1k, position: "centre-front", side: "front", x: 10, y: 0, width: 80, height: 80, printFile: { key: "old" } }, { type: "text", text: "TIGER", position: "full-back", side: "back", x: 0, y: 0, width: 100, height: 20 }, { type: "image", src: f.print4k, position: "left-sleeve", side: "left", x: 0, y: 0, width: 100, height: 100 }] };
   const made = { posts: [], designs: [] };
   let posted = null;
   swap(t, GarmentType, { findOne: () => q(GARMENT) });
@@ -211,29 +218,106 @@ test("posting from My designs: every picture 4K, or a 4K print file of the same 
 
   const check = await run(checkDesign, { user: ME, params: { id: DESIGN_ID } });
   assert.equal(check.status, 200, check.message);
-  assert.deepEqual(check.body.pictures.map((p) => [p.index, p.width, p.fourK]), [[0, 1024, false]]);
+  assert.deepEqual(check.body.pictures.map((p) => [p.index, p.width, p.fourK]), [[0, 1024, false], [2, 3840, true]]);
   assert.equal(check.body.words, 1);
 
-  const post = (prints) => run(createTeePost, { user: ME, body: { title: "Tiger tee", agree: "true", from: "design", design: DESIGN_ID, prints } });
-  assert.match((await post({})).message, /1024 × 1024 px.*4K print file/);
-  assert.match((await post({ 0: f.printWide })).message, /different shape/);
-  const ok = await post({ 0: f.print4k });
+  const post = (extra = {}) => run(createTeePost, { user: ME, body: { title: "Tiger tee", agree: "true", from: "design", design: DESIGN_ID, ...extra } });
+  const ok = await post({ prints: { 0: f.print4k } });
   assert.equal(ok.status, 201, ok.message);
   const [d] = made.designs;
   assert.equal(d.elements[0].src, f.design1k, "the picture stays (the tee looks the same)");
-  assert.equal(d.elements[0].printSrc, f.print4k, "printed from the 4K file");
-  assert.equal(d.elements[0].printFile, undefined, "an old print-ready file made from the small picture is not kept");
+  assert.equal(d.elements[0].printSrc, undefined, "a print file sent with the post is not taken any more");
+  assert.equal(d.elements[0].waitFile, "bigger", "its 4K file is asked for when it is ordered");
+  assert.equal(d.elements[2].waitFile, undefined, "a 4K picture needs nothing");
   assert.equal(d.elements[1].text, "TIGER");
-  assert.deepEqual(made.posts[0].mockups, { front: f.mockFront, back: f.mockBack }, "the neck label close-up is not a tee picture");
-  assert.equal(String(made.posts[0].source), DESIGN_ID);
+  const [p] = made.posts;
+  assert.deepEqual(p.prints.map((x) => [x.index, x.side, x.wait, x.url, x.pic, x.width]), [[0, "front", "bigger", "", f.design1k, 1024], [2, "left", undefined, f.print4k, undefined, 3840]]);
+  assert.deepEqual(p.mockups, { front: f.mockFront, back: f.mockBack }, "the neck label close-up is not a tee picture");
+  assert.equal(String(p.source), DESIGN_ID);
 
   posted = { _id: "x", status: "waiting" };
   Object.assign(WallPost, { exists: async () => ({ _id: "x" }) });
-  assert.equal((await post({ 0: f.print4k })).status, 409, "one post per design");
+  assert.equal((await post()).status, 409, "one post per design");
   Object.assign(Customization, { findOne: () => q({ ...mine, players: [{ name: "A", size: "M" }] }) });
   assert.match((await run(checkDesign, { user: ME, params: { id: DESIGN_ID } })).message, /Team designs/);
   Object.assign(Customization, { findOne: () => q({ ...mine, mockups: {} }) });
   assert.match((await run(checkDesign, { user: ME, params: { id: DESIGN_ID } })).message, /no tee pictures/);
+});
+
+// (7 Dec 2026) the maker sends the 4K print files after the tee was ordered (My Wall)
+test("the maker sends the 4K print files after an order: checked, then put on every copy of the tee", async (t) => {
+  const f = await files(t);
+  const prints = [
+    { side: "front", position: "centre-front", index: 0, wait: "own", url: "", sent: false, place: "Centre front" },
+    { side: "back", position: "full-back", index: 1, wait: "bigger", url: "", sent: false, place: "Full back", pic: f.design1k, width: 1024, height: 1024 },
+  ];
+  const post = { _id: POST_ID, user: ME._id, kind: "tee", title: "Tiger tee", garmentType: "oversized-tee", design: DESIGN_ID, prints, filesAskedAt: null, markModified() {}, saved: 0, async save() { this.saved += 1; }, toObject() { return { ...this }; } };
+  const source = { _id: DESIGN_ID, elements: [{ type: "image", position: "centre-front", side: "front", waitFile: "own", x: 0, y: 0, width: 100, height: 100 }, { type: "image", src: f.design1k, position: "full-back", side: "back", waitFile: "bigger" }] };
+  const prepared = { _id: "c2", elements: [source.elements[0], { ...source.elements[1], printFile: { key: "made-by-admin" } }] };
+  const writes = [];
+  const notes = [];
+  swap(t, WallPost, { findOne: () => post });
+  swap(t, GarmentType, { findOne: () => q(GARMENT) });
+  swap(t, Customization, { findById: () => q(source), find: () => q([source, { _id: "c1", elements: source.elements }, prepared]), bulkWrite: async (w) => writes.push(...w) });
+  swap(t, Notification, { create: async (n) => (notes.push(n), n) });
+  const send = (files) => run(sendTeeFiles, { user: ME, params: { id: POST_ID }, body: { files } });
+
+  assert.match((await send({ 0: f.print4k })).message, /when someone orders it/, "nothing to send before it is ordered");
+  post.filesAskedAt = new Date();
+  assert.match((await send({})).message, /Choose a 4K print file/);
+  assert.match((await send({ 0: f.printSmall })).message, /must be 4K/);
+  assert.match((await send({ 0: f.print4k.replace(ME._id, BUYER._id) })).message, /print file is missing/, "only the maker's own files");
+  assert.match((await send({ 1: f.printWide })).message, /back \(Full back\) is a different shape/);
+  assert.equal(writes.length, 0);
+
+  // the front first: fitted in its area by the file's shape (wide 2:1 in a 30 × 40-ish area: full width, from the top)
+  const one = await send({ 0: f.printWide });
+  assert.equal(one.status, 200, one.message);
+  assert.equal(one.body.left, 1);
+  assert.equal(writes.length, 3, "the locked tee and both buyer copies");
+  const first = writes[0].updateOne.update;
+  assert.equal(first.$set["elements.0.src"], f.printWide);
+  assert.equal(first.$set["elements.0.width"], 100);
+  assert.ok(first.$set["elements.0.height"] < 100);
+  assert.deepEqual(Object.keys(first.$unset), ["elements.0.waitFile"]);
+  assert.deepEqual([prints[0].wait, prints[0].url, prints[0].sent, prints[0].width], [undefined, f.printWide, true, 4096]);
+  assert.equal(notes.length, 0, "the team is told when all are in");
+
+  writes.length = 0;
+  const two = await send({ 1: f.print4k });
+  assert.equal(two.status, 200, two.message);
+  assert.equal(two.body.left, 0);
+  assert.equal(writes[0].updateOne.update.$set["elements.1.printSrc"], f.print4k, "a My designs picture prints from the 4K file");
+  assert.equal(writes[2].updateOne.update.$set, undefined, "a picture the admin already prepared keeps it");
+  assert.deepEqual(Object.keys(writes[2].updateOne.update.$unset), ["elements.1.waitFile"]);
+  assert.ok(post.filesInAt instanceof Date);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].message, /Tiger tee/);
+  assert.equal(two.body.post.files.waiting.length, 0);
+  assert.match((await send({ 1: f.print4k })).message, /All the print files/);
+});
+
+test("the files the maker still owes are shown to them only; the ask email says what to send and where", () => {
+  const post = { _id: POST_ID, kind: "tee", user: ME, image: "/f.png", title: "Tiger", mockups: { front: "/f.png" }, filesAskedAt: new Date(), prints: [{ side: "front", index: 0, wait: "own", place: "Centre front" }, { side: "back", index: 1, wait: "bigger", pic: "/uploads/wall/a.png", width: 1024, height: 900 }, { side: "left", index: 2, url: "/uploads/wall-print/x.png", sent: true }] };
+  assert.equal(shownPost(post).files, undefined);
+  assert.deepEqual(makerFiles(post), { asked: true, askedAt: post.filesAskedAt, ordered: false, sent: 1, waiting: [{ index: 0, side: "front", place: "Centre front", kind: "own" }, { index: 1, side: "back", place: "", kind: "bigger", picture: "/uploads/wall/a.png", width: 1024, height: 900 }] });
+  const ask = makerEmail({ event: "files", title: "Tiger", files: 2, link: "https://x/wall/d/1", filesLink: "https://x/wall/me?files=1" });
+  assert.match(ask.subject, /send the 4K print files for “Tiger”/);
+  assert.match(ask.text, /its 2 print files \(4K\) within 2 days.*3840 px.*You send them once/s);
+  assert.match(ask.text, /https:\/\/x\/wall\/me\?files=1/);
+  assert.match(ask.html, /Send the print files/);
+  assert.match(ask.text, /has been ordered/);
+  assert.match(ask.html, /Your 4K print files, please/);
+  assert.match(ask.text, /Send them here/);
+  // the team asked before anyone ordered it: the email doesn't say it was ordered
+  const early = makerEmail({ event: "files", title: "Tiger", files: 1, link: "x", filesLink: "y", ordered: false });
+  assert.equal(/ordered,|print the order/.test(early.text), false);
+  assert.match(early.text, /as soon as someone orders it.*Send it here: y/s);
+  assert.match(early.html, /Your 4K print file, please/);
+  const order = makerEmail({ event: "order", title: "Tiger", files: 1, link: "x", filesLink: "y" });
+  assert.match(order.subject, /Someone ordered your design “Tiger” — please send its 4K print file/);
+  assert.match(order.html, /Send the print file</);
+  assert.equal(/print file/.test(makerEmail({ event: "order", title: "Tiger", link: "x" }).text), false, "no ask when every file is in");
 });
 
 test("Add to cart / Buy now: the buyer's own copy of the locked tee, made once", async (t) => {
@@ -316,4 +400,62 @@ test("the maker is emailed once per customer for a cart, and on every real order
   assert.equal(sent.length, 2);
   assert.match(sent[1].subject, /Someone ordered your design/);
   assert.match(sent[1].text, /3 tees/);
+});
+
+// (7 Dec 2026) the 4K print files are asked for when the tee is ordered
+test("an order asks the maker for the missing 4K print files — their own order too; a test order asks nobody", async (t) => {
+  const sent = [];
+  const asked = [];
+  const transport = mailer();
+  swap(t, transport, { sendMail: async (m) => sent.push(m) });
+  swap(t, Setting, { findOne: () => q(null) });
+  const post = { _id: POST_ID, title: "Tiger tee", image: "/uploads/wall/f.png", user: { _id: ME._id, name: "Asha Rao", email: ME.email }, prints: [{ index: 0, wait: "own" }, { index: 1, url: "/uploads/wall-print/x.png", sent: true }] };
+  swap(t, WallPost, { findById: () => q(post), findOneAndUpdate: (_, change) => q({ orders: change.$inc.orders || 0 }), updateOne: async (filter, change) => (asked.push(change), {}) });
+  swap(t, WallBuyer, { updateOne: async () => ({}) });
+  swap(t, Customization, { find: () => q([{ _id: "d1", fromWall: POST_ID }]) });
+  const lines = [{ customization: "d1", qty: 1 }];
+
+  await tellOrder({ _id: "o1", isTest: true }, lines, BUYER._id);
+  assert.deepEqual([sent.length, asked.length], [0, 0], "a test order: the team asks from the Wall page if it wants");
+  await tellOrder({ _id: "o1", invoiceNumber: "VF-2026-0101" }, lines, BUYER._id);
+  assert.equal(sent.length, 1, "one email: the order and the ask together");
+  assert.match(sent[0].subject, /Someone ordered your design “Tiger tee” — please send its 4K print file/);
+  assert.match(sent[0].text, /\/wall\/me\?files=64b0000000000000000000dd/);
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].$set.filesAskedAt instanceof Date);
+  assert.equal(asked[0].$inc.filesAsks, 1);
+  await tellOrder({ _id: "o2", invoiceNumber: "VF-2026-0102" }, lines, ME._id);
+  assert.equal(sent.length, 2, "the maker ordering their own tee is still asked");
+  assert.match(sent[1].subject, /^Please send the 4K print file for “Tiger tee”/);
+  assert.equal(/ordered your design/.test(sent[1].subject), false);
+  // every file in: an order only says it was ordered
+  post.prints = [{ index: 0, url: "/uploads/wall-print/y.png", sent: true }];
+  await tellOrder({ _id: "o3", invoiceNumber: "VF-2026-0103" }, lines, BUYER._id);
+  assert.equal(sent.length, 3);
+  assert.equal(/print file/.test(sent[2].subject + sent[2].text), false);
+  assert.equal(asked.length, 2, "not asked again");
+  for (const m of sent) assert.equal(/Ravi|ravi@/.test(m.text + m.html), false);
+});
+
+test("the team can ask the maker again; a maker can't take down an ordered tee before sending its files", async (t) => {
+  const sent = [];
+  const transport = mailer();
+  swap(t, transport, { sendMail: async (m) => sent.push(m) });
+  swap(t, Setting, { findOne: () => q(null) });
+  const post = { _id: POST_ID, kind: "tee", title: "Tiger tee", image: "/f.png", user: { _id: ME._id, name: "Asha Rao", email: ME.email }, prints: [{ index: 0, wait: "own" }], filesAskedAt: null };
+  swap(t, WallPost, { findById: () => q(post), updateOne: async () => ({}), findOne: async () => post, deleteOne: async () => ({}) });
+  const ask = await run(adminAskFiles, { user: ADMIN, params: { id: POST_ID } });
+  assert.equal(ask.status, 200, ask.message);
+  assert.equal(ask.body.sent, true);
+  assert.match(ask.body.message, /Asked Asha by email for the print file/);
+  assert.match(sent[0].subject, /Please send the 4K print file/);
+  post.user = { _id: ME._id, name: "Asha Rao", phone: "9800000000" };
+  const noMail = await run(adminAskFiles, { user: ADMIN, params: { id: POST_ID } });
+  assert.match(noMail.body.message, /no email address — call or message them on 9800000000/);
+  post.prints = [{ index: 0, url: "/p.png", sent: true }];
+  assert.match((await run(adminAskFiles, { user: ADMIN, params: { id: POST_ID } })).message, /has all its print files/);
+
+  post.prints = [{ index: 0, wait: "own" }];
+  post.filesAskedAt = new Date();
+  assert.match((await run(removePost, { user: ME, params: { id: POST_ID } })).message, /Send them first/);
 });

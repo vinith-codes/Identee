@@ -15,7 +15,7 @@ import { fetchPublicSettings } from "../../../redux/slices/publicSettingsSlice";
 import wallService, { wallError } from "../../../services/wallService";
 
 const TABS = [
-  { key: "waiting", label: "Waiting", count: "waiting", hint: "New tees from customers. Check the tee pictures and the 4K print files, then approve. Nobody else sees them until you approve them. The oldest is first." },
+  { key: "waiting", label: "Waiting", count: "waiting", hint: "New tees from customers. Check the tee pictures (and any 4K print files already in), then approve. Nobody else sees them until you approve them. The oldest is first." },
   { key: "approved", label: "On the Wall", count: "approved", hint: "Designs everyone can see. Take one down if it should not be there." },
   { key: "rejected", label: "Not approved", count: "rejected", hint: "Designs you said no to. Only the customer who posted one sees it, with your reason." },
   { key: "comments", label: "Comments", count: "comments", hint: "A comment shows under a design only after you approve it." },
@@ -84,9 +84,26 @@ function ReasonBox({ title, busy, onSend, onCancel }) {
 }
 
 // One design, with what can be done to it in its state.
-function PostCard({ post, onGone, onBig }) {
+function PostCard({ post: given, onGone, onBig }) {
+  const [post, setPost] = useState(given); // (7 Dec 2026: changes when the maker is asked for the print files)
   const [ask, setAsk] = useState(""); // "" | "reason" | "delete"
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // (7 Dec 2026) the 4K print files come from the maker after the first order: ask (again) by email
+  const askFiles = async () => {
+    if (asking) return;
+    setAsking(true);
+    try {
+      const r = await wallService.adminAskFiles(post.id);
+      if (r.post) setPost(r.post);
+      toast[r.sent ? "success" : "info"](r.message || "Asked.");
+    } catch (err) {
+      toast.error(wallError(err, "The maker could not be asked. Please try again."));
+    } finally {
+      setAsking(false);
+    }
+  };
+  const owed = (post.prints || []).filter((p) => p.wait);
   const run = async (work, done) => {
     if (busy) return;
     setBusy(true);
@@ -133,18 +150,56 @@ function PostCard({ post, onGone, onBig }) {
             <div style={{ display: "grid", gap: 4, padding: "8px 10px", borderRadius: 10, background: "#FBF8F1", border: `1px solid ${theme.border}` }}>
               <b style={{ fontSize: 12.5 }}>Print files (only the team sees these)</b>
               {post.prints.length === 0 && <span style={muted}>Words only — nothing to print from a picture.</span>}
-              {post.prints.map((p, i) => (
-                <div key={i} style={{ ...muted, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <span style={{ color: Math.max(p.width, p.height) >= 3840 ? "#1f6b33" : theme.danger, fontWeight: 700 }}>{Math.max(p.width, p.height) >= 3840 ? "4K ✓" : "not 4K"}</span>
-                  <span>
-                    {/* (a sleeve's one place has the sleeve's own name: said once) */}
-                    {[SIDE_WORDS[p.side] || p.side, placeName(p.position)].filter((w, i, all) => i === 0 || w.toLowerCase() !== all[0].toLowerCase()).join(" · ")} · {p.width} × {p.height} px · {p.sent ? "sent by the maker" : "the design's own picture"}
+              {post.prints.map((p, i) => {
+                const where = [SIDE_WORDS[p.side] || p.side, p.place || placeName(p.position)].filter((w, i, all) => i === 0 || w.toLowerCase() !== all[0].toLowerCase()).join(" · ");
+                // (7 Dec 2026) not sent yet: the maker sends it after the first order
+                if (p.wait)
+                  return (
+                    <div key={i} style={{ ...muted, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <span style={{ color: "#8A5A00", fontWeight: 700 }}>4K to come</span>
+                      {/* (a sleeve's one place has the sleeve's own name: said once) */}
+                      <span>
+                        {where} · {p.wait === "bigger" ? `${p.width} × ${p.height} px on the tee — the maker sends it bigger` : "the maker sends it"}
+                      </span>
+                      {p.pic && (
+                        <a href={imageUrl(p.pic)} target="_blank" rel="noreferrer" style={{ color: theme.goldDeep || "#8A6F2E", fontWeight: 700 }}>
+                          Open
+                        </a>
+                      )}
+                    </div>
+                  );
+                return (
+                  <div key={i} style={{ ...muted, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ color: Math.max(p.width, p.height) >= 3840 ? "#1f6b33" : theme.danger, fontWeight: 700 }}>{Math.max(p.width, p.height) >= 3840 ? "4K ✓" : "not 4K"}</span>
+                    <span>
+                      {where} · {p.width} × {p.height} px · {p.sent ? "sent by the maker" : "the design's own picture"}
+                    </span>
+                    <a href={imageUrl(p.url)} target="_blank" rel="noreferrer" style={{ color: theme.goldDeep || "#8A6F2E", fontWeight: 700 }}>
+                      Open
+                    </a>
+                  </div>
+                );
+              })}
+              {owed.length > 0 && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 2, paddingTop: 6, borderTop: `1px solid ${theme.border}` }}>
+                  <span style={{ ...muted, flex: "1 1 180px" }}>
+                    {post.filesAskedAt ? (
+                      <>
+                        <b style={{ color: "#8A5A00" }}>Waiting for the maker.</b> Asked {fmt(post.filesAskedAt)}
+                        {post.filesAsks > 1 ? ` · ${post.filesAsks} emails` : ""}.
+                      </>
+                    ) : (
+                      "We ask the maker for the 4K file" + (owed.length === 1 ? "" : "s") + " by email when the tee is first ordered."
+                    )}
                   </span>
-                  <a href={imageUrl(p.url)} target="_blank" rel="noreferrer" style={{ color: theme.goldDeep || "#8A6F2E", fontWeight: 700 }}>
-                    Open
-                  </a>
+                  {post.status !== "rejected" && (
+                    <button type="button" style={btn("light", true)} disabled={asking} onClick={askFiles}>
+                      {asking ? "Asking…" : post.filesAskedAt ? "Ask the maker again" : "Ask the maker now"}
+                    </button>
+                  )}
                 </div>
-              ))}
+              )}
+              {!owed.length && post.filesInAt && <span style={{ ...muted, color: "#1f6b33" }}>All print files came in {fmt(post.filesInAt)}.</span>}
             </div>
           </>
         )}
@@ -452,7 +507,7 @@ export default function WallModerationPage() {
       <div>
         <h1 style={{ margin: 0, fontSize: 22, fontFamily: theme.fontDisplay }}>IDENTEE Wall</h1>
         <p style={{ margin: "6px 0 0", fontSize: 13.5, color: theme.textMuted, maxWidth: 760 }}>
-          Customers post the tees they designed here, like a pin board, with 4K print files for the team. Others can like them, save them to boards, follow the maker, comment, and order a tee exactly as it is in their sizes. Every tee and every comment waits for your OK first.
+          Customers post the tees they designed here, like a pin board — only the tee’s pictures. Others can like them, save them to boards, follow the maker, comment, and order a tee exactly as it is in their sizes. When a tee is first ordered, its maker is emailed for the 4K print files (the order’s print files wait for them). Every tee and every comment waits for your OK first.
         </p>
       </div>
       {isLoaded && (

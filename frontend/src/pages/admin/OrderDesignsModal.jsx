@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import customizationService from "../../services/customizationService";
 import aiService from "../../services/aiService";
 import printFileService from "../../services/printFileService";
+import wallService, { wallError } from "../../services/wallService";
 import { imageUrl } from "../../utils/imageUrl";
 import { THEME, labelStyle } from "../../theme/theme";
 import { adminEnlarger } from "../../studio/enlargerNote";
@@ -323,6 +324,7 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
                 {ready ? `✓ Print-ready · ${el.printFile.keep}× bigger · ${rDpi ? `${rDpi} DPI${rDpi < GOOD_DPI ? " (a little soft)" : ""}` : "enlarged"} · vector edge` : dpi != null ? `${dpi} DPI — ${word}` : word}
                 {!ready && el.printSrc && <span style={{ color: "#24522F" }}> · 4K copy by AI ✓</span>}
               </div>
+              {!ready && el.waitFile === "bigger" && <div style={{ fontSize: 12, fontWeight: 700, color: "#7A5B12" }}>The designer was asked for this picture in 4K — Prepare all leaves it for now</div>}
               {madeBy && <div style={{ fontSize: 12, fontWeight: madeBy.warn ? 700 : 400, color: madeBy.warn ? "#9A4A00" : THEME.textMuted }}>{madeBy.text}</div>}
               {detail && <div style={{ fontSize: 12, color: THEME.textMuted }}>{detail}</div>}
               {(ready || el.printSrc) && (
@@ -384,6 +386,53 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
       <p style={{ margin: "6px 0 0", fontSize: 12, color: THEME.textMuted }}>
         <b>Prepare for print</b> is the way the print team approved: the picture is enlarged on a graphics-card service (the same enlarger that made the approved samples), its edge is cleaned and drawn as a vector, and it goes into the .ai file at up to 600 DPI (the enlarger makes a picture at most 4× bigger, so a small customer picture comes to about 300 DPI — still sharp; the row shows the real number). {pf?.aiCopy?.on ? "A picture that is not 4K is first copied at 4K by the AI (told to keep everything the same), and that copy is enlarged: compare it with the original before printing — one click goes back to the uploaded picture." : "It keeps the picture as it is. Google's 4K copy is the other way: it can change small details, so compare it before printing."}
       </p>
+    </div>
+  );
+}
+
+// (7 Dec 2026) An IDENTEE Wall tee whose designer has not sent all its 4K print files yet (they are asked for by email
+// when the tee is ordered): what is missing, when they were asked, and "Ask again". The maker's own tee has nothing to
+// print until its files come; a My designs picture under 4K can still be prepared from the picture on the tee.
+function WallFilesBox({ design }) {
+  const [wall, setWall] = useState(design.wall);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState("");
+  const own = design.elements.filter((e) => e.waitFile === "own").length;
+  const bigger = design.elements.filter((e) => e.waitFile === "bigger").length;
+  if (!wall || !(own || bigger)) return null;
+  const ask = async () => {
+    setBusy(true);
+    setSaid("");
+    try {
+      const r = await wallService.adminAskFiles(wall.post);
+      setSaid(r.message || "Asked.");
+      if (r.post) setWall((w) => ({ ...w, askedAt: r.post.filesAskedAt, asks: r.post.filesAsks }));
+    } catch (err) {
+      setSaid(wallError(err, "The designer could not be asked. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const when = (d) => new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  return (
+    <div role="status" style={{ marginTop: 10, background: own ? "#FDECEA" : THEME.goldBg, border: `1px solid ${own ? THEME.danger : THEME.goldBorder}`, borderRadius: 10, padding: "10px 14px", fontSize: 13, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <span style={{ flex: "1 1 260px" }}>
+        <b style={{ color: own ? THEME.danger : THEME.text }}>
+          IDENTEE Wall tee — waiting for the designer’s 4K print file{own + bigger === 1 ? "" : "s"} ({own + bigger}).
+        </b>{" "}
+        {own ? "Nothing to print for it until they come: Send and Download wait." : "It can print from the picture on the tee (Prepare for print enlarges it), but the designer’s file is sharper and costs nothing — wait for it if you can."}
+        <span style={{ display: "block", color: THEME.textMuted, marginTop: 4 }}>
+          {wall.gone ? "The tee was taken off the Wall. " : ""}
+          {wall.maker ? `Designer: ${wall.maker.name || "—"}${wall.maker.contact ? ` · ${wall.maker.contact}` : ""}. ` : "The designer's account was removed. "}
+          {wall.askedAt ? `Asked by email ${when(wall.askedAt)}${wall.asks > 1 ? ` (${wall.asks} emails)` : ""}.` : "Not asked yet (a test order asks nobody)."}
+        </span>
+        {said && <span style={{ display: "block", marginTop: 4, fontWeight: 600 }}>{said}</span>}
+      </span>
+      {wall.maker && !wall.gone && (
+        <button type="button" onClick={ask} disabled={busy} style={{ background: "#fff", border: `1px solid ${THEME.border}`, borderRadius: 9, padding: "8px 14px", minHeight: 40, fontSize: 12.5, fontWeight: 700, cursor: busy ? "wait" : "pointer", color: THEME.text }}>
+          {busy ? "Asking…" : wall.askedAt ? "Ask the designer again" : "Ask the designer now"}
+        </button>
+      )}
     </div>
   );
 }
@@ -485,6 +534,8 @@ export default function OrderDesignsModal({ orderId, onClose }) {
 
   const designs = pack?.designs.filter((d) => !d.missing) || [];
   const fileCount = designs.reduce((n, d) => n + d.areas.reduce((m, a) => m + a.files.length, 0), 0);
+  // (7 Dec 2026) IDENTEE Wall tees still waiting for their designer's 4K print file: nothing to print for them yet
+  const waitingOwn = designs.filter((d) => d.layoutVersion === 2 && d.elements.some((e) => e.waitFile === "own"));
 
   // every picture's file width, measured here so a picture further down the page counts too
   const [pictureSizes, setPictureSizes] = useState({}); // src -> pixel width of the file
@@ -520,6 +571,8 @@ export default function OrderDesignsModal({ orderId, onClose }) {
   const softOf = (list) => list.filter((p) => p.real != null && p.real < GOOD_DPI);
   const allPictures = picturesOf(pack);
   const notReady = allPictures.filter((p) => !p.ready);
+  // (7 Dec 2026) Prepare all leaves a picture whose 4K file the Wall designer is sending (Send asks first)
+  const toPrepare = notReady.filter((p) => p.printCm && !p.el.waitFile);
   const lowPictures = softOf(allPictures);
   // (18 Nov 2026) what preparing these pictures costs, each by its own size (Topaz bills by the size it gives back);
   // "+" when a picture is still being measured
@@ -549,8 +602,8 @@ export default function OrderDesignsModal({ orderId, onClose }) {
   };
 
   // Prepare all (8 Nov 2026): every picture not yet print-ready, one after the other. true when all are ready.
-  const prepareAll = async ({ ask = true } = {}) => {
-    const todo = notReady.filter((p) => p.printCm);
+  const prepareAll = async ({ ask = true, withWaiting = false } = {}) => {
+    const todo = notReady.filter((p) => p.printCm && (withWaiting || !p.el.waitFile));
     if (!todo.length) return !notReady.length;
     if (!pf?.enlarger?.configured) {
       setError("The enlarger is not set up on this server yet (REPLICATE_API_TOKEN in the server's .env), so pictures can't be prepared.");
@@ -643,6 +696,7 @@ export default function OrderDesignsModal({ orderId, onClose }) {
   };
 
   const download = async () => {
+    if (waitingOwn.length) return setError(`Waiting for the designer's 4K print file for “${waitingOwn[0].name || "the IDENTEE Wall tee"}”. Download once it has come.`);
     if (!blurryOk("download")) return;
     setResult(null);
     const made = await makeZip();
@@ -665,7 +719,10 @@ export default function OrderDesignsModal({ orderId, onClose }) {
   // 8 Nov 2026: the print team gets prepared pictures only — Send prepares the rest first (asking the price), and sends
   // a plain picture only when it can't be prepared (the enlarger is off, or preparing it failed) and the admin says so
   const sendToTeam = async () => {
+    if (waitingOwn.length) return setError(`Waiting for the designer's 4K print file for “${waitingOwn[0].name || "the IDENTEE Wall tee"}”. Send once it has come.`);
     if (note !== noteSaved && !window.confirm("The note for the print team isn't saved. Send without it?")) return;
+    const waitingBig = notReady.filter((p) => p.el.waitFile === "bigger");
+    if (waitingBig.length && !window.confirm(`${waitingBig.length === 1 ? "1 picture is" : `${waitingBig.length} pictures are`} still waiting for the IDENTEE Wall designer's 4K file.\n\nSend without waiting? ${waitingBig.length === 1 ? "It is" : "They are"} prepared from the smaller picture on the tee first (the enlarger's price).`)) return;
     if (notReady.length) {
       const stuck = !pf?.enlarger?.configured || notReady.every((p) => failedPrep[`${p.d._id}:${p.index}`] || !p.printCm);
       if (stuck) {
@@ -673,7 +730,7 @@ export default function OrderDesignsModal({ orderId, onClose }) {
       } else {
         const cost = prepCost(notReady) ? ` (${prepCost(notReady)})` : "";
         if (!window.confirm(`${notReady.length === 1 ? "1 picture is" : `${notReady.length} pictures are`} not prepared for print yet. The print team gets prepared pictures only.\n\nPrepare ${notReady.length === 1 ? "it" : "them"} now${cost} and then send? (about 1–3 minutes a picture)`)) return;
-        if (!(await prepareAll({ ask: false }))) return;
+        if (!(await prepareAll({ ask: false, withWaiting: true }))) return;
       }
     }
     if (!blurryOk("send")) return;
@@ -762,6 +819,7 @@ export default function OrderDesignsModal({ orderId, onClose }) {
               {d.colour.hex && <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", background: d.colour.hex, border: `1px solid ${THEME.border}`, verticalAlign: "middle" }} />}{" "}
               {d.colour.name} · sizes <b style={{ color: THEME.text }}>{d.lines.map((l) => `${l.size} × ${l.qty}`).join(", ")}</b>
             </p>
+            {d.wall && <WallFilesBox design={d} />}
             {d.players?.length > 0 && (
               <p style={{ margin: "6px 0 0", fontSize: 13 }}>
                 <b>Team order · {d.players.length} tees</b>, each with its own name and number.{" "}
@@ -876,8 +934,8 @@ export default function OrderDesignsModal({ orderId, onClose }) {
                 </span>
               )}
             </span>
-            <button type="button" onClick={() => prepareAll()} disabled={!!allPrep || !!progress || !!sending || !pf?.enlarger?.configured} title={pf?.enlarger?.configured ? "" : "The enlarger (Replicate) is not set up on this server"} style={{ background: THEME.ink, color: "#fff", border: "none", borderRadius: 9, padding: "8px 14px", minHeight: 40, fontSize: 12.5, fontWeight: 700, cursor: allPrep ? "wait" : "pointer", opacity: allPrep || !pf?.enlarger?.configured ? 0.6 : 1 }}>
-              {allPrep ? "Preparing…" : `Prepare all${pf?.enlarger?.mock ? " · free (test)" : prepCost(notReady.filter((p) => p.printCm)) ? ` · ${prepCost(notReady.filter((p) => p.printCm))}` : ""}`}
+            <button type="button" onClick={() => prepareAll()} disabled={!!allPrep || !!progress || !!sending || !pf?.enlarger?.configured || !toPrepare.length} title={pf?.enlarger?.configured ? "" : "The enlarger (Replicate) is not set up on this server"} style={{ background: THEME.ink, color: "#fff", border: "none", borderRadius: 9, padding: "8px 14px", minHeight: 40, fontSize: 12.5, fontWeight: 700, cursor: allPrep ? "wait" : "pointer", opacity: allPrep || !pf?.enlarger?.configured ? 0.6 : 1 }}>
+              {allPrep ? "Preparing…" : `Prepare all${pf?.enlarger?.mock ? " · free (test)" : prepCost(toPrepare) ? ` · ${prepCost(toPrepare)}` : ""}`}
             </button>
           </div>
         )}
@@ -895,6 +953,11 @@ export default function OrderDesignsModal({ orderId, onClose }) {
           </div>
         )}
 
+        {waitingOwn.length > 0 && (
+          <p role="alert" style={{ margin: "14px 0 0", color: THEME.danger, fontWeight: 600, fontSize: 13 }}>
+            Send and Download wait for the designer’s 4K print files ({waitingOwn.map((d) => `“${d.name || "Wall tee"}”`).join(", ")}). Close this window and open it again once they have come — you get a notification.
+          </p>
+        )}
         {designs.length > 0 && (
           <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 14, marginTop: 18, flexWrap: "wrap" }}>
             {progress && (
@@ -908,17 +971,17 @@ export default function OrderDesignsModal({ orderId, onClose }) {
             <button
               type="button"
               onClick={sendToTeam}
-              disabled={!!progress || !!sending || !fileCount || !!allPrep}
+              disabled={!!progress || !!sending || !fileCount || !!allPrep || waitingOwn.length > 0}
               title={result?.blob ? "Emails the ZIP already made" : "Makes the ZIP and emails it — nothing is saved on this computer"}
-              style={{ background: THEME.ink, color: "#F0D585", border: "none", borderRadius: 8, padding: "10px 18px", fontWeight: 700, cursor: progress || sending ? "wait" : "pointer", opacity: progress || sending || !fileCount ? 0.6 : 1 }}
+              style={{ background: THEME.ink, color: "#F0D585", border: "none", borderRadius: 8, padding: "10px 18px", fontWeight: 700, cursor: progress || sending ? "wait" : "pointer", opacity: progress || sending || !fileCount || waitingOwn.length ? 0.6 : 1 }}
             >
               {sending ? sending.label : allPrep ? "Preparing pictures…" : pack?.order.isTest ? "Send to me (test order)" : `Send to print team (${pf?.teamEmail || "email"})`}
             </button>
             <button
               type="button"
               onClick={download}
-              disabled={!!progress || !!sending || !fileCount || !!allPrep}
-              style={{ background: THEME.gold, color: "#141110", border: "none", borderRadius: 8, padding: "10px 18px", fontWeight: 700, cursor: progress || sending ? "wait" : "pointer", opacity: progress || sending || !fileCount ? 0.6 : 1 }}
+              disabled={!!progress || !!sending || !fileCount || !!allPrep || waitingOwn.length > 0}
+              style={{ background: THEME.gold, color: "#141110", border: "none", borderRadius: 8, padding: "10px 18px", fontWeight: 700, cursor: progress || sending ? "wait" : "pointer", opacity: progress || sending || !fileCount || waitingOwn.length ? 0.6 : 1 }}
             >
               {progress ? "Making print files…" : `Download print files (${fileCount} print${fileCount === 1 ? "" : "s"}, ZIP)`}
             </button>

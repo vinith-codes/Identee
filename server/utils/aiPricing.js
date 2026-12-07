@@ -27,7 +27,8 @@ export async function aiDesignAddOn() {
 // A picture counts as art library only when it is still that design's own picture (its artDesignId's imageUrl),
 // so a changed or uploaded picture can't be passed off as one.
 export async function hasPaidPicture(elements = []) {
-  const pictures = elements.filter((el) => el?.type === "image" && el.src);
+  // (7 Dec 2026) an IDENTEE Wall tee's picture still waiting for its maker's 4K file is a picture too (same price)
+  const pictures = elements.filter((el) => el?.type === "image" && (el.src || el.waitFile));
   if (!pictures.length) return false;
   const ids = [...new Set(pictures.map((el) => el.artDesignId).filter(Boolean).map(String))];
   const art = ids.length ? await ArtDesign.find({ _id: { $in: ids } }).select("imageUrl").lean() : [];

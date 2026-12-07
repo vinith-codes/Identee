@@ -105,25 +105,23 @@ export function sameShape(w1, h1, w2, h2, tolerance = 0.03) {
 
 /**
  * What the tee post form still needs ("" = ready to send).
- * from "design": design (the checked My designs tee), prints ({ index: { url } }); from "own": garment, colour, sides
- * ({ front: { mockup, print, position }, back: … }).
+ * from "design": design (the checked My designs tee); from "own": garment, colour, sides
+ * ({ front: { mockup, position }, left: { on, mockup, position }, … }).
+ * (7 Dec 2026) No print file is sent with a post: the 4K print files are asked for when the tee is ordered.
  */
-export function teePostProblem({ from, design, prints = {}, garment, colour, sides = {}, title, agree }) {
+export function teePostProblem({ from, design, garment, colour, sides = {}, title, agree }) {
   if (from === "design") {
     if (!design) return "Choose one of your designs.";
-    const need = (design.pictures || []).filter((p) => !p.fourK && !prints[p.index]?.url);
-    if (need.length) return need.length === 1 ? "Send the 4K print file for the picture marked below." : `Send the 4K print files for the ${need.length} pictures marked below.`;
   } else {
     if (!garment) return "Choose the tee style.";
     if (!colour) return "Choose the tee colour.";
-    const used = Object.entries(sides).filter(([, s]) => s?.mockup || s?.print);
-    if (!used.some(([, s]) => s.print)) return "Add at least one side: a picture of the tee and its 4K print file.";
+    const used = ownSidesUsed(sides);
+    if (!used.length) return "Add at least one side: a picture of the tee and where it prints.";
     for (const [side, s] of used) {
       // (5 Dec 2026) a sleeve's picture is optional; front and back need theirs
       const sleeve = side === "left" || side === "right";
       const word = sleeve ? `${side} sleeve` : side;
       if (!s.mockup && !sleeve) return `Add a picture of the tee's ${word}.`;
-      if (!s.print) return `Add the 4K print file for the ${word}.`;
       if (!s.position) return `Choose where the ${word} print goes.`;
     }
     if (!used.some(([, s]) => s.mockup)) return "Add a picture of the tee's front or back, so others can see it.";
@@ -131,6 +129,20 @@ export function teePostProblem({ from, design, prints = {}, garment, colour, sid
   if (String(title || "").trim().length < 3) return "Give your tee a title.";
   if (!agree) return "Tick the box to let others order this tee.";
   return "";
+}
+/** The sides of a maker's own tee that print: front / back with a picture or a place, a sleeve ticked. */
+export const ownSidesUsed = (sides = {}) =>
+  Object.entries(sides).filter(([side, s]) => (side === "left" || side === "right" ? s?.on : s?.mockup || s?.position));
+
+/** (7 Dec 2026) What a tee's maker still has to send ("" when nothing): the words on My Wall. */
+export function filesNote(files) {
+  const n = files?.waiting?.length || 0;
+  if (!n) return "";
+  if (!files.asked) return `When someone orders it, we'll ask you for its 4K print file${n === 1 ? "" : "s"}.`;
+  const what = n === 1 ? "its 4K print file" : `its ${n} print files (4K)`;
+  // (the team can ask before anyone orders it)
+  if (files.ordered === false) return `Please send ${what}, so we can print it as soon as someone orders it.`;
+  return `Ordered! Please send ${what} so we can print it.`;
 }
 
 /** The sizes a buyer picked ({ M: 2, L: 0 }) as the cart wants them: [{ size, qty }], in the tee's size order. */

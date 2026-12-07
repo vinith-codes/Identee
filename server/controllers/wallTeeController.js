@@ -3,9 +3,13 @@
 // shown. The other user cannot make any changes, they can only change the sizes and they can order or add to cart."
 //
 // A maker posts a finished tee, one of two ways:
-//   - from My designs (a tee made in Create your IDENTEE): its pictures are the Design Room's; every picture on it must
-//     be 4K — a smaller one is replaced, for printing only, by a 4K print file the maker sends (the same shape);
-//   - their own tee: pictures of the tee (front, back) and, for each side, a 4K print file and where it prints.
+//   - from My designs (a tee made in Create your IDENTEE): its pictures are the Design Room's;
+//   - their own tee: pictures of the tee (front, back, sleeves) and where each side prints.
+// (7 Dec 2026, the owner: "dont ask [for 4K pictures]. Ask only the t-shirt mockup. When any user ordered the t-shirt
+// we'll get the 4k picture … Because we want to store all designs it requires more space") No print file is sent with
+// the post. When the tee is first ordered the maker is asked (wallSales.js) for the 4K print file of each print — a My
+// designs picture only when it is under 4K — and sends them on My Wall (sendTeeFiles); they are then kept for every
+// later order. The admin's print files wait for them (an own tee has nothing to print until they come).
 // The post keeps its own locked copy of the tee (post.design). Everyone else sees only the pictures; a buyer gets a copy
 // of the locked tee (fromWall), picks sizes, and adds it to the cart or buys it. The print files reach only the team.
 // The maker is emailed when someone puts it in a cart (once per customer) and when it is ordered: services/wallSales.js.
@@ -113,34 +117,30 @@ async function checkedPrint(res, url, userId) {
   return size;
 }
 
-// the tee from My designs: its elements with the 4K print files in place, its pictures, the print list for the team
+// the tee from My designs: its elements and pictures, and the print list for the team. (7 Dec 2026) Nothing more is
+// asked when it is posted: a picture under 4K is marked, and its 4K print file is asked for when the tee is ordered.
 async function teeFromDesign(req, res) {
   const doc = await ownSavedDesign(req, res, req.body.design);
   if (await WallPost.exists({ user: req.user._id, source: doc._id, status: { $ne: "rejected" } })) fail(res, 409, "You already posted this design. Change it in the Design Room and save it as a new design to post it again.");
   const pictures = await picturesOf(doc);
-  const sent = req.body.prints && typeof req.body.prints === "object" ? req.body.prints : {};
   const elements = (doc.elements || []).map((e) => ({ ...e }));
   const prints = [];
+  const waits = {};
   for (const pic of pictures) {
     const el = elements[pic.index];
-    const url = String(sent[pic.index] || "");
-    if (url) {
-      const size = await checkedPrint(res, url, req.user._id);
-      if (!sameShape(size.width, size.height, pic.srcWidth, pic.srcHeight)) fail(res, 400, `The print file for the picture on the ${pic.side === "back" ? "back" : pic.side === "front" ? "front" : "sleeve"} is a different shape (${size.width} × ${size.height}) from the picture on the tee (${pic.srcWidth} × ${pic.srcHeight}). Send the same picture, only bigger.`);
-      el.printSrc = url; // the print files use it in place of the picture
-      delete el.printFile; // (a print-ready file made earlier from the small picture: made again from the 4K one)
-      delete el.aiCopyOff;
-      prints.push({ side: pic.side, position: pic.position, url, width: size.width, height: size.height, sent: true });
-    } else if (pic.fourK) {
-      prints.push({ side: pic.side, position: pic.position, url: el.printSrc && pic.width !== pic.srcWidth ? el.printSrc : el.src, width: pic.width, height: pic.height, sent: false });
-    } else fail(res, 400, `The picture on the ${pic.side === "back" ? "back" : pic.side === "front" ? "front" : "sleeve"} is ${pic.width} × ${pic.height} px. Send its 4K print file (at least ${FOUR_K} px on the longer side).`);
+    if (pic.fourK) prints.push({ side: pic.side, position: pic.position, url: el.printSrc && pic.width !== pic.srcWidth ? el.printSrc : el.src, width: pic.width, height: pic.height, sent: false, index: pic.index });
+    else {
+      prints.push({ side: pic.side, position: pic.position, url: "", width: pic.srcWidth, height: pic.srcHeight, sent: false, index: pic.index, wait: "bigger" });
+      waits[pic.index] = "bigger";
+    }
   }
   for (const el of elements) delete el._id;
   const mockups = Object.fromEntries(["front", "back", "left", "right"].filter((s) => doc.mockups?.[s]).map((s) => [s, doc.mockups[s]]));
-  return { from: "design", source: doc._id, garmentType: doc.garmentType, color: doc.color, size: doc.size || "M", elements, mockups, prints };
+  return { from: "design", source: doc._id, garmentType: doc.garmentType, color: doc.color, size: doc.size || "M", elements, mockups, prints, waits };
 }
 
-// the maker's own tee: pictures of each side, a 4K print file for each side and where it prints
+// the maker's own tee: a picture of each side and where it prints. (7 Dec 2026) No print file when it is posted: the
+// 4K print files are asked for when the tee is ordered (until then its print places hold no picture).
 async function teeFromOwn(req, res) {
   const garment = await GarmentType.findOne({ key: String(req.body.garmentType || ""), isActive: true }).lean();
   if (!garment) fail(res, 400, "Choose the tee style.");
@@ -151,6 +151,7 @@ async function teeFromOwn(req, res) {
   const mockups = {};
   const elements = [];
   const prints = [];
+  const waits = {};
   const seen = new Set();
   for (const s of sides) {
     const side = String(s?.side || "");
@@ -158,13 +159,13 @@ async function teeFromOwn(req, res) {
     seen.add(side);
     const sleeve = SLEEVE_SIDES.includes(side);
     const word = sleeve ? `${side} sleeve` : side;
-    if (!s.print) continue;
+    // a side prints when its place is chosen (a sleeve: ticked, its one place picked for the maker)
+    if (!s.position) continue;
     // a sleeve's picture is optional; front and back always show theirs
     const withPicture = !sleeve || Boolean(s.mockup);
     if (withPicture && !ownWallFile(s.mockup, req.user._id, "wall")) fail(res, 400, `Add a picture of the tee's ${word}.`);
     const pos = positions.find((p) => p.key === String(s.position || "") && p.side === side);
     if (!pos) fail(res, 400, `Choose where the ${word} print goes.`);
-    const size = await checkedPrint(res, s.print, req.user._id);
     if (withPicture) {
       const mock = await pictureSize(s.mockup);
       const fits = sizeCheck(mock?.width, mock?.height);
@@ -172,13 +173,19 @@ async function teeFromOwn(req, res) {
       mockups[side] = s.mockup;
     }
     const cm = pos.cmBySize?.M || pos.cmBySize?.L;
-    elements.push({ type: "image", src: s.print, position: pos.key, side, ...fitPrint(cm, size.width / size.height), rotation: 0, zIndex: elements.length + 1 });
-    prints.push({ side, position: pos.key, url: s.print, width: size.width, height: size.height, sent: true });
+    // the whole print area for now; fitted to the print file's own shape when it comes (sendTeeFiles)
+    waits[elements.length] = "own";
+    prints.push({ side, position: pos.key, url: "", width: 0, height: 0, sent: false, index: elements.length, wait: "own" });
+    elements.push({ type: "image", src: "", position: pos.key, side, ...fitPrint(cm, cm ? cm[0] / cm[1] : 1), rotation: 0, zIndex: elements.length + 1 });
   }
-  if (!elements.length) fail(res, 400, "Add at least one side: a picture of the tee and its 4K print file.");
+  if (!elements.length) fail(res, 400, "Add at least one side: a picture of the tee and where it prints.");
   // (sleeves only, without their pictures: nothing would show the tee)
   if (!Object.keys(mockups).length) fail(res, 400, "Add a picture of the tee's front or back, so others can see it.");
-  return { from: "own", garmentType: garment.key, color: colour.slug, size: "M", elements, mockups, prints };
+  // (the saved-design checks want a picture address on every picture: one of the tee's own pictures stands in, and is
+  // taken off again before the tee is kept — nothing prints from it)
+  const stand = mockups.front || mockups.back || Object.values(mockups)[0];
+  for (const el of elements) el.src = stand;
+  return { from: "own", garmentType: garment.key, color: colour.slug, size: "M", elements, mockups, prints, waits };
 }
 
 // @desc   Post a tee to the Wall (it waits for the admin before others see it)
@@ -199,6 +206,21 @@ export const createTeePost = asyncHandler(async (req, res) => {
     fields = await cleanDesign({ garmentType: tee.garmentType, color: tee.color, size: tee.size, name: title.slice(0, 60), elements: tee.elements });
   } catch (err) {
     fail(res, err.status || 400, err.message || "This tee can't be posted.");
+  }
+  // (7 Dec 2026) the pictures whose 4K print file the maker sends when the tee is ordered: marked, and a picture of the
+  // maker's own tee holds no picture until then (only its print place)
+  for (const [i, kind] of Object.entries(tee.waits || {})) {
+    const el = fields.elements[Number(i)];
+    if (!el) continue;
+    el.waitFile = kind;
+    if (kind === "own") delete el.src;
+  }
+  // the place names, so the maker is told which print each file is for
+  const places = positionsForGarment(await GarmentType.findOne({ key: fields.garmentType }).lean()).positions;
+  for (const p of tee.prints) {
+    const el = fields.elements[p.index];
+    p.place = el?.spot?.label || places.find((x) => x.key === p.position)?.label || "";
+    if (p.wait === "bigger") p.pic = el?.src || "";
   }
   const image = tee.mockups.front || tee.mockups.back || Object.values(tee.mockups)[0];
   const size = await pictureSize(image);
@@ -225,6 +247,84 @@ export const createTeePost = asyncHandler(async (req, res) => {
   });
   await createNotification({ type: "NEW_WALL_POST", title: "New tee on the Wall", message: `${publicName(req.user)} posted “${title}” — it waits for your approval.`, link: "/admin/wall" });
   res.status(201).json({ post: shownPost(post.toObject(), { author: req.user, mine: true }) });
+});
+
+/* ---------- the 4K print files, sent after the tee is ordered (7 Dec 2026) ---------- */
+// One file's change on a tee's picture: a My designs picture keeps itself and prints from the 4K file (printSrc); the
+// maker's own tee gets its picture, fitted to the file's own shape in its print area.
+function fileChange(wait, el, url, size, positions) {
+  if (wait === "bigger") return { printSrc: url };
+  const pos = positions.find((x) => x.key === el.position);
+  const cm = el.spot ? null : pos?.cmBySize?.M || pos?.cmBySize?.L;
+  return { src: url, ...(cm ? fitPrint(cm, size.width / size.height) : {}) };
+}
+
+/**
+ * Puts the files on the post's own locked tee and on every buyer's copy of it (ordered or still in a cart), so the
+ * orders waiting for them can be printed and later orders have them already. A picture the admin already prepared for
+ * print on an order (with the enlarger, not waiting for the maker) keeps that.
+ * done: [{ index, wait, url, size }]
+ */
+export async function putTeeFiles(postId, done, positions) {
+  const copies = await Customization.find({ fromWall: postId }).select("elements").lean();
+  const writes = [];
+  for (const doc of copies) {
+    const $set = {};
+    const $unset = {};
+    for (const d of done) {
+      const el = doc.elements?.[d.index];
+      if (!el || el.waitFile !== d.wait) continue;
+      $unset[`elements.${d.index}.waitFile`] = "";
+      if (d.wait === "bigger" && el.printFile?.key) continue;
+      for (const [k, v] of Object.entries(fileChange(d.wait, el, d.url, d.size, positions))) $set[`elements.${d.index}.${k}`] = v;
+      if (d.wait === "bigger") $unset[`elements.${d.index}.aiCopyOff`] = "";
+    }
+    if (Object.keys($unset).length) writes.push({ updateOne: { filter: { _id: doc._id }, update: { ...(Object.keys($set).length ? { $set } : {}), $unset } } });
+  }
+  if (writes.length) await Customization.bulkWrite(writes, { ordered: false });
+  return writes.length;
+}
+
+// @desc   The maker sends the 4K print files a tee needs (asked for when it was ordered); one or all at a time
+// @route  POST /api/wall/posts/:id/files   JSON: { files: { <picture index>: url } } — each sent first to /api/wall/files?kind=print
+// @access Private (the tee's maker)
+export const sendTeeFiles = asyncHandler(async (req, res) => {
+  const post = isId(req.params.id) ? await WallPost.findOne({ _id: req.params.id, user: req.user._id, kind: "tee" }) : null;
+  if (!post) fail(res, 404, "That tee is not one of yours.");
+  const waiting = (post.prints || []).filter((p) => p.wait);
+  if (!waiting.length) fail(res, 400, "All the print files for this tee are in. Thank you!");
+  if (!post.filesAskedAt) fail(res, 400, "We ask for this tee’s 4K print files when someone orders it — there is nothing to send yet.");
+  const sent = req.body.files && typeof req.body.files === "object" ? req.body.files : {};
+  const source = post.design ? await Customization.findById(post.design).select("elements").lean() : null;
+  if (!source) fail(res, 404, "This tee can't be found. Please write to us.");
+  const garment = await GarmentType.findOne({ key: post.garmentType }).lean();
+  const positions = garment ? positionsForGarment(garment).positions : [];
+  const done = [];
+  for (const p of waiting) {
+    const url = String(sent[p.index] ?? "").trim();
+    if (!url) continue;
+    const word = `${p.side === "left" || p.side === "right" ? `${p.side} sleeve` : p.side}${p.place ? ` (${p.place})` : ""}`;
+    const size = await checkedPrint(res, url, req.user._id);
+    const el = source.elements?.[p.index];
+    if (!el) fail(res, 400, "This tee has changed. Please write to us.");
+    if (p.wait === "bigger") {
+      const small = await pictureSize(el.src);
+      if (small && !sameShape(size.width, size.height, small.width, small.height)) fail(res, 400, `The print file for the ${word} is a different shape (${size.width} × ${size.height}) from the picture on the tee (${small.width} × ${small.height}). Send the same picture, only bigger.`);
+    }
+    done.push({ index: p.index, wait: p.wait, url, size });
+  }
+  if (!done.length) fail(res, 400, "Choose a 4K print file first.");
+  await putTeeFiles(post._id, done, positions);
+  for (const d of done) {
+    const p = post.prints.find((x) => x.index === d.index && x.wait);
+    Object.assign(p, { url: d.url, width: d.size.width, height: d.size.height, sent: true, wait: undefined });
+  }
+  post.markModified("prints");
+  const left = post.prints.filter((p) => p.wait).length;
+  if (!left) post.filesInAt = new Date();
+  await post.save();
+  if (!left) await createNotification({ type: "WALL_PRINT_FILES", title: "Wall print files are in", message: `${publicName(req.user)} sent the 4K print file${done.length === 1 ? "" : "s"} for “${post.title}”. Its orders can be printed now.`, link: "/admin/orders" }).catch(() => {});
+  res.json({ post: shownPost(post.toObject(), { author: req.user, mine: true }), left });
 });
 
 /* ---------- buying a tee ---------- */

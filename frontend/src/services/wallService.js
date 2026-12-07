@@ -24,10 +24,13 @@ const tags = () => get("/tags");
 const one = (id) => get(`/posts/${id}`);
 const mine = () => get("/mine");
 /**
- * Post a tee (4 Dec 2026): { title, about, tags, agree, from: "design", design, prints: { <picture index>: url } }
- * or { …, from: "own", garmentType, color, sides: [{ side, mockup, print, position }] } — the files sent first (sendFile).
+ * Post a tee (4 Dec 2026): { title, about, tags, agree, from: "design", design }
+ * or { …, from: "own", garmentType, color, sides: [{ side, mockup, position }] } — the pictures sent first (sendFile).
+ * (7 Dec 2026) No print files with a post: they are asked for when the tee is ordered (sendTeeFiles).
  */
 const create = (body) => post("/posts", body);
+/** (7 Dec 2026) The maker sends the 4K print files an ordered tee needs: { <picture index>: url } (each sent first). */
+const sendTeeFiles = (id, files) => post(`/posts/${id}/files`, { files });
 /** One file for a tee: a 4K print file (kind "print", only the team sees it) or a picture of the tee ("mockup"). */
 const sendFile = async (file, kind, onProgress) => {
   const form = new FormData();
@@ -60,9 +63,10 @@ const adminCounts = () => get("/admin/counts");
 const adminPosts = (status, page) => get("/admin/posts", { status, page });
 const adminCheckPost = (id, action, reason) => put(`/admin/posts/${id}`, { action, ...(reason ? { reason } : {}) });
 const adminRemovePost = (id) => del(`/admin/posts/${id}`);
+const adminAskFiles = (id) => post(`/admin/posts/${id}/ask-files`); // (7 Dec 2026) email the maker for the 4K print files
 const adminComments = (status, page) => get("/admin/comments", { status, page });
 const adminCheckComment = (id, action) => put(`/admin/comments/${id}`, { action });
 const adminReports = () => get("/admin/reports");
 const adminClearReport = (postId, commentId) => put("/admin/reports", { post: postId, ...(commentId ? { comment: commentId } : {}) });
 
-export default { feed, tags, one, mine, create, sendFile, checkDesign, copy, remove, like, report, comments, addComment, removeComment, boards, board, createBoard, updateBoard, removeBoard, save, unsave, maker, makerPosts, follow, adminCounts, adminPosts, adminCheckPost, adminRemovePost, adminComments, adminCheckComment, adminReports, adminClearReport };
+export default { feed, tags, one, mine, create, sendTeeFiles, sendFile, checkDesign, copy, remove, like, report, comments, addComment, removeComment, boards, board, createBoard, updateBoard, removeBoard, save, unsave, maker, makerPosts, follow, adminCounts, adminPosts, adminCheckPost, adminRemovePost, adminAskFiles, adminComments, adminCheckComment, adminReports, adminClearReport };

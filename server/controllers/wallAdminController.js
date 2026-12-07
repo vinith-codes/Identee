@@ -5,6 +5,7 @@ import WallComment from "../models/wallCommentModel.js";
 import WallReport from "../models/wallReportModel.js";
 import { POST_STATES, WALL_LIMITS, cleanText, pageOf, publicName, teeSides } from "../services/wall.js";
 import { removePostFully } from "./wallController.js";
+import { askForFiles, filesNeeded } from "../services/wallSales.js";
 
 // IDENTEE Wall, the admin's side (4 Dec 2026): a design or a comment is shown to customers only after it is approved
 // here; what customers report comes here too. The admin sees who posted (name, email or phone) — customers never do.
@@ -19,7 +20,9 @@ const who = (u) => (u ? { id: String(u._id), name: u.name || "", shown: publicNa
 const adminPost = (p) => ({ id: String(p._id), image: p.image, width: p.width, height: p.height, title: p.title, about: p.about, tags: p.tags || [], status: p.status, reason: p.reason || "", likes: p.likes || 0, saves: p.saves || 0, comments: p.comments || 0, made: p.made || 0, postedAt: p.createdAt, approvedAt: p.approvedAt, by: who(p.user),
   // (4 Dec 2026) a tee: its pictures, its style and colour, and the 4K print files the maker sent (the team only); an
   // older picture post is shown on the Wall to nobody — the admin can remove it
-  kind: p.kind || "picture", from: p.from || "", garmentType: p.garmentType || "", color: p.color || "", sides: teeSides(p.mockups), prints: (p.prints || []).map((x) => ({ side: x.side, position: x.position, url: x.url, width: x.width, height: x.height, sent: Boolean(x.sent) })), carts: p.carts || 0, orders: p.orders || 0 });
+  kind: p.kind || "picture", from: p.from || "", garmentType: p.garmentType || "", color: p.color || "", sides: teeSides(p.mockups), prints: (p.prints || []).map((x) => ({ side: x.side, position: x.position, place: x.place || "", url: x.url || "", width: x.width, height: x.height, sent: Boolean(x.sent), ...(x.wait ? { wait: x.wait } : {}), ...(x.wait === "bigger" && x.pic ? { pic: x.pic } : {}) })), carts: p.carts || 0, orders: p.orders || 0,
+  // (7 Dec 2026) the 4K print files are asked for when the tee is first ordered: when we asked, how often, when they came
+  filesAskedAt: p.filesAskedAt || null, filesAsks: p.filesAsks || 0, filesInAt: p.filesInAt || null });
 const approvedComments = (post) => WallComment.countDocuments({ post, status: "approved" });
 
 // @desc   How much is waiting (the numbers on the page's tabs)
@@ -62,6 +65,19 @@ export const adminCheckPost = asyncHandler(async (req, res) => {
   // (what was reported about it is dealt with either way)
   await WallReport.updateMany({ post: post._id, comment: null, status: "new" }, { $set: { status: "done" } });
   res.json({ ok: true, post: adminPost(post.toObject()) });
+});
+
+// @desc   (7 Dec 2026) Ask the tee's maker for its 4K print files now (again): an order waits for them, or a test
+// @route  POST /api/wall/admin/posts/:id/ask-files
+// @access Admin
+export const adminAskFiles = asyncHandler(async (req, res) => {
+  const post = isId(req.params.id) ? await WallPost.findById(req.params.id).populate("user", WHO) : null;
+  if (!post) fail(res, 404, "That design is gone.");
+  if (post.kind !== "tee" || !filesNeeded(post)) fail(res, 400, "This tee has all its print files.");
+  if (!post.user) fail(res, 400, "The maker's account was removed, so nobody can be asked.");
+  const { sent, files } = await askForFiles(post);
+  const fresh = await WallPost.findById(post._id).populate("user", WHO).lean();
+  res.json({ ok: true, sent, files, post: adminPost(fresh), message: sent ? `Asked ${publicName(post.user)} by email for ${files === 1 ? "the print file" : `${files} print files`}.` : `${publicName(post.user)} has no email address${post.user.phone ? ` — call or message them on ${post.user.phone}` : ""}. Their My Wall page now shows the boxes to send the files.` });
 });
 
 // @desc   Remove a design for good (with its likes, saves and comments)

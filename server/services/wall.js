@@ -104,8 +104,22 @@ export function shownPost(p, { author = null, liked = false, saved = false, mine
     saved: Boolean(saved),
     // a tee: its pictures, side by side (never its print files)
     ...(p.kind === "tee" ? { tee: { sides: teeSides(p.mockups), garmentType: p.garmentType || "", color: p.color || "" } } : {}),
-    ...(mine ? { mine: true, status: p.status, reason: p.status === "rejected" ? p.reason || "" : "", ...(p.kind === "tee" ? { carts: Math.max(0, p.carts || 0), orders: Math.max(0, p.orders || 0) } : {}) } : {}),
+    ...(mine ? { mine: true, status: p.status, reason: p.status === "rejected" ? p.reason || "" : "", ...(p.kind === "tee" ? { carts: Math.max(0, p.carts || 0), orders: Math.max(0, p.orders || 0), files: makerFiles(p) } : {}) } : {}),
   };
+}
+
+/**
+ * (7 Dec 2026) The maker's own view of a tee's 4K print files: the ones still to send (each print's side, place, and
+ * for a My designs picture the picture itself and its size), whether we asked for them yet (an order came), and how
+ * many are in. Only the maker sees it.
+ */
+export function makerFiles(p) {
+  const prints = Array.isArray(p?.prints) ? p.prints : [];
+  const waiting = prints
+    .filter((x) => x.wait)
+    .map((x) => ({ index: x.index, side: x.side, place: x.place || "", kind: x.wait, ...(x.wait === "bigger" ? { picture: x.pic || "", width: x.width || 0, height: x.height || 0 } : {}) }));
+  // ordered: real orders were counted (the team can also ask before any order — then the words don't say "ordered")
+  return { asked: Boolean(p?.filesAskedAt), askedAt: p?.filesAskedAt || null, ordered: (p?.orders || 0) > 0, waiting, sent: prints.filter((x) => !x.wait && x.sent).length };
 }
 
 const SIDE_NAMES = { front: "Front", back: "Back", left: "Left sleeve", right: "Right sleeve" };
@@ -165,23 +179,40 @@ const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;
 /**
  * The email a maker gets when someone puts their Wall tee in a cart, or orders it. It never says who that was (the
  * owner's choice: "No name").
- * @param event "cart" | "order"; pieces: tees in this order; total: people (cart) / tees (order) so far
+ * @param event "cart" | "order" | "files" (only asking for the 4K print files: the maker ordered it, or the team asks)
+ *        pieces: tees in this order; total: people (cart) / tees (order) so far
+ *        files: (7 Dec 2026) 4K print files still to send (an order, or "files"); filesLink: where the maker sends them
  */
-export function makerEmail({ event, makerName = "", title, pieces = 1, total = 0, link, picture = "" }) {
+export function makerEmail({ event, makerName = "", title, pieces = 1, total = 0, link, picture = "", files = 0, filesLink = "", ordered = true }) {
   const hi = `Hi${makerName ? ` ${makerName}` : ""},`;
   const name = `“${title}”`;
   const order = event === "order";
-  const subject = order ? `Someone ordered your design “${title}”` : `Someone added your design “${title}” to their cart`;
-  const news = order ? `Someone just ordered ${pieces === 1 ? "a tee" : `${pieces} tees`} of your design ${name} on the IDENTEE Wall.` : `Someone just added your design ${name} to their cart on the IDENTEE Wall.`;
-  const sofar = order ? (total > 0 ? `${total} tee${total === 1 ? "" : "s"} of it ordered so far.` : "") : total > 0 ? `${total} ${total === 1 ? "person has" : "people have"} added it to their cart so far.` : "";
-  const cheer = order ? "Your design is going to be worn. Thank you for sharing it!" : "People like what you made. Keep sharing your designs!";
-  const text = [hi, "", news, sofar, "", cheer, "", `See your design: ${link}`, "", "IDENTEE"].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  const onlyFiles = event === "files";
+  const need = (order || onlyFiles) && files > 0 ? files : 0;
+  const fileWord = need === 1 ? "its 4K print file" : `its ${need} print files (4K)`;
+  const once = need === 1 ? "You send it once — we keep it for every later order." : "You send them once — we keep them for every later order.";
+  const subject = onlyFiles ? `Please send the 4K print file${need === 1 ? "" : "s"} for “${title}”` : order ? `Someone ordered your design “${title}”${need ? ` — please send ${fileWord}` : ""}` : `Someone added your design “${title}” to their cart`;
+  // (the team can ask before anyone has ordered it: then the email doesn't say it was ordered)
+  const early = onlyFiles && !ordered;
+  const news = early ? `We'd like to have ${fileWord} for your design ${name} on the IDENTEE Wall ready, so we can print it as soon as someone orders it.` : onlyFiles ? `Your design ${name} on the IDENTEE Wall has been ordered, and we need ${fileWord} to print it.` : order ? `Someone just ordered ${pieces === 1 ? "a tee" : `${pieces} tees`} of your design ${name} on the IDENTEE Wall.` : `Someone just added your design ${name} to their cart on the IDENTEE Wall.`;
+  const sofar = onlyFiles ? "" : order ? (total > 0 ? `${total} tee${total === 1 ? "" : "s"} of it ordered so far.` : "") : total > 0 ? `${total} ${total === 1 ? "person has" : "people have"} added it to their cart so far.` : "";
+  const cheer = onlyFiles ? "" : order ? "Your design is going to be worn. Thank you for sharing it!" : "People like what you made. Keep sharing your designs!";
+  // what the maker sends, and where (the order waits for it)
+  const ask = need
+    ? [
+        `Please send ${fileWord} within 2 days${early ? "" : ", so we can print the order"}: the same design, at least 3840 px on the longer side (PNG with a see-through background is best). ${once}`,
+        `Send ${need === 1 ? "it" : "them"} here: ${filesLink || link}`,
+      ]
+    : [];
+  const text = [hi, "", news, sofar, "", ...(ask.length ? [ask[0], ask[1], ""] : []), cheer, "", `See your design: ${link}`, "", "IDENTEE"].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  const button = (href, words, dark = true) => `<a href="${escHtml(href)}" style="display:inline-block;background:${dark ? "#141110" : "#F0D585"};color:${dark ? "#F0D585" : "#141110"};text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:999px;margin:0 8px 8px 0">${escHtml(words)}</a>`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:560px">
-<h2 style="margin:0 0 6px;color:#8A6F2E;font-size:20px">${order ? "Your design was ordered!" : "Your design is in a cart!"}</h2>
+<h2 style="margin:0 0 6px;color:#8A6F2E;font-size:20px">${onlyFiles ? (need === 1 ? "Your 4K print file, please" : "Your 4K print files, please") : order ? "Your design was ordered!" : "Your design is in a cart!"}</h2>
 <p style="margin:0 0 12px">${escHtml(hi)} ${escHtml(news)}${sofar ? ` ${escHtml(sofar)}` : ""}</p>
 ${picture ? `<img src="${escHtml(picture)}" alt="Your tee" width="260" style="width:260px;max-width:60%;border-radius:12px;border:1px solid #eee;margin:0 0 12px">` : ""}
-<p style="margin:0 0 16px">${escHtml(cheer)}</p>
-<p style="margin:0 0 18px"><a href="${escHtml(link)}" style="display:inline-block;background:#141110;color:#F0D585;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:999px">See your design</a></p>
+${need ? `<p style="margin:0 0 12px;background:#FDF3E1;border:1px solid #F0D49B;border-radius:10px;padding:10px 14px"><b>Please send ${escHtml(fileWord)} within 2 days</b>${early ? "" : ", so we can print the order"}: the same design, at least 3840 px on the longer side (PNG with a see-through background is best). ${escHtml(once)}</p>` : ""}
+${cheer ? `<p style="margin:0 0 16px">${escHtml(cheer)}</p>` : ""}
+<p style="margin:0 0 18px">${need ? button(filesLink || link, need === 1 ? "Send the print file" : "Send the print files") : ""}${button(link, "See your design", !need)}</p>
 <p style="margin:0;color:#888;font-size:12px">You get this email because you posted this design on the IDENTEE Wall. We never share who added or ordered it.</p>
 </div>`;
   return { subject, text, html };

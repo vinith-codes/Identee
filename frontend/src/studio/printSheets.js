@@ -56,6 +56,11 @@ export async function collectPieces(packs, onStep = () => {}) {
         warnings.push(`Order ${no}: “${title}” was saved in an older format — it is not on the sheets. Ask the customer to re-make it.`);
         continue;
       }
+      // (7 Dec 2026) an IDENTEE Wall tee whose designer has not sent its 4K print file yet: nothing to print for it
+      if (d.elements.some((e) => e.waitFile === "own")) {
+        warnings.push(`Order ${no}: “${title}” is an IDENTEE Wall tee still waiting for its designer’s 4K print file — it is not on the sheets. Print it once the file has come (Orders → Print files).`);
+        continue;
+      }
       if (d.players?.length && !d.playersMatch) warnings.push(`Order ${no}: the player list of “${title}” doesn't match the sizes ordered — check before printing.`);
 
       tick(done, total, `Loading pictures for order ${no}…`);

@@ -40,10 +40,17 @@ const wallPostSchema = new mongoose.Schema(
       default: undefined,
     },
     // the print files (admin only — never shown to customers)
+    // (7 Dec 2026, the owner: "don't ask [4K] … ask only the t-shirt mockup. When any user ordered the t-shirt we'll get
+    // the 4k picture") a print the maker has not sent yet: wait = "own" (their own tee: nothing to print until it comes)
+    // or "bigger" (a My designs picture under 4K: it can print from the small picture, or the admin's enlarger, if
+    // needed); index = the picture's place in the tee's elements. Asked for when the tee is first ordered.
     prints: {
-      type: [new mongoose.Schema({ side: String, position: String, url: String, width: Number, height: Number, sent: Boolean }, { _id: false })],
+      type: [new mongoose.Schema({ side: String, position: String, url: String, width: Number, height: Number, sent: Boolean, index: Number, wait: { type: String, enum: ["own", "bigger"] }, place: String, pic: String }, { _id: false })],
       default: undefined,
     },
+    filesAskedAt: { type: Date, default: null }, // the maker was first asked for the 4K print files (an order, or the admin)
+    filesAsks: { type: Number, default: 0 }, // emails asking for them, so far
+    filesInAt: { type: Date, default: null }, // the last missing print file arrived
     carts: { type: Number, default: 0 }, // people who added it to their cart (each counted once)
     orders: { type: Number, default: 0 }, // tees ordered (test orders not counted)
   },

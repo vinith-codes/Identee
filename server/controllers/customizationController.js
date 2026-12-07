@@ -15,6 +15,7 @@ import { rememberPictures } from "./myPictureController.js";
 import { readyPictures } from "../utils/shopRules.js";
 import { WALL_LOCKED, lockedView } from "../services/wall.js";
 import { tellCart } from "../services/wallSales.js";
+import WallPost from "../models/wallPostModel.js";
 import { positionsForGarment, catalogForGarment, overlappingPairs, maxPrintBySize, CATALOG_BY_KEY, SIZES, SIZE_GROUPS } from "../data/printPositions.js";
 import { MAX_SPOTS, SPOT_SIDES, isSpotKey, overlapPair, panelKind, spotLabel, spotPosition, spotProblem } from "../data/panelModel.js";
 
@@ -623,6 +624,19 @@ async function printPackOf(order) {
       .map((i) => ({ size: i.size, qty: i.qty }));
     return designPrintData(doc, garment, lines);
   });
+  // (7 Dec 2026) an IDENTEE Wall tee: its post and maker, and the 4K print files the maker still has to send
+  const wallIds = [...new Set(docs.filter((d) => d.fromWall).map((d) => String(d.fromWall)))];
+  if (wallIds.length) {
+    const posts = await WallPost.find({ _id: { $in: wallIds } }).select("title user prints filesAskedAt filesAsks filesInAt").populate("user", "name email phone").lean();
+    for (const d of designs) {
+      const doc = docs.find((x) => String(x._id) === d._id);
+      const post = doc?.fromWall && posts.find((p) => String(p._id) === String(doc.fromWall));
+      if (!doc?.fromWall) continue;
+      d.wall = post
+        ? { post: String(post._id), title: post.title, maker: post.user ? { name: post.user.name || "", contact: post.user.email || post.user.phone || "" } : null, askedAt: post.filesAskedAt || null, asks: post.filesAsks || 0, inAt: post.filesInAt || null, waiting: (doc.elements || []).filter((e) => e.waitFile).length }
+        : { post: String(doc.fromWall), title: "", maker: null, gone: true, waiting: (doc.elements || []).filter((e) => e.waitFile).length };
+    }
+  }
 
   return {
     order: {

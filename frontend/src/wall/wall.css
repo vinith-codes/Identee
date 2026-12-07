@@ -198,6 +198,12 @@
 .wl-side legend { padding: 0 6px; font-weight: 800; font-size: 14.5px; }
 .wl-side legend small { font-weight: 500; color: var(--muted); }
 .wl-side-files { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.wl-side-files.one { grid-template-columns: minmax(0, 1fr); margin: 10px 0 12px; }
+/* (7 Dec 2026) My Wall: a tee whose maker owes its 4K print files */
+.wl-owe { border: 1px solid #F0D49B; background: #FDF3E1; color: #4d3608; border-radius: 16px; padding: 12px 14px; margin: 0 0 14px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.wl-owe img { flex: none; width: 56px; height: 68px; object-fit: cover; border-radius: 10px; background: var(--back); }
+.wl-owe > span { flex: 1 1 200px; min-width: 0; font-size: 14px; line-height: 1.45; }
+.wl-owe b { overflow-wrap: anywhere; }
 .wl-gallery { display: grid; gap: 10px; min-width: 0; }
 .wl-stage.tee { background: #f3f0e9; }
 .wl-thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 2px; }
