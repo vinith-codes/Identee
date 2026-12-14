@@ -6,6 +6,7 @@
 // not (not uploaded yet, or still loading), falls back to the drawn
 // SVG silhouette so nothing ever looks broken.
 
+import { useState } from "react";
 import { useSelector } from "react-redux";
 import GarmentSilhouette from "./GarmentSilhouette";
 import { imageUrl } from "../utils/imageUrl";
@@ -31,8 +32,12 @@ export default function GarmentVisual({
   );
   const photoPath = doc?.[view]?.imageUrl;
   const src = imgUrl(photoPath);
+  // (14 Dec 2026) A broken photo used to be hidden with nothing drawn in its
+  // place, leaving an empty box. Now the photo that failed is remembered and
+  // the drawn silhouette is shown instead (a different photo tries again).
+  const [failedSrc, setFailedSrc] = useState(null);
 
-  if (!src) {
+  if (!src || failedSrc === src) {
     return <GarmentSilhouette shape={shape} view={view} color={color} />;
   }
 
@@ -43,11 +48,7 @@ export default function GarmentVisual({
         alt=""
         draggable={false}
         style={{ width: "100%", height: "100%", objectFit: "contain" }}
-        onError={(e) => {
-          // photo 404'd (deleted from disk, bad path, etc.) — hide it so
-          // the silhouette fallback below shows through instead
-          e.currentTarget.style.display = "none";
-        }}
+        onError={() => setFailedSrc(src)}
       />
     </div>
   );

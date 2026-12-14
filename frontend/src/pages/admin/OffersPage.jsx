@@ -63,6 +63,8 @@ function fmtDate(d) {
 }
 
 function getStatus(offer) {
+  // (14 Dec 2026) a coupon the admin switched off used to still show "ACTIVE" in green
+  if (offer.isActive === false) return { label: "Switched off", color: C.muted };
   const now = new Date();
   const start = new Date(offer.startDate);
   const end = new Date(offer.expiryDate);
@@ -132,6 +134,11 @@ export default function OffersPage() {
       !form.expiryDate
     ) {
       setError("Code, discount %, start date and expiry date are required");
+      return;
+    }
+    // (14 Dec 2026) an expiry before the start used to be saved — a coupon that never works
+    if (form.expiryDate < form.startDate) {
+      setError("The expiry date must be on or after the start date");
       return;
     }
 
@@ -492,7 +499,8 @@ export default function OffersPage() {
                       borderRadius: 6,
                       border: `1px solid ${C.border}`,
                       background: offer.isActive === false ? C.ink : "transparent",
-                      color: offer.isActive === false ? "#fff" : C.ink,
+                      // (14 Dec 2026) was white text on the cream button — unreadable
+                      color: offer.isActive === false ? C.bg : C.ink,
                       fontSize: 12,
                       cursor: "pointer",
                     }}

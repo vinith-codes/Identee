@@ -21,6 +21,7 @@ const token = () => {
   }
 };
 const why = (err, fallback) => err?.response?.data?.message || fallback;
+const AGAIN_FAILED = "Couldn’t open that tee. Check your connection and try again."; // (14 Dec 2026)
 const dayOf = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
 /* ---------- size from height and weight ---------- */
@@ -115,12 +116,19 @@ export function OrdersCard({ ctx, live }) {
       setAsking(null);
     }
   };
+  // (14 Dec 2026) try/finally: when opening the tee failed with an error (no connection, a design that is gone) the
+  // buttons stayed on "Opening…" until the chat was opened again
   const again = async (o) => {
     setBusy(true);
-    const res = await ctx().again?.(ownDesignId(o), null, orderNo(o));
-    setBusy(false);
-    setAsking(null);
-    if (res && !res.ok) note(o._id, res.message);
+    try {
+      const res = await ctx().again?.(ownDesignId(o), null, orderNo(o));
+      if (res && !res.ok) note(o._id, res.message);
+    } catch {
+      note(o._id, AGAIN_FAILED);
+    } finally {
+      setBusy(false);
+      setAsking(null);
+    }
   };
   if (error) return <div className="dr-card"><small className="dr-card-note">{error}</small></div>;
   if (!orders) return <div className="dr-card"><small className="dr-card-note">Looking up your orders…</small></div>;
@@ -187,9 +195,14 @@ export function ReorderCard({ ask = {}, done, ctx, live, onDone }) {
   }
   const open = async () => {
     setBusy(true);
-    const res = await ctx().again?.(ownDesignId(order), ask.colour || null, orderNo(order));
-    setBusy(false);
-    if (res && !res.ok) setNote(res.message);
+    try {
+      const res = await ctx().again?.(ownDesignId(order), ask.colour || null, orderNo(order));
+      if (res && !res.ok) setNote(res.message);
+    } catch {
+      setNote(AGAIN_FAILED); // (14 Dec 2026: it stayed on "Opening…", as in the orders card)
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="dr-card">

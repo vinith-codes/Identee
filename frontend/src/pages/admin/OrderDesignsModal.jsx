@@ -162,12 +162,20 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
   const [busy, setBusy] = useState(null); // index being redrawn by Google
   const [preparing, setPreparing] = useState(null); // { index, jobId, step }
   const [compare, setCompare] = useState(null); // { index, url } — the picture being compared with its original
+  // (14 Dec 2026) the compare preview (a downloaded copy kept in memory) is released when it is closed or replaced —
+  // every Compare used to keep one more copy until the admin tab was closed
+  useEffect(() => () => compare?.url?.startsWith("blob:") && URL.revokeObjectURL(compare.url), [compare]);
   const [error, setError] = useState("");
   const [grokDone, setGrokDone] = useState(null); // the picture Grok just enlarged, because Google refused
   const missed = useRef(0); // "how is it going?" answers missed in a row (kept when the window redraws)
   const lostRef = useRef(onLost);
+  // (14 Dec 2026) onReady kept in a ref too: it is a new function on every redraw of the window, and as a
+  // dependency of the progress poller below it restarted the 3-second timer on each keystroke (typing the
+  // print-team note), so no "how is it going?" check went out until the typing stopped.
+  const readyRef = useRef(onReady);
   useEffect(() => {
     lostRef.current = onLost;
+    readyRef.current = onReady;
   });
   const rows = design.elements.map((el, index) => ({ el, index })).filter(({ el }) => el.type === "image" && el.src);
   const enlarger = pf?.enlarger;
@@ -184,7 +192,7 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
         if (j.status === "done") {
           clearInterval(timer);
           setPreparing(null);
-          onReady(preparing.index, j.result?.printFile || null);
+          readyRef.current(preparing.index, j.result?.printFile || null);
         } else if (j.status === "failed") {
           clearInterval(timer);
           setPreparing(null);
@@ -205,7 +213,7 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
         const printFile = await Promise.resolve(lostRef.current?.(index)).catch(() => null);
         if (!alive) return;
         setPreparing(null);
-        if (printFile) onReady(index, printFile);
+        if (printFile) readyRef.current(index, printFile);
         else setError(forgotten ? err.response?.data?.message || "That job is not known any more. Press Prepare for print again." : "No answer from the server about this picture. Close this window and open it again in a minute — it may be finished by then.");
       }
     }, 3000);
@@ -213,7 +221,7 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
       alive = false;
       clearInterval(timer);
     };
-  }, [preparing?.jobId, preparing?.index, onReady]);
+  }, [preparing?.jobId, preparing?.index]);
 
   // (18 Nov 2026) prepPrice: the price worked out for THIS picture (its size → Topaz's units), not one unit
   const prepare = async (index, printCm, copyFirst = 0, prepPrice = "") => {
@@ -621,9 +629,25 @@ export default function OrderDesignsModal({ orderId, onClose }) {
       show("Starting…");
       try {
         const { jobId } = await printFileService.prepare({ designId: p.d._id, index: p.index, printCm: Math.max(1, Math.round(p.printCm * 10) / 10) });
+        // (14 Dec 2026) one missed status answer (a phone's network blinking) used to mark the picture "couldn't be
+        // prepared" while the server went on, finished it and charged — the next Send then offered it plain or paid
+        // for it again. Now it keeps asking like the single-row button (about half a minute of misses), and when the
+        // server has forgotten the job or never answers, it reads the order again: the picture is often finished.
+        let missed = 0;
         for (;;) {
           await sleep(3000);
-          const j = await printFileService.job(jobId);
+          let j;
+          try {
+            j = await printFileService.job(jobId);
+            missed = 0;
+          } catch (pollErr) {
+            const forgotten = pollErr.response?.status === 404;
+            missed += 1;
+            if (!forgotten && missed < 10) continue;
+            const printFile = await pictureLost(p.d._id, p.index).catch(() => null);
+            if (!printFile) throw pollErr;
+            j = { status: "done", result: { printFile } };
+          }
           if (j.status === "done") {
             cur = withPrintFile(cur, p.d._id, p.index, j.result?.printFile || null);
             packRef.current = cur;
@@ -723,6 +747,7 @@ export default function OrderDesignsModal({ orderId, onClose }) {
     if (note !== noteSaved && !window.confirm("The note for the print team isn't saved. Send without it?")) return;
     const waitingBig = notReady.filter((p) => p.el.waitFile === "bigger");
     if (waitingBig.length && !window.confirm(`${waitingBig.length === 1 ? "1 picture is" : `${waitingBig.length} pictures are`} still waiting for the IDENTEE Wall designer's 4K file.\n\nSend without waiting? ${waitingBig.length === 1 ? "It is" : "They are"} prepared from the smaller picture on the tee first (the enlarger's price).`)) return;
+    let preparedNow = false;
     if (notReady.length) {
       const stuck = !pf?.enlarger?.configured || notReady.every((p) => failedPrep[`${p.d._id}:${p.index}`] || !p.printCm);
       if (stuck) {
@@ -731,12 +756,16 @@ export default function OrderDesignsModal({ orderId, onClose }) {
         const cost = prepCost(notReady) ? ` (${prepCost(notReady)})` : "";
         if (!window.confirm(`${notReady.length === 1 ? "1 picture is" : `${notReady.length} pictures are`} not prepared for print yet. The print team gets prepared pictures only.\n\nPrepare ${notReady.length === 1 ? "it" : "them"} now${cost} and then send? (about 1–3 minutes a picture)`)) return;
         if (!(await prepareAll({ ask: false, withWaiting: true }))) return;
+        preparedNow = true;
       }
     }
     if (!blurryOk("send")) return;
     const test = Boolean((packRef.current || pack)?.order?.isTest);
     if (!window.confirm(test ? `This is a TEST order: the print files are emailed to you only (the print team does not get test orders).\n\nSend them to yourself?` : `Email the print files to the print team (${pf?.teamEmail || "the print team"})?\n\nThey get a download link that works for ${pf?.keepDays || 14} days. A copy goes to you.`)) return;
-    let made = result;
+    // (14 Dec 2026) pictures were just prepared: the ZIP is always made again from them. `result` here is the ZIP as it
+    // was when Send was pressed — one made by Download BEFORE preparing (plain pictures) was emailed, though the
+    // enlarger had been paid for and the window said the prepared files were sent.
+    let made = preparedNow ? null : result;
     if (!made?.blob) {
       made = await makeZip();
       if (!made) return;

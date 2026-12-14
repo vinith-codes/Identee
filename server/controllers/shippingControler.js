@@ -156,7 +156,8 @@ const deleteStateShipping = async (req, res) => {
 const updateFlatShipping = async (req, res) => {
   try {
     const { flatRate, freeFromPieces } = req.body;
-    const rate = flatRate === null ? null : Number(flatRate);
+    // (14 Dec 2026) an empty box ("") is refused — Number("") is 0, so a cleared box used to make every order ship free
+    const rate = flatRate === null ? null : typeof flatRate === "string" && !flatRate.trim() ? NaN : Number(flatRate);
     const from = Number(freeFromPieces);
     if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 10000)) {
       return res.status(400).json({ message: "Enter a shipping charge from 0 to 10000" });

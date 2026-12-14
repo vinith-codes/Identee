@@ -1,12 +1,12 @@
 import mongoose from "mongoose";
 import asyncHandler from "express-async-handler";
-import { uploadFile, mimeFromName } from "../utils/imageStorage.js";
+import { uploadFile, mimeFromName, deleteStoredFile } from "../utils/imageStorage.js";
 import multer from "multer";
 import { fileURLToPath } from "url";
 import AdmZip from "adm-zip";
 import XLSX from "xlsx";
 import path from "path";
-import Product, { LIVE } from "../models/productModel.js";
+import Product, { LIVE, REVIEW_VOTERS_HIDDEN } from "../models/productModel.js";
 import { assertCanManage, assertCanManageGroup } from "../utils/productAccess.js";
 import ProductGroup from "../models/productgroupModel.js";
 import Order from "../models/orderModel.js";
@@ -20,6 +20,19 @@ import {
   garmentStyleToKey,
   colorNameToSlug,
 } from "../utils/customizerMapping.js";
+import { deleteRefusal } from "./productAdminController.js";
+
+// ── helpers: a visitor's search value as plain text / a number (14 Dec 2026, see getProducts) ──
+// An object (`?color[$ne]=x`) or a list (`?keyword=a&keyword=b`) is ignored; text is cut to `max` characters.
+export const queryText = (v, max = 100) =>
+  typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, max) : "";
+export const queryNumber = (v) => {
+  const t = queryText(v, 20);
+  const n = Number(t);
+  return t !== "" && Number.isFinite(n) ? n : null;
+};
+// the text matched as itself inside a database pattern (no pattern characters)
+export const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ── helper: recompute rating/numReviews from APPROVED reviews only ──
 const recalculateProductRating = (product) => {
@@ -98,24 +111,27 @@ const buildPublicReviewData = (product) => {
 // @route GET /api/products
 // @access Public
 const getProducts = asyncHandler(async (req, res) => {
-  const {
-    brandname,
-    gender,
-    offerfilter,
-    category,
-    subcategory,
-    garmentStyle,
-    type,
-    color,
-    fabric,
-    sizes,
-    from,
-    to,
-    discount,
-    rating,
-    sortBy,
-    keyword,
-  } = req.query;
+  // (14 Dec 2026) Every search value is plain text (or a plain number) and the search words are matched as words.
+  // The visitor's text used to go straight into a database pattern — `?keyword=(a|aa)*$b` made the database grind
+  // through every product — and `?color[$ne]=x` arrived as a database command; a keyword sent twice gave a 500.
+  const text = (name, max = 100) => queryText(req.query[name], max);
+  const num = (name) => queryNumber(req.query[name]);
+  const brandname = text("brandname");
+  const gender = text("gender");
+  const offerfilter = text("offerfilter");
+  const category = text("category");
+  const subcategory = text("subcategory");
+  const garmentStyle = text("garmentStyle");
+  const type = text("type");
+  const color = text("color");
+  const fabric = text("fabric");
+  const sizes = text("sizes");
+  const from = num("from");
+  const to = num("to");
+  const discount = num("discount");
+  const rating = num("rating");
+  const sortBy = text("sortBy");
+  const keyword = escapeRegex(text("keyword", 60));
   const keywordFilter = keyword
     ? {
         $or: [
@@ -167,20 +183,20 @@ const getProducts = asyncHandler(async (req, res) => {
   }
   console.log("Final Filter Criteria:", filterCriteria);
   // Price Range Filter
-  if (from && to) {
+  if (from !== null && to !== null) {
     filterCriteria.price = { $gte: from, $lte: to };
-  } else if (from) {
+  } else if (from !== null) {
     filterCriteria.price = { $gte: from };
-  } else if (to) {
+  } else if (to !== null) {
     filterCriteria.price = { $lte: to };
   }
   // Discount Filter
-  if (discount) {
+  if (discount !== null) {
     filterCriteria.discount = { $gte: discount }; // Get products with at least this discount
   }
 
   // Rating Filter
-  if (rating) {
+  if (rating !== null) {
     filterCriteria.rating = { $gte: rating }; // Get products with at least this rating
   }
 
@@ -204,7 +220,8 @@ const getProducts = asyncHandler(async (req, res) => {
   }
 
   // Fetch Products
-  const products = await Product.find(filterCriteria).sort(sortOptions).lean();
+  // (14 Dec 2026) without the review voters' ids (helpfulBy / notHelpfulBy) — this list is public
+  const products = await Product.find(filterCriteria).select(REVIEW_VOTERS_HIDDEN).sort(sortOptions).lean();
 
   const finalProducts = products.map((product) =>
     applySubscriptionPrice(product, req.user),
@@ -245,12 +262,17 @@ const getProductById = asyncHandler(async (req, res) => {
 // @access Private
 // Requires orderId, verifies purchase + DELIVERED status, blocks duplicate
 // review per order/product, always starts as PENDING.
-const createProductReview = asyncHandler(async (req, res) => {
-  const { rating, comment, orderId, recommend } = req.body;
+const writeReview = async (req, res) => {
+  const { rating, comment, recommend } = req.body;
+  const orderId = typeof req.body.orderId === "string" ? req.body.orderId : "";
 
   if (!orderId) {
     res.status(400);
     throw new Error("orderId is required to submit a review");
+  }
+  if (!mongoose.isValidObjectId(orderId)) {
+    res.status(404);
+    throw new Error("Order not found");
   }
 
   const numRating = Number(rating);
@@ -283,8 +305,10 @@ const createProductReview = asyncHandler(async (req, res) => {
     throw new Error("You can only review products from delivered orders");
   }
 
+  // (14 Dec 2026) a custom-design line has no product: `item.product.toString()` failed on it, so a customer whose
+  // order had a Design Room tee before the ready-made one got a 500 and could not write the review
   const purchasedItem = order.orderItems.find(
-    (item) => item.product.toString() === product._id.toString(),
+    (item) => item.product && String(item.product) === String(product._id),
   );
   if (!purchasedItem) {
     res.status(403);
@@ -331,6 +355,18 @@ const createProductReview = asyncHandler(async (req, res) => {
   res
     .status(201)
     .json({ message: "Review submitted and awaiting admin approval" });
+};
+// (14 Dec 2026) The review's photos are stored before the checks above run. A refused review (not a buyer, not
+// delivered, already reviewed …) used to leave its photos on the server for good — a script could fill the disk by
+// sending refused reviews. Now a refused or failed review takes its photos away again.
+const createProductReview = asyncHandler(async (req, res) => {
+  try {
+    await writeReview(req, res);
+  } catch (err) {
+    const files = Array.isArray(req.files) ? req.files : [];
+    await Promise.all(files.map((f) => (f?.path ? deleteStoredFile(f.path) : null)));
+    throw err;
+  }
 });
 
 // Alternative: If you want a separate endpoint for variants
@@ -343,7 +379,7 @@ const getProductVariants = async (req, res) => {
 
     // Find all products with this prefix
     const variants = await Product.find({
-      SKU: { $regex: `^${skuPrefix}-` },
+      SKU: { $regex: `^${escapeRegex(skuPrefix)}-` }, // (14 Dec 2026) matched as itself, as in getProductBySku
     }).select("SKU productdetails.color images brandname price");
 
     res.json(variants);
@@ -366,8 +402,9 @@ const getProductBySku = asyncHandler(async (req, res) => {
   const baseSKU = sku.split("-")[0];
 
   // 3️⃣ Find all color variants
+  // (14 Dec 2026) the SKU from the address is matched as itself — a "SKU" like (x+x+)+y used to run as a pattern
   const variants = await Product.find({
-    SKU: { $regex: `^${baseSKU}-` },
+    SKU: { $regex: `^${escapeRegex(baseSKU)}-` },
     ...LIVE,
   }).select("SKU productdetails.color images price productdetails.stockBySize");
 
@@ -386,7 +423,10 @@ const getProductBySku = asyncHandler(async (req, res) => {
 const addToCart = asyncHandler(async (req, res) => {
   try {
     const userId = req.user._id;
-    const { qty = 1, size, action = "add", cartItemId } = req.body;
+    const { qty: rawQty = 1, size, action = "add", cartItemId } = req.body;
+    // (14 Dec 2026) the quantity must be a whole number. Only "below 0" was refused, so 0.5 put half a tee at half
+    // price in the cart, "abc" ended in a 500, and 0 added an empty line. 0 is still allowed to take a line away.
+    const qty = Number(rawQty);
 
     console.log("📦 addToCart called:", {
       userId,
@@ -397,7 +437,7 @@ const addToCart = asyncHandler(async (req, res) => {
     });
 
     if (!size) return res.status(400).json({ message: "Size is required" });
-    if (qty < 0) return res.status(400).json({ message: "Invalid quantity" });
+    if (!Number.isInteger(qty) || qty < 0) return res.status(400).json({ message: "Invalid quantity" });
 
     const product = await Product.findById(req.params.id);
     if (!product) return res.status(404).json({ message: "Product not found" });
@@ -459,7 +499,8 @@ const addToCart = asyncHandler(async (req, res) => {
       existingCartItem.price =
         existingCartItem.qty * pricedProduct.subscriptionPrice;
     } else {
-      if (Number(qty) > sizeStock.stock) {
+      if (qty < 1) return res.status(400).json({ message: "Invalid quantity" });
+      if (qty > sizeStock.stock) {
         return res.status(400).json({ message: "Not enough stock available" });
       }
       const pricedProduct = applySubscriptionPrice(product.toObject(), user);
@@ -476,11 +517,16 @@ const addToCart = asyncHandler(async (req, res) => {
     await user.save();
     console.log("✅ User saved");
 
-    const updatedUser = await User.findById(userId).populate({
-      path: "cartItems.product",
-      select:
-        "name brandname images oldPrice isSubscriptionApplied subscriptionDiscountPercent productdetails",
-    });
+    // (14 Dec 2026) the design lines come back with their details too (as in deleteCartItem). The cart page puts this
+    // answer in place of the whole cart, so after +/- on a ready-made tee every design card lost its picture and
+    // name, a team order showed +/- buttons, and "Edit" went to /customize/undefined until the page was reloaded.
+    const updatedUser = await User.findById(userId)
+      .populate({
+        path: "cartItems.product",
+        select:
+          "name brandname images oldPrice isSubscriptionApplied subscriptionDiscountPercent productdetails",
+      })
+      .populate("cartItems.customization", "name garmentType color size mockups orderedAt players fromReady fromWall");
 
     res.status(200).json({ cartItems: updatedUser.cartItems });
   } catch (err) {
@@ -507,6 +553,9 @@ const getCart = asyncHandler(async (req, res) => {
   }
 
   const cartItems = user.cartItems.map((item) => {
+    // (14 Dec 2026) a Design Room line has no product (and a deleted product comes back empty): reading it crashed
+    // this whole answer with a 500. Such a line is now sent as it is.
+    if (!item.product) return item.toObject();
     const pricedProduct = applySubscriptionPrice(item.product.toObject(), user);
 
     return {
@@ -566,6 +615,18 @@ const deleteProduct = asyncHandler(async (req, res) => {
   const product = await Product.findById(req.params.id);
   if (product) {
     assertCanManage(req.user, product);
+    // (14 Dec 2026) the same rules as deleting from Admin → Products (deleteGroup): this old route deleted any
+    // product for good — even one live in the shop or one customers had ordered, so invoices and reviews lost their
+    // product. Now only a hidden, never-ordered, non-Studio product is deleted; otherwise it's a clear "no".
+    const refusal = deleteRefusal([product]);
+    if (refusal) {
+      res.status(409);
+      throw new Error(refusal);
+    }
+    if (await Order.exists({ "orderItems.product": product._id })) {
+      res.status(409);
+      throw new Error("This product has been ordered, so it can't be deleted — hide it from the shop instead.");
+    }
     await Product.findByIdAndDelete(req.params.id);
     res.json({ message: "Product Removed" });
   } else {
@@ -760,42 +821,33 @@ const updateProduct = asyncHandler(async (req, res) => {
 // @desc Mark review as Helpful / Not Helpful
 // @route PUT /api/products/:productId/review/:reviewId/helpful
 // @access Private
-export const markReviewHelpful = async (req, res) => {
-  const { productId, reviewId } = req.params;
+// (14 Dec 2026) Both votes go through one guarded helper. They used to run outside any error guard: one request with
+// a wrong id made the database call fail, nothing caught it, and the whole server stopped. Now a wrong id is a 404,
+// any other failure is an ordinary error answer, and the count goes up in one database step (no full product save).
+const voteOnReview = (field, message) =>
+  asyncHandler(async (req, res) => {
+    const { productId, reviewId } = req.params;
+    if (!mongoose.isValidObjectId(productId) || !mongoose.isValidObjectId(reviewId)) {
+      return res.status(404).json({ message: "Review not found" });
+    }
+    // (14 Dec 2026) one vote per customer per review. Nobody's vote was remembered, so a script could call this
+    // 1,000 times and show "1000 found this helpful". Now the voter's id is kept with the review (helpfulBy /
+    // notHelpfulBy) and the count goes up only when that id is not there yet — both in the same database step.
+    // (The review model now lists these two fields — productModel.js — so a later save of the product keeps them.)
+    const voters = `${field}By`;
+    const result = await Product.updateOne(
+      { _id: productId, reviews: { $elemMatch: { _id: reviewId, [voters]: { $ne: req.user._id } } } },
+      { $inc: { [`reviews.$.${field}`]: 1 }, $addToSet: { [`reviews.$.${voters}`]: req.user._id } },
+    );
+    if (!result.matchedCount) {
+      if (await Product.exists({ _id: productId, "reviews._id": reviewId })) return res.json({ message, already: true });
+      return res.status(404).json({ message: "Review not found" });
+    }
+    res.json({ message });
+  });
 
-  const product = await Product.findById(productId);
-  if (!product) {
-    return res.status(404).json({ message: "Product not found" });
-  }
-
-  const review = product.reviews.id(reviewId);
-  if (!review) {
-    return res.status(404).json({ message: "Review not found" });
-  }
-
-  review.helpful = (review.helpful || 0) + 1;
-
-  await product.save();
-  res.json({ message: "Marked as helpful" });
-};
-export const markReviewNotHelpful = async (req, res) => {
-  const { productId, reviewId } = req.params;
-
-  const product = await Product.findById(productId);
-  if (!product) {
-    return res.status(404).json({ message: "Product not found" });
-  }
-
-  const review = product.reviews.id(reviewId);
-  if (!review) {
-    return res.status(404).json({ message: "Review not found" });
-  }
-
-  review.notHelpful = (review.notHelpful || 0) + 1;
-
-  await product.save();
-  res.json({ message: "Marked as not helpful" });
-};
+export const markReviewHelpful = voteOnReview("helpful", "Marked as helpful");
+export const markReviewNotHelpful = voteOnReview("notHelpful", "Marked as not helpful");
 
 // @desc Bulk upload products via ZIP (Excel + images)
 // @route POST /api/products/upload
@@ -1347,7 +1399,9 @@ const getProductFullById = asyncHandler(async (req, res) => {
   const variants = await Product.find({
     productGroupId: product.productGroupId,
     ...LIVE,
-  }).lean();
+  })
+    .select(REVIEW_VOTERS_HIDDEN) // (14 Dec 2026) the other colours' reviews come along: no voter ids in them
+    .lean();
   const group = await ProductGroup.findById(product.productGroupId).lean();
   // a Studio tee (printed to order): the shop page sends the customer to the design's own page
   if (product.readyDesign) {
@@ -1567,7 +1621,7 @@ const getProductsByGroupId = asyncHandler(async (req, res) => {
     throw new Error("Group ID is required");
   }
 
-  const products = await Product.find({ productGroupId: groupId, ...LIVE }).lean();
+  const products = await Product.find({ productGroupId: groupId, ...LIVE }).select(REVIEW_VOTERS_HIDDEN).lean(); // (14 Dec 2026) no voter ids
 
   const finalProducts = products.map((product) =>
     applySubscriptionPrice(product, req.user),

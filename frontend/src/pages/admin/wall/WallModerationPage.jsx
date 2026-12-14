@@ -5,7 +5,7 @@
 // A design a customer posts is shown to everyone only after it is approved here. Five lists: designs waiting, on the
 // Wall, not approved; comments (they wait too); and what customers reported. The team sees who posted (name and
 // contact) — customers only ever see a first name.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
@@ -13,6 +13,7 @@ import { THEME as theme } from "../../../theme/theme";
 import { imageUrl } from "../../../utils/imageUrl";
 import { fetchPublicSettings } from "../../../redux/slices/publicSettingsSlice";
 import wallService, { wallError } from "../../../services/wallService";
+import { addNew, nextPageFor } from "../../../utils/fbModerationPages";
 
 const TABS = [
   { key: "waiting", label: "Waiting", count: "waiting", hint: "New tees from customers. Check the tee pictures (and any 4K print files already in), then approve. Nobody else sees them until you approve them. The oldest is first." },
@@ -254,42 +255,94 @@ function PostCard({ post: given, onGone, onBig }) {
   );
 }
 
-// The designs in one state (it starts afresh for each state: `key`).
-function PostList({ status, onChanged, onBig }) {
+// (14 Dec 2026) One moderation list (designs or comments in one state) with a "Show more" that doesn't skip any:
+// "Show more" used page numbers, so designs approved on page 1 made page 2 start too far on, and the comments had no
+// "Show more" at all (only the first 30). The next request now starts where the shown list ends
+// (utils/fbModerationPages.js), and when the shown list is emptied while more are waiting, the next ones come in.
+function useModerationList(load, perPage, failText) {
   const [items, setItems] = useState(null);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
+  const itemsRef = useRef(null);
+  const totalRef = useRef(0);
+  const moreRef = useRef(false);
+  const setBoth = (list, count) => {
+    itemsRef.current = list;
+    totalRef.current = count;
+    setItems(list);
+    setTotal(count);
+  };
   useEffect(() => {
     let alive = true;
-    wallService
-      .adminPosts(status, 1)
-      .then((r) => alive && (setItems(r.items || []), setPages(r.pages || 1)))
-      .catch((err) => alive && setError(wallError(err, "The list couldn’t be loaded.")));
+    load(1)
+      .then((r) => alive && setBoth(r.items || [], Number(r.total) || (r.items || []).length))
+      .catch((err) => alive && setError(wallError(err, failText)));
     return () => {
       alive = false;
     };
-  }, [status]);
-  const loadMore = () => {
-    if (more) return;
+  }, [load, failText]);
+  const loadMore = (base = itemsRef.current || []) => {
+    if (moreRef.current) return;
+    moreRef.current = true;
     setMore(true);
-    wallService
-      .adminPosts(status, page + 1)
-      .then((r) => {
-        setItems((cur) => [...(cur || []), ...(r.items || []).filter((p) => !(cur || []).some((c) => c.id === p.id))]);
-        setPage(page + 1);
-        setPages(r.pages || 1);
-      })
+    const ask = (page, tries) =>
+      load(page).then((r) => {
+        const fresh = (r.items || []).filter((x) => !base.some((c) => c.id === x.id));
+        // nothing new on that page (the list moved under us): one page further
+        if (!fresh.length && tries > 0 && page < (r.pages || 1)) return ask(page + 1, tries - 1);
+        setBoth(addNew(itemsRef.current, r.items), Number(r.total) || 0);
+      });
+    ask(nextPageFor(base.length, perPage), 1)
       .catch((err) => toast.error(wallError(err)))
-      .finally(() => setMore(false));
+      .finally(() => {
+        moreRef.current = false;
+        setMore(false);
+      });
   };
+  const drop = (id) => {
+    const left = (itemsRef.current || []).filter((x) => x.id !== id);
+    if (left.length === (itemsRef.current || []).length) return;
+    const now = Math.max(0, totalRef.current - 1);
+    setBoth(left, now);
+    if (!left.length && now > 0) loadMore(left);
+  };
+  return { items, error, more, hasMore: Boolean(items) && items.length < total, loadMore: () => loadMore(), drop };
+}
+
+// the shown list was emptied while more are waiting: the next ones are coming (or a button if that failed)
+function NextOnes({ more, loadMore }) {
+  return more ? (
+    <div style={{ color: theme.textMuted }}>Loading the next ones…</div>
+  ) : (
+    <div>
+      <button type="button" style={btn()} onClick={loadMore}>
+        Show the next ones
+      </button>
+    </div>
+  );
+}
+function ShowMore({ more, loadMore }) {
+  return (
+    <div>
+      <button type="button" style={btn()} onClick={loadMore} disabled={more}>
+        {more ? "Loading…" : "Show more"}
+      </button>
+    </div>
+  );
+}
+
+// The designs in one state (it starts afresh for each state: `key`).
+function PostList({ status, onChanged, onBig }) {
+  const load = useCallback((page) => wallService.adminPosts(status, page), [status]);
+  const { items, error, more, hasMore, loadMore, drop } = useModerationList(load, 24, "The list couldn’t be loaded.");
   const gone = (id) => {
-    setItems((cur) => (cur || []).filter((p) => p.id !== id));
+    drop(id);
     onChanged();
   };
   if (error) return <div style={{ color: theme.danger }}>{error}</div>;
   if (items === null) return <div style={{ color: theme.textMuted }}>Loading…</div>;
+  if (!items.length && (more || hasMore)) return <NextOnes more={more} loadMore={loadMore} />;
   if (!items.length) return <div style={{ ...card, padding: "16px 18px", color: theme.textMuted }}>{status === "waiting" ? "Nothing is waiting. You’re all caught up." : status === "approved" ? "No designs are on the Wall yet." : "Nothing here."}</div>;
   return (
     <>
@@ -298,13 +351,7 @@ function PostList({ status, onChanged, onBig }) {
           <PostCard key={p.id} post={p} onGone={gone} onBig={onBig} />
         ))}
       </div>
-      {page < pages && (
-        <div>
-          <button type="button" style={btn()} onClick={loadMore} disabled={more}>
-            {more ? "Loading…" : "Show more"}
-          </button>
-        </div>
-      )}
+      {hasMore && <ShowMore more={more} loadMore={loadMore} />}
     </>
   );
 }
@@ -328,26 +375,17 @@ function CommentList({ onChanged, onBig }) {
   );
 }
 function CommentRows({ status, onChanged, onBig }) {
-  const [items, setItems] = useState(null);
-  const [error, setError] = useState("");
+  // (14 Dec 2026) only the first 30 were ever shown: now "Show more", and the next ones come in when these are done
+  const load = useCallback((page) => wallService.adminComments(status, page), [status]);
+  const { items, error, more, hasMore, loadMore, drop } = useModerationList(load, 30, "The comments couldn’t be loaded.");
   const [busy, setBusy] = useState("");
-  useEffect(() => {
-    let alive = true;
-    wallService
-      .adminComments(status, 1)
-      .then((r) => alive && setItems(r.items || []))
-      .catch((err) => alive && setError(wallError(err, "The comments couldn’t be loaded.")));
-    return () => {
-      alive = false;
-    };
-  }, [status]);
   const check = async (c, action) => {
     if (busy) return;
     setBusy(c.id);
     try {
       await wallService.adminCheckComment(c.id, action);
       toast.success(action === "approve" ? "Approved. It shows under the design now." : "Hidden.");
-      setItems((cur) => cur.filter((x) => x.id !== c.id));
+      drop(c.id);
       onChanged();
     } catch (err) {
       toast.error(wallError(err, "That didn’t save. Please try again."));
@@ -357,8 +395,9 @@ function CommentRows({ status, onChanged, onBig }) {
   };
   if (error) return <div style={{ color: theme.danger }}>{error}</div>;
   if (items === null) return <div style={{ color: theme.textMuted }}>Loading…</div>;
+  if (!items.length && (more || hasMore)) return <NextOnes more={more} loadMore={loadMore} />;
   if (!items.length) return <div style={{ ...card, padding: "16px 18px", color: theme.textMuted }}>{status === "waiting" ? "No comments are waiting." : "Nothing here."}</div>;
-  return items.map((c) => (
+  const rows = items.map((c) => (
     <div key={c.id} style={{ ...card, padding: "12px 14px", display: "grid", gridTemplateColumns: "64px minmax(0, 1fr)", gap: 12 }}>
       {c.post ? (
         <button type="button" onClick={() => onBig(c.post)} aria-label={`See “${c.post.title}” big`} style={{ width: 64, height: 64, padding: 0, border: 0, borderRadius: 8, overflow: "hidden", background: SHOW_BACK, cursor: "zoom-in" }}>
@@ -389,6 +428,12 @@ function CommentRows({ status, onChanged, onBig }) {
       </div>
     </div>
   ));
+  return (
+    <>
+      {rows}
+      {hasMore && <ShowMore more={more} loadMore={loadMore} />}
+    </>
+  );
 }
 
 // What customers flagged: each design or comment once, with how many flagged it and why.

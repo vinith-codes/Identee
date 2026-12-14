@@ -1,6 +1,6 @@
 // components/home/HomeSections.jsx — the sections of the storefront home page.
 // Data comes from pages/Home.jsx (garment photos, shop products, videos).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { imageUrl } from "../../utils/imageUrl";
 import { colourHex, isLight } from "../../utils/colours";
@@ -34,11 +34,13 @@ export function HomeHero({ garment, colours, printCm, shopOpen }) {
   }, [calm, manual, colours.length]);
 
   // type the print letter by letter
+  // (14 Dec 2026) The timer used to keep counting after the word was fully typed (and for ever when there are no
+  // colours to rotate), re-drawing the hero about 12 times a second for the whole visit. It now stops at the last letter.
   useEffect(() => {
-    if (calm) return;
-    const t = setInterval(() => setTyped((n) => n + 1), 85);
-    return () => clearInterval(t);
-  }, [calm, pi]);
+    if (calm || typed >= PRINTS[pi].length) return;
+    const t = setTimeout(() => setTyped((n) => n + 1), 85);
+    return () => clearTimeout(t);
+  }, [calm, pi, typed]);
   const text = calm ? PRINTS[pi] : PRINTS[pi].slice(0, typed);
 
   const c = colours[cur] || colours[0];
@@ -867,10 +869,35 @@ export function HomeOutlook({ main, side1, side2 }) {
   );
 }
 
+// (14 Dec 2026, phones) The three videos (about 7 MB together) used to download as soon as the home page opened, even
+// far below the screen. Now a video loads only when it comes near the screen and plays only while it is on screen;
+// on a phone set to save data, or on a very slow (2G) connection, it doesn't load at all (the box keeps its colour).
+const slowOrSaving = () => {
+  const c = typeof navigator !== "undefined" ? navigator.connection : null;
+  return Boolean(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || "")));
+};
 function Vid({ src, par }) {
+  const ref = useRef(null);
+  // (a very old browser that can't tell when the video is near: loads it at once, as before)
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined" && !slowOrSaving());
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || slowOrSaving() || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) {
+          setNear(true);
+          v.play?.()?.catch?.(() => {});
+        } else v.pause?.();
+      },
+      { rootMargin: "300px 0px" },
+    );
+    io.observe(v);
+    return () => io.disconnect();
+  }, [src]);
   return (
     <div className="hm-vid">
-      <video key={src} src={src} autoPlay muted loop playsInline data-par={par} />
+      <video ref={ref} key={src} src={near ? src : undefined} autoPlay={near} muted loop playsInline preload="none" data-par={par} />
     </div>
   );
 }

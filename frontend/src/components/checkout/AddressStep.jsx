@@ -42,6 +42,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
   const { user } = useSelector((state) => state.auth);
 
   const [addresses, setAddresses] = useState([]);
+  const [listLoaded, setListLoaded] = useState(false); // (14 Dec 2026) the saved list really came from the server
   const [selected, setSelected] = useState(selectedAddress || null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -107,6 +108,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
         const data = await res.json();
         const list = Array.isArray(data.addresses) ? data.addresses : [];
         setAddresses(list);
+        setListLoaded(true);
 
         if (!selectedAddress) {
           const def = list.find((a) => a.isDefault) || list[0];
@@ -139,8 +141,22 @@ export default function AddressStep({ selectedAddress, onContinue }) {
         pin: Number(form.pin),
         phoneNumber: Number(form.phoneNumber),
       };
-      let nextAddresses = [...addresses, cleaned];
-      if (cleaned.isDefault || addresses.length === 0) {
+      // (14 Dec 2026) The server replaces the whole saved list with what is sent. When the list had failed to load, it
+      // was still empty here, so saving a new address wiped every saved one. Now the list is fetched first; if it
+      // still can't be read, nothing is saved.
+      let current = addresses;
+      if (!listLoaded) {
+        const got = await fetch(`${BACKEND_URL}/api/users/profile`, {
+          headers: { Authorization: `Bearer ${user.token}` },
+        }).catch(() => null);
+        const me = got?.ok ? await got.json().catch(() => null) : null;
+        if (!me) throw new Error("We couldn't reach your saved addresses, so this one isn't saved yet. Please try again.");
+        current = Array.isArray(me.addresses) ? me.addresses : [];
+        setAddresses(current);
+        setListLoaded(true);
+      }
+      let nextAddresses = [...current, cleaned];
+      if (cleaned.isDefault || current.length === 0) {
         nextAddresses = nextAddresses.map((a) => ({
           ...a,
           isDefault: a === cleaned,

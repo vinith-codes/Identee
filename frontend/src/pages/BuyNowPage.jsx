@@ -3,6 +3,7 @@
 import { useLocation } from "react-router-dom";
 import CheckoutFlow from "../components/checkout/CheckoutFlow";
 import { THEME } from "../theme/theme";
+import { shownUnitPrice } from "../utils/fc2aPageHelpers";
 
 export default function BuyNowPage() {
   const { state } = useLocation();
@@ -44,7 +45,9 @@ export default function BuyNowPage() {
     product,
     size: si.size,
     qty: si.qty,
-    price: product.price * si.qty,
+    // (14 Dec 2026) the same piece price the product page's "Buy now · ₹X" shows (the member price when lower) —
+    // it used product.price, so a member saw ₹629 on the button and ₹699 a piece here
+    price: shownUnitPrice(product) * si.qty,
   }));
 
   // Total quantity across all selected sizes

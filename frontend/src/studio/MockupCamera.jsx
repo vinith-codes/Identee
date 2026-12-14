@@ -41,8 +41,14 @@ export default function MockupCamera({ job, onDone }) {
     const renderers = [];
     (async () => {
       await fontsReady(job.elements);
-      await Promise.allSettled(imageSrcs(job.elements).map((src) => loadImage(src)));
+      // (14 Dec 2026) a picture that didn't load used to be drawn anyway, as the editor's dashed gold box, and that box
+      // went into the shop tee's photos. Now a failed picture is asked once more (konvaRender forgets failures), and if
+      // it still doesn't come there are no pictures: null, "couldn't be taken", as for a tee that didn't draw.
+      const loadAll = () => Promise.allSettled(imageSrcs(job.elements).map((src) => loadImage(src)));
+      let got = await loadAll();
+      if (got.some((r) => r.status === "rejected") && alive) got = await loadAll();
       if (!alive || !model) return;
+      if (got.some((r) => r.status === "rejected")) return doneRef.current(null);
       const out = [];
       for (const pos of job.positions) {
         if (pos.side === "shorts") continue;

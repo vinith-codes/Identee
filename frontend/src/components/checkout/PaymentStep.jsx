@@ -6,6 +6,25 @@ import { THEME } from "../../theme/theme";
 import checkoutService from "../../services/checkoutService";
 import orderService from "../../services/orderService";
 import { fetchCart } from "../../redux/slices/cartWishlistSlice";
+import { paidPendingFor, paidPendingRecord } from "../../utils/fc2bLow";
+
+// (14 Dec 2026) "Payment received, please don't pay again" kept for this tab, so a reload can't offer Place Order again
+const PAID_PENDING_KEY = "identee:paidPending:v1";
+const readPaidPending = (userId) => {
+  try {
+    return paidPendingFor(JSON.parse(sessionStorage.getItem(PAID_PENDING_KEY) || "null"), userId);
+  } catch {
+    return null;
+  }
+};
+const keepPaidPending = (userId, payment) => {
+  try {
+    if (payment) sessionStorage.setItem(PAID_PENDING_KEY, JSON.stringify(paidPendingRecord(userId, payment)));
+    else sessionStorage.removeItem(PAID_PENDING_KEY);
+  } catch {
+    /* storage blocked: it stays in memory only, as before */
+  }
+};
 
 const loadRazorpayScript = () =>
   new Promise((resolve) => {
@@ -86,7 +105,14 @@ export default function PaymentStep({ shippingAddress, coupon, onBack, buyNow })
   const [placing, setPlacing] = useState(false);
   // Paid, but the order couldn't be confirmed yet: never offer "Place Order" again (it would charge twice).
   // The check is safe to repeat — the server finds the order already made for this payment.
-  const [paidPending, setPaidPending] = useState(null); // { razorpay_order_id, razorpay_payment_id, razorpay_signature }
+  // (14 Dec 2026) This used to live only in memory: after a reload the step showed "Place Order" again and a second
+  // payment could be taken. It is now kept for this tab (sessionStorage, with the account it belongs to) and shown
+  // again on load, until the order is confirmed.
+  const [paidPending, setPaidPendingState] = useState(() => readPaidPending(user?._id)); // { razorpay_order_id, razorpay_payment_id, razorpay_signature }
+  const setPaidPending = (payment) => {
+    setPaidPendingState(payment);
+    keepPaidPending(user?._id, payment);
+  };
   const [rechecking, setRechecking] = useState(false);
   const [recheckNote, setRecheckNote] = useState("");
 
@@ -123,6 +149,7 @@ export default function PaymentStep({ shippingAddress, coupon, onBack, buyNow })
     } catch {
       /* nothing kept */
     }
+    keepPaidPending(user?._id, null); // (14 Dec 2026) confirmed: no "Payment received" waiting any more
     // replace: the browser's back button can't return here and place the same order again
     navigate(`/order-success/${order._id}`, { replace: true });
   };

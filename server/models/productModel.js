@@ -68,6 +68,11 @@ const reviewSchema = mongoose.Schema(
 
     helpful: { type: Number, default: 0 },
     notHelpful: { type: Number, default: 0 },
+    // (14 Dec 2026) who voted, so each customer counts once (productControler voteOnReview). These were written
+    // with strict: false but not listed here, so a normal save of the product could drop them. Internal only:
+    // public answers leave them out (REVIEW_VOTERS_HIDDEN below).
+    helpfulBy: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    notHelpfulBy: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
   },
   { timestamps: true },
 );
@@ -263,6 +268,8 @@ productSchema.index({ productGroupId: 1 });
 
 // Query part for products customers may see and buy.
 export const LIVE = { isHidden: { $ne: true } };
+// (14 Dec 2026) projection for public answers that send whole products: who voted on a review stays private.
+export const REVIEW_VOTERS_HIDDEN = "-reviews.helpfulBy -reviews.notHelpfulBy";
 
 const Product = mongoose.model("Product", productSchema);
 

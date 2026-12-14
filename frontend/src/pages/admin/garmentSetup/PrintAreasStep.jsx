@@ -13,6 +13,7 @@ import { useMemo, useRef, useState } from "react";
 import garmentImageService from "../../../services/garmentImageService";
 import { imageUrl } from "../../../utils/imageUrl";
 import { resolvePrintBoxes, rulerPerCm } from "../../../utils/printLayout";
+import { chartBig, chartSizeCm, onSheet } from "../../../utils/fbChartSizes";
 import { AW } from "./wizardStyles";
 import SaveRow from "./SaveRow";
 
@@ -28,7 +29,13 @@ const SIZE_GROUPS = [
   ["large", ["2XL", "3XL"], 4],
 ];
 const ALL_SIZES = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
-const groupOf = (size) => SIZE_GROUPS.find((g) => g[1].includes(size))?.[0] || "standard";
+// (14 Dec 2026) 4XL / 5XL (on the client's size chart since 19 Nov) fell back to "standard" here, so the preview drew
+// them at the M–XL size while the server prints them at the 3XL size (server/data/printPositions.js withChartSizes).
+// A chart size outside XS–3XL now follows the server: as big as S or bigger → the 3XL size; smaller (kids) → the S
+// size scaled by its chest against S (utils/fbChartSizes.js).
+const isBaseSize = onSheet;
+const groupOf = (size, chart) =>
+  SIZE_GROUPS.find((g) => g[1].includes(size))?.[0] || (!isBaseSize(size) && chartBig(size, chart).big ? "large" : "standard");
 const stepOf = (g) => SIZE_GROUPS.find((x) => x[0] === g)[2];
 // [w, h] at M–XL -> cm per size range (print-guide rule: ±4 cm)
 const groupCm = (w, h) =>
@@ -47,7 +54,11 @@ const isUnset = (a) =>
 const clamp = (n, min, max) => Math.min(Math.max(n, min), max);
 const okCm = (v) => Number(v) >= 2 && Number(v) <= 80;
 // [w, h] of a draft row for one garment size (null when not set)
-const cmOf = (d, size) => {
+const cmOf = (d, size, chart) => {
+  if (!isBaseSize(size)) {
+    // (14 Dec 2026) a chart size the print team's sheet doesn't have (4XL, 5XL, kids): as the server works it out
+    return chartSizeCm(size, chart, cmOf(d, "3XL", chart), cmOf(d, "S", chart));
+  }
   if (d.bySize) {
     const v = d.bySize[size];
     return v && okCm(v[0]) && okCm(v[1]) ? [Number(v[0]), Number(v[1])] : null;
@@ -71,9 +82,11 @@ export default function PrintAreasStep({ garment, catalog, images, save, saving,
   const [selected, setSelected] = useState("centre-front");
   const sizes = garment.sizes?.length ? garment.sizes : ALL_SIZES;
   const [previewSize, setPreviewSize] = useState(sizes.includes("M") ? "M" : sizes[0]);
-  const group = groupOf(previewSize);
+  const chart = garment.sizeChart;
+  const cmAt = (d, sz) => cmOf(d, sz, chart); // (14 Dec 2026) 4XL / 5XL / kids follow the size chart, as on the server
+  const group = groupOf(previewSize, chart);
   // an area is ready when every size this garment comes in has a print size
-  const sized = (d) => sizes.every((sz) => cmOf(d, sz));
+  const sized = (d) => sizes.every((sz) => cmAt(d, sz));
   const savedRuler = garment.photoRuler?.topPct != null ? garment.photoRuler : null;
   const [rulerDraft, setRulerDraft] = useState(null); // unsaved ruler being dragged
   const ruler = rulerDraft || savedRuler || DEFAULT_RULER;
@@ -110,7 +123,7 @@ export default function PrintAreasStep({ garment, catalog, images, save, saving,
     .filter((d) => (d.offered || d.key === selected) && sized(d))
     .map((d) => {
       const a = info(d.key);
-      const cmBySize = Object.fromEntries(ALL_SIZES.map((sz) => [sz, cmOf(d, sz) || cmOf(d, sizes[0])]));
+      const cmBySize = Object.fromEntries([...new Set([...ALL_SIZES, ...sizes])].map((sz) => [sz, cmAt(d, sz) || cmAt(d, sizes[0])]));
       return { key: a.key, label: a.label, side: a.side, main: a.main, place: a.place, cmBySize, cm: groupCm(cmBySize.L[0], cmBySize.L[1]) };
     });
   const scales = Object.fromEntries(
@@ -184,14 +197,14 @@ export default function PrintAreasStep({ garment, catalog, images, save, saving,
 
   const offeredCount = draft.filter((d) => d.offered).length;
   const cmText = (d) => {
-    const cm = cmOf(d, previewSize);
+    const cm = cmAt(d, previewSize);
     return cm ? `${cm[0]} × ${cm[1]} cm` : "size not set";
   };
   // switch an area between one size (±4 cm rule) and an exact size per garment size
   const setExact = (key, on) => {
     const d = row(key);
     if (!on) return setRow(key, { bySize: null });
-    const start = Object.fromEntries(sizes.map((sz) => [sz, cmOf(d, sz) || info(key).guideBySize?.[sz] || ["", ""]]));
+    const start = Object.fromEntries(sizes.filter(isBaseSize).map((sz) => [sz, cmOf(d, sz) || info(key).guideBySize?.[sz] || ["", ""]]));
     setRow(key, { bySize: start });
   };
   const setSizeCm = (key, sz, i, value) => {
@@ -210,7 +223,8 @@ export default function PrintAreasStep({ garment, catalog, images, save, saving,
           offered: d.offered,
           width: d.width === "" ? null : Number(d.width),
           height: d.height === "" ? null : Number(d.height),
-          bySize: d.bySize ? Object.fromEntries(sizes.filter((sz) => cmOf(d, sz)).map((sz) => [sz, cmOf(d, sz)])) : null,
+          // (14 Dec 2026) only XS–3XL are saved: the server always works 4XL / 5XL / kids out from the size chart
+          bySize: d.bySize ? Object.fromEntries(sizes.filter((sz) => isBaseSize(sz) && cmOf(d, sz)).map((sz) => [sz, cmOf(d, sz)])) : null,
         })),
       },
       "Print areas saved",
@@ -424,6 +438,18 @@ export default function PrintAreasStep({ garment, catalog, images, save, saving,
                   <tbody>
                     {sizes.map((sz) => {
                       const v = selRow.bySize[sz] || ["", ""];
+                      // (14 Dec 2026) 4XL / 5XL / kids can't be typed: the server works them out from the size chart
+                      if (!isBaseSize(sz)) {
+                        const cm = cmAt(selRow, sz);
+                        return (
+                          <tr key={sz}>
+                            <td style={{ fontWeight: 700 }}>{sz}</td>
+                            <td colSpan={2} className="aw-help" style={{ margin: 0 }}>
+                              {cm ? `${cm[0]} × ${cm[1]} cm` : "—"} ({chartBig(sz, chart).big ? "same as 3XL" : "S scaled to its chest"})
+                            </td>
+                          </tr>
+                        );
+                      }
                       return (
                         <tr key={sz}>
                           <td style={{ fontWeight: 700 }}>{sz}</td>
@@ -450,7 +476,7 @@ export default function PrintAreasStep({ garment, catalog, images, save, saving,
                   <input className="aw-inp small" style={{ width: 90 }} type="number" min="2" max="80" value={selRow.height} onChange={(e) => setRow(selected, { height: e.target.value })} />
                 </label>
                 <span className="aw-help" style={{ flex: "1 1 180px", margin: 0 }}>
-                  Size for M–XL. XS–S is 4 cm smaller and 2XL–3XL 4 cm larger (print guide rule).
+                  Size for M–XL. XS–S is 4 cm smaller and 2XL–3XL 4 cm larger (print guide rule); 4XL–5XL print at the 3XL size.
                 </span>
               </div>
             )}

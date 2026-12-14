@@ -6,6 +6,7 @@ import { THEME } from "../../theme/theme";
 import { imageUrl } from "../../utils/imageUrl";
 import { useBackClose } from "../../utils/backClose";
 import reviewService from "../../services/reviewServices"; // ✅ FIXED — was "reviewServices" (typo, no such file)
+import { starCount } from "../../utils/fc2bLow"; // (14 Dec 2026) a rating outside 0-5 used to break the window ("★".repeat(-1))
 
 const REJECTION_REASONS = [
   "SPAM",
@@ -89,7 +90,7 @@ export default function ReviewDetailModal({ review, onClose, onChanged }) {
             </p>
           </div>
           <span style={{ color: THEME.gold, fontSize: 16 }}>
-            {"★".repeat(review.rating)}
+            {"★".repeat(starCount(review.rating))}
           </span>
         </div>
 

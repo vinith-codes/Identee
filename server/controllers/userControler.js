@@ -2,7 +2,7 @@ import asyncHandler from "express-async-handler";
 import { deleteStoredFile } from "../utils/imageStorage.js";
 import generateToken from "../utils/generateToken.js";
 import User from "../models/userModel.js";
-import Product from "../models/productModel.js";
+import Product, { REVIEW_VOTERS_HIDDEN } from "../models/productModel.js";
 import jwt from "jsonwebtoken";
 import OtpChallenge from "../models/otpChallengeModel.js";
 import { deliverOtp } from "../services/otpSender.js";
@@ -14,10 +14,9 @@ import {
   maskIdentifier,
   OTP_TTL_MS,
   RESEND_COOLDOWN_MS,
-  SEND_WINDOW_MS,
-  MAX_SENDS_PER_WINDOW,
   MAX_VERIFY_ATTEMPTS,
 } from "../utils/otp.js";
+import { claimOtpSend, releaseOtpSend, storeOtpCode } from "../utils/scOtpClaim.js";
 import Subscription from "../models/subscriptionModel.js";
 import Order from "../models/orderModel.js";
 import { siteAddress, withScheme } from "../utils/siteAddress.js";
@@ -73,44 +72,27 @@ const requestLoginOtp = asyncHandler(async (req, res) => {
   const { identifier, channel } = parseIdentifier(req, res);
   const now = Date.now();
 
-  let challenge = await OtpChallenge.findOne({ identifier });
-
-  if (challenge) {
-    const sinceLast = now - (challenge.lastSentAt?.getTime() || 0);
-    if (sinceLast < RESEND_COOLDOWN_MS) {
-      const retryAfter = Math.ceil((RESEND_COOLDOWN_MS - sinceLast) / 1000);
-      res.status(429);
-      throw new Error(`Please wait ${retryAfter}s before requesting a new code`);
-    }
-    if (now - challenge.windowStart.getTime() > SEND_WINDOW_MS) {
-      challenge.windowStart = new Date(now);
-      challenge.sendCount = 0;
-    }
-    if (challenge.sendCount >= MAX_SENDS_PER_WINDOW) {
-      res.status(429);
-      throw new Error("Too many codes requested. Please try again in 15 minutes.");
-    }
-  } else {
-    challenge = new OtpChallenge({ identifier, channel, windowStart: new Date(now) });
+  // (14 Dec 2026) the 30-second gap and the 5-per-15-minutes cap are claimed in one database step before sending
+  // (utils/scOtpClaim.js). They were read, the email sent, and only then saved — so many requests at the same moment
+  // all got through and flooded one inbox with codes, and two first-time requests together ended in a 500.
+  const claim = await claimOtpSend(OtpChallenge, { identifier, channel, now });
+  if (!claim.ok) {
+    res.status(429);
+    throw new Error(claim.message);
   }
 
   const code = generateOtp();
 
-  // Deliver first: if sending fails nothing is stored and the user can retry.
+  // Deliver first: if sending fails no code is stored, the claim is given back, and the user can retry.
   try {
     await deliverOtp(channel, identifier, code);
   } catch (err) {
+    await releaseOtpSend(OtpChallenge, { identifier, now, previousSentAt: claim.previousSentAt }).catch(() => {});
     res.status(err.status || 502);
     throw err;
   }
 
-  challenge.channel = channel;
-  challenge.codeHash = hashOtp(identifier, code);
-  challenge.expiresAt = new Date(now + OTP_TTL_MS);
-  challenge.attempts = 0;
-  challenge.lastSentAt = new Date(now);
-  challenge.sendCount += 1;
-  await challenge.save();
+  await storeOtpCode(OtpChallenge, { identifier, channel, codeHash: hashOtp(identifier, code), expiresAt: new Date(now + OTP_TTL_MS) });
 
   res.json({
     message: `Code sent to ${maskIdentifier(identifier, channel)}`,
@@ -325,7 +307,19 @@ const getUserProfile = asyncHandler(async (req, res) => {
 // @desc Update user profile
 // @route PUT /api/users/profile
 // @access Private
+// (14 Dec 2026) The new picture is stored before the profile is checked. A refused save (a state we don't deliver
+// to, a bad address) used to leave that picture on the server for good, so the same request sent again and again
+// filled the disk. Now a save that fails before it is written takes its new picture away again.
 const updateUserProfile = asyncHandler(async (req, res) => {
+  try {
+    await saveProfile(req, res);
+  } catch (err) {
+    if (!res.locals.profileSaved && req.file?.path) await deleteStoredFile(req.file.path); // never throws
+    throw err;
+  }
+});
+
+const saveProfile = async (req, res) => {
   const user = await User.findById(req.user._id);
 
   if (!user) {
@@ -342,7 +336,12 @@ const updateUserProfile = asyncHandler(async (req, res) => {
   // a blank name never replaces a real one (a page that failed to load would send "")
   if (typeof req.body.name === "string" && req.body.name.trim()) user.name = req.body.name;
   user.lastName = req.body.lastName ?? user.lastName;
-  user.gender = req.body.gender ?? user.gender;
+  // (14 Dec 2026) "Prefer not to say" sends an empty gender — that now clears
+  // it (it used to be impossible to remove a gender once saved).
+  if (req.body.gender !== undefined) {
+    const g = String(req.body.gender).trim();
+    user.gender = g === "" ? undefined : g;
+  }
   user.dateOfBirth = req.body.dateOfBirth ?? user.dateOfBirth;
 
   /* ---------- ADDRESSES ---------- */
@@ -418,6 +417,7 @@ const updateUserProfile = asyncHandler(async (req, res) => {
 
   // Save the updated user FIRST
   const updatedUser = await user.save();
+  res.locals.profileSaved = true; // (14 Dec 2026) the new picture is in use from here on
 
   /* ---------- DELETE OLD IMAGE AFTER SUCCESSFUL SAVE ---------- */
   // Only delete old image if:
@@ -445,7 +445,12 @@ const updateUserProfile = asyncHandler(async (req, res) => {
     isDelivery: updatedUser.isDelivery,
     token: generateToken(updatedUser._id),
   });
-});
+};
+
+// (14 Dec 2026) a yes/no tick from the admin page: true/false (or "true"/"false"); anything else = not sent
+export const tickValue = (v) => (v === true || v === "true" ? true : v === false || v === "false" ? false : undefined);
+// full admin access = what the admin-only pages accept (middleware/authMiddleware.js adminOnly)
+export const fullAdmin = (u) => Boolean(u?.isAdmin && !u?.isSeller);
 
 // @desc Update user user
 // @route PUT /api/users/:id
@@ -454,26 +459,53 @@ const updateUserProfile = asyncHandler(async (req, res) => {
 // Admin access is given and taken here (Admin → Customers → Edit). Two rules keep the shop
 // from being locked out: an admin can't take away their own admin access, and the last
 // admin can't be removed.
+// (14 Dec 2026) An admin who is also a seller is refused by every admin-only page (middleware adminOnly), and the
+// website treats them as a seller. Ticking "Seller" on an admin used to be allowed with no warning — on your own
+// account or the only other admin it locked the shop out of its admin pages (only a database edit could undo it).
+// The guard missed `isAdmin: "false"` sent as text too. Now: the ticks are read strictly as yes/no, an account is
+// an admin OR a seller (not both), and "losing full admin access" (by either tick) follows the two rules above.
 const updateUser = asyncHandler(async (req, res) => {
   const user = await User.findById(req.params.id);
 
   if (user) {
-    const losesAdmin = user.isAdmin && req.body.isAdmin === false;
+    const next = {
+      isAdmin: tickValue(req.body.isAdmin) ?? Boolean(user.isAdmin),
+      isSeller: tickValue(req.body.isSeller) ?? Boolean(user.isSeller),
+      isDelivery: tickValue(req.body.isDelivery) ?? Boolean(user.isDelivery),
+      hideUserManagement: tickValue(req.body.hideUserManagement) ?? Boolean(user.hideUserManagement),
+    };
+    if (next.isAdmin && next.isSeller) {
+      res.status(400);
+      throw new Error("Someone can be an admin or a seller, not both. An admin already has full access — untick Seller.");
+    }
+    const losesAdmin = fullAdmin(user) && !fullAdmin(next);
     if (losesAdmin && String(user._id) === String(req.user._id)) {
       res.status(400);
       throw new Error("You can't remove your own admin access. Ask another admin to do it.");
     }
-    if (losesAdmin && (await User.countDocuments({ isAdmin: true })) <= 1) {
+    if (losesAdmin && (await User.countDocuments({ isAdmin: true, isSeller: { $ne: true } })) <= 1) {
       res.status(400);
       throw new Error("This is the only admin. Make someone else an admin first.");
     }
     user.name = req.body.name || user.name;
-    user.email = req.body.email || user.email;
-    user.isAdmin = req.body.isAdmin ?? user.isAdmin;
-    user.isDelivery = req.body.isDelivery ?? user.isDelivery;
-    user.isSeller = req.body.isSeller ?? user.isSeller;
-    user.hideUserManagement =
-      req.body.hideUserManagement ?? user.hideUserManagement;
+    // (14 Dec 2026) the email is checked before it is saved (the model already trims it and puts it in small letters):
+    // anything was accepted as an email, and one already on another account ended in an unexplained 500.
+    if (req.body.email) {
+      const email = String(req.body.email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400);
+        throw new Error("Enter a valid email address.");
+      }
+      if (email !== user.email && (await User.exists({ email, _id: { $ne: user._id } }))) {
+        res.status(409);
+        throw new Error("Another account already uses this email.");
+      }
+      user.email = email;
+    }
+    user.isAdmin = next.isAdmin;
+    user.isDelivery = next.isDelivery;
+    user.isSeller = next.isSeller;
+    user.hideUserManagement = next.hideUserManagement;
 
     const updatedUser = await user.save();
     res.json({
@@ -503,7 +535,8 @@ const updateUser = asyncHandler(async (req, res) => {
 // });
 
 const getUsers = asyncHandler(async (req, res) => {
-  const users = await User.find({}).select("-password");
+  // (14 Dec 2026) admins only now (routes/userRoutes.js); the old login-code field is never sent
+  const users = await User.find({}).select("-password -otp");
 
   const usersWithOrderCount = await Promise.all(
     users.map(async (user) => {
@@ -525,8 +558,8 @@ const getUsers = asyncHandler(async (req, res) => {
 const getUserByID = asyncHandler(async (req, res) => {
   const user = await User.findById(req.params.id).select("-password");
   if (user) {
+    // (14 Dec 2026) the whole customer record (email, phone, addresses) used to be printed to the server log here
     res.json(user);
-    console.log(user);
   } else {
     res.status(404);
     throw new Error("User not found");
@@ -570,8 +603,9 @@ const deleteUser = asyncHandler(async (req, res) => {
 // @access Private
 const toggleFavorite = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const product = await Product.findById(req.params.id);
-  const user = await User.findById(userId).populate("favorites");
+  // (14 Dec 2026) the saved tees come without their reviews' voter ids (helpfulBy / notHelpfulBy)
+  const product = await Product.findById(req.params.id).select(REVIEW_VOTERS_HIDDEN);
+  const user = await User.findById(userId).populate({ path: "favorites", select: REVIEW_VOTERS_HIDDEN });
 
   if (!product) {
     res.status(404);
@@ -608,7 +642,7 @@ const getFavorites = asyncHandler(async (req, res) => {
   // Check if the user exists and populate favorites
   const user = await User.findById(userId)
     .select("favorites")
-    .populate("favorites");
+    .populate({ path: "favorites", select: REVIEW_VOTERS_HIDDEN }); // (14 Dec 2026) no review voter ids
   if (!user) {
     res.status(404);
     throw new Error("User not found");
@@ -620,8 +654,10 @@ const getFavorites = asyncHandler(async (req, res) => {
 // @route GET /api/users/cart
 // @access Private
 const getCart = asyncHandler(async (req, res) => {
+  // (14 Dec 2026) stock per size comes too: the cart page caps + at the stock left (CartPage getMaxStock), but it
+  // never got the stock, so the cap was always 99 and the server refused the extra pieces later.
   const user = await User.findById(req.user._id)
-    .populate("cartItems.product", "brandname images price")
+    .populate("cartItems.product", "brandname images price productdetails.stockBySize")
     .populate("cartItems.customization", "name garmentType color size mockups orderedAt players fromReady fromWall");
   if (!user) {
     res.status(404);
@@ -652,7 +688,13 @@ const teamAddress = async () => withScheme(process.env.ADMIN_URL) || siteAddress
 const addTeamMember = asyncHandler(async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const name = String(req.body.name || "").replace(/\s+/g, " ").trim().slice(0, 80);
-  const role = TEAM_ROLES[req.body.role] ? req.body.role : "admin";
+  // (14 Dec 2026) a missing or misspelt role (e.g. "sellers") used to give full ADMIN access, and "constructor" (a
+  // built-in name every object has) got through too. Now only admin / seller / delivery are accepted.
+  const role = String(req.body.role || "");
+  if (!Object.hasOwn(TEAM_ROLES, role)) {
+    res.status(400);
+    throw new Error("Choose admin, seller or delivery.");
+  }
   const { field, label } = TEAM_ROLES[role];
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     res.status(400);
@@ -664,6 +706,11 @@ const addTeamMember = asyncHandler(async (req, res) => {
     if (user[field]) {
       res.status(400);
       throw new Error(`${user.name || email} is already ${label}.`);
+    }
+    // (14 Dec 2026) an admin who is also a seller loses the admin-only pages (see updateUser) — not made here either
+    if ((role === "seller" && user.isAdmin) || (role === "admin" && user.isSeller)) {
+      res.status(400);
+      throw new Error(`${user.name || email} is ${user.isAdmin ? "an admin" : "a seller"}. Someone can be an admin or a seller, not both — change their access on their Edit page.`);
     }
     user[field] = true;
     await user.save({ validateBeforeSave: false });

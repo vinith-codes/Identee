@@ -1,36 +1,41 @@
 import Order, { LIVE_ORDERS } from "../models/orderModel.js";
 import asyncHandler from "express-async-handler";
-// Helper function to filter data by time
-const filterByTime = (orders, filter) => {
-  const now = new Date();
-  return orders.filter((order) => {
-    const orderDate = new Date(order.createdAt);
-    switch (filter) {
-      case "Day":
-        return orderDate.toDateString() === now.toDateString(); // Same day
-      case "Week":
-        const oneWeekAgo = new Date(now.setDate(now.getDate() - 7));
-        return orderDate >= oneWeekAgo;
-      case "Month":
-        return (
-          orderDate.getMonth() === now.getMonth() &&
-          orderDate.getFullYear() === now.getFullYear()
-        ); // Same month and year
-      case "Year":
-        return orderDate.getFullYear() === now.getFullYear(); // Same year
-      default:
-        return true; // No filter
-    }
-  });
+import { EARNED } from "../utils/sbOrderMoney.js";
+
+// (14 Dec 2026) The start of the chosen period (Day / Week / Month / Year), worked out ONCE; null = all time.
+// "Week" used to move the shared date back 7 more days for every order it checked (now.setDate inside the filter),
+// so with 50 orders the 50th was compared with a date 350 days back and "this week" took in months of old orders.
+export const periodStart = (filter, now = new Date()) => {
+  switch (filter) {
+    case "Day":
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    case "Week":
+      return new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    case "Month":
+      return new Date(now.getFullYear(), now.getMonth(), 1);
+    case "Year":
+      return new Date(now.getFullYear(), 0, 1);
+    default:
+      return null;
+  }
 };
+
+// the period's orders, picked by the database (it used to load every order ever made and filter them here)
+export const periodQuery = (filter, extra = {}, now = new Date()) => {
+  const since = periodStart(filter, now);
+  return { ...LIVE_ORDERS, ...extra, ...(since ? { createdAt: { $gte: since } } : {}) };
+};
+
+// (14 Dec 2026) Sales and revenue: money the shop keeps — not cancelled/refunded or returned orders (they used to
+// count), and not an online order that was never paid. Cash on delivery counts before it is paid, as before.
+export const SOLD = Object.freeze({ ...EARNED, $or: [{ isPaid: true }, { paymentMethod: "COD" }] });
 
 // @desc Get sales data
 // @route GET /api/dashboard/sales
 // @access Private/Admin
 const getSalesData = asyncHandler(async (req, res) => {
   const { filter } = req.query;
-  const orders = await Order.find(LIVE_ORDERS);
-  const filteredOrders = filterByTime(orders, filter);
+  const filteredOrders = await Order.find(periodQuery(filter, SOLD));
 
   const salesData = filteredOrders.map((order) => ({
     label: new Date(order.createdAt).toLocaleDateString(),
@@ -45,8 +50,7 @@ const getSalesData = asyncHandler(async (req, res) => {
 // @access Private/Admin
 const getRevenueData = asyncHandler(async (req, res) => {
   const { filter } = req.query;
-  const orders = await Order.find(LIVE_ORDERS);
-  const filteredOrders = filterByTime(orders, filter);
+  const filteredOrders = await Order.find(periodQuery(filter, SOLD));
 
   const revenueData = filteredOrders.map((order) => ({
     label: new Date(order.createdAt).toLocaleDateString(),
@@ -61,9 +65,7 @@ const getRevenueData = asyncHandler(async (req, res) => {
 // @access Private/Admin
 const getTotalOrders = asyncHandler(async (req, res) => {
   const { filter } = req.query;
-  const orders = await Order.find(LIVE_ORDERS);
-  const filteredOrders = filterByTime(orders, filter);
-  const totalOrdersCount = filteredOrders.length;
+  const totalOrdersCount = await Order.countDocuments(periodQuery(filter)); // every order placed in the period
   res.json(totalOrdersCount);
 });
 // @desc Get latest orders
@@ -108,9 +110,12 @@ const getLatestOrders = asyncHandler(async (req, res) => {
     .populate("user", "name email createdAt")
     .populate({
       path: "orderItems.product",
-      select: "name images price",
+      select: "brandname images price",
     });
 
+  // (14 Dec 2026) the fields below are the order's real ones: it used to read item.quantity (the order has qty),
+  // product.name (products have brandname; designs have no product at all) and isDelivered/isPacked/... (orders
+  // have orderStatus), so every order showed "Ordered", no quantity and "Deleted Product"
   const latestOrders = orders.map((order) => ({
     _id: order._id,
     customerName: order.user?.name || "Unknown",
@@ -121,10 +126,10 @@ const getLatestOrders = asyncHandler(async (req, res) => {
       : "N/A",
     paidAt: order.paidAt ? new Date(order.paidAt).toLocaleDateString() : "N/A",
     orderItems: order.orderItems.map((item) => ({
-      productName: item.product?.name || "Deleted Product",
-      productImage: item.product?.images || [],
-      productPrice: item.product?.price || 0,
-      quantity: item.quantity,
+      productName: item.name || item.product?.brandname || "Deleted Product",
+      productImage: item.product?.images?.length ? item.product.images : item.image ? [item.image] : [],
+      productPrice: item.qty > 0 ? Math.round((item.price / item.qty) * 100) / 100 : item.price || 0,
+      quantity: item.qty,
       productId: item.product?._id || null,
     })),
   }));
@@ -132,19 +137,18 @@ const getLatestOrders = asyncHandler(async (req, res) => {
   res.json(latestOrders);
 });
 
-const getOrderStatus = (order) => {
-  if (order.isReturned) {
-    return { label: "Returned", color: "red" };
-  } else if (order.isDelivered) {
-    return { label: "Delivered", color: "green" };
-  } else if (order.isPacked) {
-    return { label: "Packed", color: "orange" };
-  } else if (order.isAcceptedByDelivery) {
-    return { label: "Shipped", color: "blue" };
-  } else {
-    return { label: "Ordered", color: "gray" };
-  }
+// (14 Dec 2026) from orderStatus (see getLatestOrders)
+const STATUS_LABELS = {
+  CREATED: { label: "Ordered", color: "gray" },
+  CONFIRMED: { label: "Confirmed", color: "gray" },
+  PACKED: { label: "Packed", color: "orange" },
+  OUT_FOR_DELIVERY: { label: "Shipped", color: "blue" },
+  DELIVERED: { label: "Delivered", color: "green" },
+  RETURN_APPROVED: { label: "Return approved", color: "red" },
+  RETURN_COMPLETED: { label: "Returned", color: "red" },
+  CANCELLED: { label: "Cancelled", color: "red" },
 };
+export const getOrderStatus = (order) => STATUS_LABELS[order?.orderStatus] || STATUS_LABELS.CREATED;
 
 const getTopCustomers = asyncHandler(async (req, res) => {
   const topCustomers = await Order.aggregate([

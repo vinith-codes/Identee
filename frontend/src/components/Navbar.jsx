@@ -1,6 +1,6 @@
 // components/Navbar.jsx
 import { useState, useEffect, useMemo } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import logo from "../assets/identee-logo.png"; // adjust path
 import { useBrandLogo } from "../utils/brandLogo";
@@ -17,7 +17,7 @@ import NotifyStrip from "./NotifyStrip";
 import TestModeBand from "./TestModeBand";
 import { imageUrl } from "../utils/imageUrl";
 import { useBackClose } from "../utils/backClose";
-import { forgetDesignRoom } from "../studio/chatStore";
+import { signOutOfShop } from "../utils/signOut";
 
 
 const slugify = (s) => s.toLowerCase().replace(/\s+/g, "-");
@@ -63,7 +63,6 @@ export default function Navbar() {
   const [mobileProductsOpen, setMobileProductsOpen] = useState(false);
   const [mobileItemOpen, setMobileItemOpen] = useState(null); // which sub-item's subcategories are expanded (mobile)
   const [user, setUser] = useState(getUserInfo());
-  const navigate = useNavigate();
   const dispatch = useDispatch();
   const { activeOffer } = useSelector((s) => s.banner);
   const { favorites, cartItems } = useSelector((s) => s.cartWishlist);
@@ -158,10 +157,9 @@ export default function Navbar() {
   }, [productCategoryItems, shopOpen, wallOpen]);
 
   const handleLogout = () => {
-    localStorage.removeItem("userInfo");
-    forgetDesignRoom(); // (13 Nov 2026) the design room and chats left in this browser go too: the next person sees none of it
-    setUser(null);
-    navigate("/");
+    // (14 Dec 2026) the login, design room, chats and checkout's remembered address all go, and the page loads afresh:
+    // the app's own memory used to keep the old login until a reload (utils/signOut.js)
+    signOutOfShop("/");
   };
 
   const initial = getInitial(user);
@@ -298,13 +296,16 @@ export default function Navbar() {
               color: THEME.ink,
             }}
           >
-            <button
+            {/* (14 Dec 2026) The search icon used to be a button that did nothing. It now opens Shop your IDENTEE's
+                "Tell us what you're looking for" box (ShopAsk), and shows only while that shop is open. */}
+            {shopOpen && (
+            <Link
+              to={`${SHOPS.shop.to}#ask`}
               aria-label="Search"
               data-tooltip="Search"
               className="navbar-icon"
+              onClick={() => setMobileOpen(false)}
               style={{
-                background: "none",
-                border: "none",
                 cursor: "pointer",
                 color: THEME.ink,
                 padding: 0,
@@ -322,7 +323,8 @@ export default function Navbar() {
                 <circle cx="11" cy="11" r="8" />
                 <line x1="17" y1="17" x2="23" y2="23" />
               </svg>
-            </button>
+            </Link>
+            )}
 
             {/* Account icon */}
             <Link
@@ -665,7 +667,10 @@ export default function Navbar() {
             }}
           >
             {NAV_LINKS.map((link) => {
-              if (link.subLinks) {
+              // (14 Dec 2026) An empty list ([] while the shop is closed or has no collections) used to count too, so
+              // on phones "Shop your IDENTEE" was only a +/- button saying "No categories yet." and never opened the
+              // shop (or its Coming soon page). With no collections it is now a plain link.
+              if (link.subLinks?.length > 0) {
                 return (
                   <div key={link.to}>
                     <button
@@ -693,17 +698,6 @@ export default function Navbar() {
 
                     {mobileProductsOpen && (
                       <div style={{ paddingLeft: 12, marginBottom: 8 }}>
-                        {link.subLinks.length === 0 && (
-                          <p
-                            style={{
-                              fontSize: 13,
-                              color: THEME.muted,
-                              padding: "10px 0",
-                            }}
-                          >
-                            No categories yet.
-                          </p>
-                        )}
                         {link.subLinks.map((group) => (
                           <div
                             key={group.category}
@@ -887,10 +881,9 @@ export default function Navbar() {
               </Link>
             ) : (
               <button
-                onClick={() => {
-                  handleLogout();
-                  setMobileOpen(false);
-                }}
+                // (14 Dec 2026) the menu is NOT closed first: closing it steps the browser history back (the Back-button
+                // rule), and that step cancelled sign-out's page load. The fresh page has no menu open anyway.
+                onClick={handleLogout}
                 style={{
                   background: "none",
                   border: "none",

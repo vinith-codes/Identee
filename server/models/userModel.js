@@ -74,10 +74,11 @@ const userSchema = mongoose.Schema(
     profilePicture: { type: String, default: "" },
     lastName: { type: String, default: "" },
     dateOfBirth: { type: Date, default: null },
+    // (14 Dec 2026) No default any more: every new customer used to be saved as
+    // "Male". Empty ("Prefer not to say") is allowed. Stored values stay as they are.
     gender: {
       type: String,
-      enum: ["Male", "Female", "Other"],
-      default: "Male",
+      enum: ["Male", "Female", "Other", ""],
     },
     addresses: [
       {

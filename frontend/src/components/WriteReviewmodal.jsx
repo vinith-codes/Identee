@@ -110,6 +110,9 @@ export default function WriteReviewModal({
       setImages([]);
       setError("");
       setSuccess(false);
+      // (14 Dec 2026) The "Discard what you've written?" bar used to stay set, so after a Discard the next
+      // (empty) review window opened with the warning already showing.
+      setAskClose(false);
     }
   }, [open, productId, orderId]);
 
@@ -191,7 +194,7 @@ export default function WriteReviewModal({
         {askClose && (
           <div role="alertdialog" aria-label="Discard your review?" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 12px", marginBottom: 14, borderRadius: 10, background: THEME.goldBg, border: `1px solid ${THEME.goldBorder}`, fontSize: 13.5 }}>
             <span style={{ flex: 1, minWidth: 0 }}>Discard what you’ve written?</span>
-            <button type="button" onClick={onClose} style={{ border: 0, borderRadius: 999, padding: "6px 14px", background: THEME.danger, color: "#fff", fontWeight: 700, cursor: "pointer" }}>Discard</button>
+            <button type="button" onClick={() => { setAskClose(false); onClose(); }} style={{ border: 0, borderRadius: 999, padding: "6px 14px", background: THEME.danger, color: "#fff", fontWeight: 700, cursor: "pointer" }}>Discard</button>
             <button type="button" onClick={() => setAskClose(false)} style={{ borderRadius: 999, padding: "6px 14px", border: `1px solid ${THEME.border}`, background: "#fff", color: THEME.text, fontWeight: 600, cursor: "pointer" }}>Keep writing</button>
           </div>
         )}

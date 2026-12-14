@@ -99,6 +99,14 @@ const subjectAndArea = (t, areas) => {
 // what an idea is kept as while it waits (Improve / Use my own words / Change my idea)
 const ideaOf = (said) => ({ subject: said.subject, areaKey: said.areaKey, ...(said.multi ? { multi: true } : {}), improved: null });
 
+// (14 Dec 2026) Typed lines that read as a list of people's names (a names-only tee: no number on it): short lines with
+// none of the words of a request ("make the name gold", "move it up").
+const REQUEST_WORDS = /\b(make|move|change|put|add|remove|delete|take|turn|set|use|show|bigger|smaller|larger|colou?r|gold|silver|font|text|name|logo|picture|photo|image|design|print|front|back|sleeve|up|down|left|right|please|can|could|would|want|need|should|the|it|is|are|to|of|on|in|my|me|this|that|with|more|less|bit)\b/i;
+export function looksLikeNames(text) {
+  const lines = String(text || "").split(/[\n;]+/).map((s) => s.trim()).filter(Boolean);
+  return lines.length > 0 && lines.every((line) => line.split(/[\s,]+/).filter(Boolean).length <= 6 && !REQUEST_WORDS.test(line));
+}
+
 export const bot = (text) => ({ from: "bot", text });
 export const chips = (list) => ({ chips: list });
 const AFTER_DESIGNS = ["Make more", "Something else"];
@@ -248,7 +256,9 @@ export function replyTo(text, ctx, st, { tapped = false } = {}) {
   const list = tapped ? [] : parsePlayers(t, ctx.sizes, ctx.sizeNow);
   // a name and a number each — or only names when the tee has a name but no number (office / event layouts)
   const namesOnly = ctx.roles?.name && !ctx.roles?.number;
-  if (list.length >= 2 && list.every((p) => p.name && (p.number || namesOnly))) {
+  // (14 Dec 2026) a list with a number on every line is a team list as before; names alone only when the words look
+  // like a list of names: any two lines used to pass, so "make the name gold" + "move it up" added two tees
+  if (list.length >= 2 && (list.every((p) => p.name && p.number) || (namesOnly && list.every((p) => p.name) && looksLikeNames(t)))) {
     if (!ctx.hasRoles) {
       return done([bot("That looks like a team list. First the tee needs a place for the name and the number: start with the Team jersey layout, then send me the list again."), orOut(["Team jersey"])]);
     }

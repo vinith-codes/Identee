@@ -1,13 +1,17 @@
 import asyncHandler from "express-async-handler";
 import Offer from "../models/OfferModel.js";
 
+// (14 Dec 2026) a coupon code as text, trimmed and in capitals ("" when none) — a missing code used to crash
+// `.toUpperCase()` with a 500
+export const cleanCode = (code) => (typeof code === "string" ? code.trim().toUpperCase() : "");
+
 const getOfferByCouponCode = asyncHandler(async (req, res) => {
-  const { couponCode } = req.params;
+  const couponCode = cleanCode(req.params.couponCode);
   const userId = req.user._id; // 🔥 important
 
-  const offer = await Offer.findOne({
-    code: couponCode.toUpperCase(),
-  });
+  const offer = couponCode && (await Offer.findOne({
+    code: couponCode,
+  }));
 
   if (!offer) {
     res.status(404);
@@ -45,10 +49,15 @@ const getOfferByCouponCode = asyncHandler(async (req, res) => {
 });
 
 const createOffer = asyncHandler(async (req, res) => {
-  const { code, offerPercentage, startDate, expiryDate, maxUsage, onePerCustomer, showOnSite } = req.body;
+  const { offerPercentage, startDate, expiryDate, maxUsage, onePerCustomer, showOnSite } = req.body;
+  const code = cleanCode(req.body.code); // (14 Dec 2026) see cleanCode
+  if (!code) {
+    res.status(400);
+    throw new Error("Enter a coupon code");
+  }
 
   const existingOffer = await Offer.findOne({
-    code: code.toUpperCase(),
+    code,
   });
 
   if (existingOffer) {
@@ -57,7 +66,7 @@ const createOffer = asyncHandler(async (req, res) => {
   }
 
   const offer = await Offer.create({
-    code: code.toUpperCase(),
+    code,
     offerPercentage,
     startDate,
     expiryDate,
@@ -80,7 +89,7 @@ const updateOffer = asyncHandler(async (req, res) => {
     throw new Error("Offer not found");
   }
 
-  if (code) offer.code = code.toUpperCase();
+  if (cleanCode(code)) offer.code = cleanCode(code); // (14 Dec 2026) text only, trimmed
   if (offerPercentage !== undefined) offer.offerPercentage = offerPercentage;
   if (startDate) offer.startDate = startDate;
   if (expiryDate) offer.expiryDate = expiryDate;

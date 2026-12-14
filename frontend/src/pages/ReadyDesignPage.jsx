@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import readyDesignService from "../services/readyDesignService";
+import { copyToChange } from "../services/fc2ReadyCopy";
 import customizationService from "../services/customizationService";
 import { fetchCart } from "../redux/slices/cartWishlistSlice";
 import PriceTag from "../components/PriceTag";
@@ -195,12 +196,15 @@ export default function ReadyDesignPage() {
   const chart = (size) => design.sizeChart.find((r) => r.size === size);
 
   // the customer's own copy (login needed: it is kept in their account)
-  const myCopy = async () => {
+  // (14 Dec 2026) "Add to cart" / "Buy now" used to get back the copy changed in "Customize this tee" (their photo, new
+  // words), so a different tee from the one shown was ordered. Now the cart and Buy now get a copy still exactly as
+  // shown; changing it (forChange) goes back to the copy they were changing.
+  const myCopy = async (forChange = false) => {
     if (!token()) {
       navigate("/login", { state: { from: location.pathname } });
       return null;
     }
-    return readyDesignService.copy(design.slug, picked.slug);
+    return forChange ? copyToChange(design.slug, picked.slug) : readyDesignService.copy(design.slug, picked.slug);
   };
   const run = async (label, fn) => {
     setBusy(label);
@@ -237,13 +241,13 @@ export default function ReadyDesignPage() {
     });
   const changeIt = () =>
     run("change", async () => {
-      const copy = await myCopy();
+      const copy = await myCopy(true);
       if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`);
     });
   // "Put my photo on it": their copy, with the trend's assistant asking for the photo (DesignRoomPage startTrend)
   const photoIt = () =>
     run("photo", async () => {
-      const copy = await myCopy();
+      const copy = await myCopy(true);
       if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`, { state: { trend: { key: trend.key, name: trend.name, colours: trend.colours || [] } } });
     });
   const ownTee = isOwnTee(design);

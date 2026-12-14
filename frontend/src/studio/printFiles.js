@@ -729,6 +729,10 @@ export async function buildPrintPack(pack, onStep = () => {}) {
         const drawn = f.player ? playerElements(els, f.player, cmToPx(w), cmToPx(h)) : els;
         const base = `${n}-${safe(area.label)}_${who}`;
         let name = `${base}.ai`;
+        // (14 Dec 2026) the elements as they really print, for TOP and SIDE: a print-ready picture is its ready copy (with
+        // knock-out, dropped specks and fixed shape), not the original. TOP used to be measured on the original, so a
+        // black top part knocked out of a black-tee print gave a TOP centimetres above the first ink on the film.
+        let inked = drawn;
         tick(done, total, `Drawing ${area.label} (${f.player ? playerLabel(f.player) : f.sizes.join(", ")}) for “${title}”…`);
         // the print as a .ai (a PDF inside, which Illustrator opens): words as shapes, print-ready pictures at 600 DPI
         // with their vector edge, everything else as pixels. If it can't be made, a PNG is the print file instead.
@@ -764,6 +768,11 @@ export async function buildPrintPack(pack, onStep = () => {}) {
             if (st.thinPct >= 5) checks.push(`${at}: ${st.thinPct}% of the ink is thinner than 0.3 mm — fine lines; check they held after pressing.`);
             else if (st.thinPct >= 1) sheet.push(`  ${at}: ${st.thinPct}% of the ink is thinner than 0.3 mm (fine lines).`);
           }
+          // the pictures that went into the .ai as print-ready ones, measured as their ready copy (the others print as the original)
+          if (pictures.size) {
+            const asPrinted = drawn.map((e) => (e.type === "image" && e.printFile?.key && !pictures.has(String(e.id)) ? { ...e, printFile: undefined } : e));
+            inked = await withReadyPictures(asPrinted, cmToPx(w)).then((s) => s.elements, () => drawn); // (the .ai is made: never fall into the PNG path from here)
+          }
         } catch (err) {
           console.error("[print files] PDF:", err);
           checks.push(`${n} ${area.label} (${f.sizes.join(", ")}): the .ai couldn't be made (${String(err?.message || err).slice(0, 120)}), so this print is a PNG (300 DPI) instead.`);
@@ -773,10 +782,12 @@ export async function buildPrintPack(pack, onStep = () => {}) {
           if (swap.missed) checks.push(`${n} ${area.label} (${f.sizes.join(", ")}): ${swap.missed === 1 ? "a print-ready picture" : `${swap.missed} print-ready pictures`} couldn't be fetched, so the PNG has the plain picture.`);
           folder.file(name, await renderPrintFile(swap.elements, f.cm));
           files.push(name);
+          inked = swap.elements;
         }
         done += 1;
-        const box = inkBoxOf(drawn, f.cm);
-        for (const size of f.sizes) rows.push({ n, size, player: f.player || null, label: area.label, spot: box ? artworkSpot(area, size, box, f.cm) : null, file: name, area, cm: f.cm, box, drawn });
+        // (14 Dec 2026) measured on what prints (see `inked`); the job card's tee map draws the same, so its box sits on the ink
+        const box = inkBoxOf(inked, f.cm);
+        for (const size of f.sizes) rows.push({ n, size, player: f.player || null, label: area.label, spot: box ? artworkSpot(area, size, box, f.cm) : null, file: name, area, cm: f.cm, box, drawn: inked });
         // a print in a free place (14 Nov 2026): where it goes, in words, on the order sheet — one line per print and
         // place (the sizes of one file usually share it). Print areas have no such line, so older sheets stay the same.
         if (area.spot && box) sheet.push(...spotSheetLines(n, area.label, f.sizes, (size) => artworkSpot(area, size, box, f.cm), f.player ? playerLabel(f.player) : ""));

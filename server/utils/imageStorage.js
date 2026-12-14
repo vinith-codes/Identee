@@ -42,11 +42,25 @@ const EXT = {
   "image/png": ".png",
   "image/webp": ".webp",
   "image/avif": ".avif",
+  "image/jfif": ".jpg",
   "image/gif": ".gif",
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov",
+  "video/avi": ".avi",
+  "video/x-msvideo": ".avi",
+  "video/x-matroska": ".mkv",
   "application/pdf": ".pdf",
+};
+
+// (14 Dec 2026) A stored file's ending comes from its type, or from a short list of safe endings — never straight from
+// the name the browser sent. A customer could upload a "picture" named x.html (sent as an allowed video type) and it
+// was kept as .html on our server, opening as a web page from backend.identee.co.in. Anything else is kept as .bin
+// (a plain download).
+const SAFE_ENDINGS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".mp4", ".webm", ".mov", ".avi", ".mkv", ".pdf", ".zip"]);
+export const safeExt = (name = "") => {
+  const ext = path.extname(String(name)).toLowerCase();
+  return SAFE_ENDINGS.has(ext) ? ext : ".bin";
 };
 
 // Cloudinary keeps PDFs as "raw" files (image-type PDFs are blocked on
@@ -70,7 +84,7 @@ const safeFolder = (folder) => {
  * @returns {Promise<{url: string, publicId: string}>}   url: a Cloudinary address, or "/uploads/<folder>/<file>"
  */
 export const uploadFile = async (buffer, mimetype, folder, originalname = "") => {
-  const ext = EXT[mimetype] || path.extname(originalname).toLowerCase() || ".bin";
+  const ext = EXT[mimetype] || safeExt(originalname);
 
   if (usingCloudinary()) {
     const resource_type = resourceTypeFor(mimetype);
@@ -137,6 +151,38 @@ export const localFilePath = (url) => {
   return rel ? path.join(UPLOADS_DIR, rel) : null;
 };
 
+// (14 Dec 2026) "/uploads/<folder>/<file>" (or "uploads/…") as this server stores them: plain characters, and no part
+// of the path starting with a dot. The old check (/^\/?uploads\/[\w\-./]+$/) let "uploads/../api/…" through, so a
+// design or an AI request could name any address on the server as "our picture".
+export const isLocalUploadPath = (url) => {
+  const s = String(url || "");
+  return /^\/?uploads\/[\w\-./]+$/.test(s) && !s.includes("//") && !/(^|\/)\./.test(s.replace(/^\/?uploads\//, ""));
+};
+
+// (14 Dec 2026) One of our own "/uploads/…" pictures, read straight from this server's disk: { data, mime }, or null
+// when it is not one of ours or is not on the disk. The AI and print code used to fetch it over the web from an
+// address built from the request's Host header — which the visitor sends, so the server could be made to fetch
+// from anywhere.
+export const readLocalUpload = async (url) => {
+  if (!isLocalUploadPath(url)) return null;
+  const file = localFilePath(url);
+  if (!file) return null;
+  try {
+    return { data: await fs.promises.readFile(file), mime: mimeFromName(file) };
+  } catch (err) {
+    if (err?.code === "ENOENT" || err?.code === "EISDIR") return null;
+    throw err;
+  }
+};
+
+// (14 Dec 2026) the small copies of ONE stored file (utils/uploadsServer.js keeps them as
+// uploads/.sizes/<folder>/<file>.w<width>.webp). Deleting a file used to remove the whole .sizes/<folder> — every
+// design's and shop tee's thumbnails at once — and the next shop pages had to make hundreds of them again.
+export const smallCopyNames = (names, file) => {
+  const base = path.basename(String(file || ""));
+  return (names || []).filter((n) => n.startsWith(`${base}.w`) && /^\.w\d+\.webp$/.test(n.slice(base.length)));
+};
+
 /**
  * Deletes a stored file. Accepts a Cloudinary URL, a local "/uploads/..." or
  * "uploads/..." path, or a { url, publicId } object. Best effort — never throws.
@@ -160,8 +206,10 @@ export const deleteStoredFile = async (fileOrUrl) => {
     const rel = localRelPath(url);
     if (rel) {
       await fs.promises.rm(path.join(UPLOADS_DIR, rel), { force: true });
-      // and its small copies (utils/uploadsServer.js keeps them under uploads/.sizes/)
-      await fs.promises.rm(path.join(UPLOADS_DIR, ".sizes", path.dirname(rel)), { recursive: true, force: true }).catch(() => {});
+      // and its small copies (utils/uploadsServer.js keeps them under uploads/.sizes/) — only this file's (14 Dec 2026)
+      const sizes = path.join(UPLOADS_DIR, ".sizes", path.dirname(rel));
+      const names = await fs.promises.readdir(sizes).catch(() => []);
+      await Promise.all(smallCopyNames(names, rel).map((n) => fs.promises.rm(path.join(sizes, n), { force: true }).catch(() => {})));
     }
   } catch (err) {
     console.error("[files] delete failed:", err.message);

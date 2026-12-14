@@ -53,11 +53,31 @@ export default function ListShopTees({ onMade, busy = false, onBusy }) {
       const list = readTeeList(await listFile[0].text(), pictures.map((f) => f.name));
       if (list.problems.length) return setState({ making: false, done: 0, total: 0, failed: list.problems, note: "The list needs fixing first — nothing was made." });
       const [setup, designs] = await Promise.all([studioService.getSetup(), studioService.listDesigns()]);
-      const { todo, made, skipped } = teesToMake(list, setup.garments || [], designs);
-      if (!todo.length) return setState({ making: false, done: 0, total: 0, failed: skipped, note: `All ${made} ${list.prefix} shop tees are already made.` });
+      // (14 Dec 2026) `publish`: tees saved before but never put in the shop (their publish failed) — they are put in
+      // the shop now instead of being made again. They used to be ignored (teesToMake returned them, nobody used them).
+      const { todo, made, skipped, publish } = teesToMake(list, setup.garments || [], designs);
+      if (!todo.length && !publish.length) return setState({ making: false, done: 0, total: 0, failed: skipped, note: `All ${made} ${list.prefix} shop tees are already made.` });
       const shots = todo.reduce((n, t) => n + t.colours.length, 0);
-      const words = `Make ${todo.length} ${list.prefix} shop tee${todo.length === 1 ? "" : "s"} (${shots} sets of pictures${made ? `, ${made} already made` : ""})? Each one goes into Shop your IDENTEE straight away. Keep this page open — about ${Math.max(1, Math.round((shots * 8) / 60))} minutes.`;
+      const toShop = publish.length ? `${publish.length} tee${publish.length === 1 ? " that was" : "s that were"} saved but not in the shop yet will be put in the shop.` : "";
+      const words = todo.length
+        ? `Make ${todo.length} ${list.prefix} shop tee${todo.length === 1 ? "" : "s"} (${shots} sets of pictures${made ? `, ${made} already made` : ""})? Each one goes into Shop your IDENTEE straight away.${toShop ? ` Also, ${toShop}` : ""} Keep this page open — about ${Math.max(1, Math.round((shots * 8) / 60))} minutes.`
+        : `Nothing new to make (${made} already made). ${toShop} Go ahead?`;
       if (!window.confirm(words)) return setState(null);
+
+      const failed = [...skipped];
+      let published = 0;
+      for (const t of publish) {
+        if (stop.current) break;
+        setState({ making: true, done: 0, total: todo.length, failed, note: `Putting “${t.name}” — ${t.garment.label} in the shop…` });
+        try {
+          await studioService.publish(t.design._id);
+          published += 1;
+        } catch (err) {
+          // 409: the saved tee is missing something the shop needs (most often its pictures)
+          const missing = err?.response?.status === 409 ? " — open it in the Design Studio, finish it and publish it there" : "";
+          failed.push(`${t.name} (${t.garment.label}) not put in the shop: ${why(err)}${missing}`);
+        }
+      }
 
       // each picture the tees use, uploaded once (full size)
       const byName = new Map(pictures.map((f) => [f.name.toLowerCase(), f]));
@@ -71,7 +91,6 @@ export default function ListShopTees({ onMade, busy = false, onBusy }) {
       }
 
       const where = new Map();
-      const failed = [...skipped];
       let done = 0;
       for (const t of todo) {
         if (stop.current) break;
@@ -110,9 +129,11 @@ export default function ListShopTees({ onMade, busy = false, onBusy }) {
           failed.push(`${t.name} (${t.garment.label}): ${why(err)}`);
         }
       }
-      setState({ making: false, done, total: todo.length, failed, note: stop.current ? `Stopped. ${done} made — pick the same files again to make the rest.` : `${done} of ${todo.length} ${list.prefix} shop tees made and in the shop.` });
+      const putIn = publish.length ? ` ${published} of ${publish.length} saved tee${publish.length === 1 ? "" : "s"} put in the shop.` : "";
+      setState({ making: false, done, total: todo.length, failed, note: !todo.length ? putIn.trim() : (stop.current ? `Stopped. ${done} made — pick the same files again to make the rest.` : `${done} of ${todo.length} ${list.prefix} shop tees made and in the shop.`) + putIn });
       if (done) toast.success(`${done} ${list.prefix} shop tee${done === 1 ? "" : "s"} made.`);
-      if (done) onMade?.();
+      if (published) toast.success(`${published} saved tee${published === 1 ? "" : "s"} put in the shop.`);
+      if (done || published) onMade?.();
     } catch (err) {
       setState((s) => ({ making: false, done: s?.done || 0, total: s?.total || 0, failed: [...(s?.failed || []), why(err)], note: "Stopped by a problem." }));
     } finally {

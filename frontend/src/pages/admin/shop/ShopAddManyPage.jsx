@@ -41,6 +41,16 @@ export default function ShopAddManyPage() {
   const [over, setOver] = useState(false);
   const input = useRef(null);
   const previews = useRef(new Set());
+  // (14 Dec 2026) dropping a second batch while the first was still being read lost one batch (each built on the list
+  // as it was when its drop started), and a rename typed meanwhile was undone. Now one batch is read at a time, and it
+  // is added to the list as it is when the reading ends.
+  const readingRef = useRef(false);
+  const rowsRef = useRef(rows);
+  const looseRef = useRef(loose);
+  useEffect(() => {
+    rowsRef.current = rows;
+    looseRef.current = loose;
+  });
 
   useEffect(() => {
     Promise.all([studioService.getSetup(), studioService.listDesigns()])
@@ -70,6 +80,11 @@ export default function ShopAddManyPage() {
   const addFiles = async (fileList) => {
     const files = [...fileList];
     if (!files.length || making) return;
+    if (readingRef.current) {
+      setRefused((cur) => [...cur, `Still reading the last pictures — ${files.length === 1 ? "drop this one" : `drop these ${files.length}`} again when it is done.`]);
+      return;
+    }
+    readingRef.current = true;
     const room = MAX_FILES - rows.reduce((n, r) => n + (r.front ? 1 : 0) + (r.back ? 1 : 0) + (r.sleeve ? 1 : 0), 0) - loose.length;
     const bad = files.length > room ? [`Only ${MAX_FILES} pictures at a time — ${files.length - Math.max(0, room)} were left out. Make these first, then add the rest.`] : [];
     setReading(true);
@@ -84,8 +99,8 @@ export default function ShopAddManyPage() {
       }
     }
     const paired = pairPictures(pics);
-    const nextRows = rows.map((r) => ({ ...r }));
-    const nextLoose = [...loose, ...paired.loose.map((pic) => ({ id: newId(), pic }))];
+    const nextRows = rowsRef.current.map((r) => ({ ...r })); // (14 Dec 2026) the list as it is now, renames included
+    const nextLoose = [...looseRef.current, ...paired.loose.map((pic) => ({ id: newId(), pic }))];
     for (const p of paired.rows) {
       const same = nextRows.find((r) => r.name.trim().toLowerCase() === p.name.toLowerCase());
       if (!same) {
@@ -100,8 +115,11 @@ export default function ShopAddManyPage() {
     }
     setRows(nextRows);
     setLoose(nextLoose);
+    rowsRef.current = nextRows;
+    looseRef.current = nextLoose;
     setRefused((cur) => [...cur, ...bad]);
     setReading(false);
+    readingRef.current = false;
   };
   const onDrop = (e) => {
     e.preventDefault();

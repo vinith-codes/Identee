@@ -6,6 +6,7 @@ import orderService from "../services/orderService";
 import reviewService from "../services/reviewServices";
 import WriteReviewModal from "../components/WriteReviewmodal"; // (exact file name, for Linux)
 import { imageUrl } from "../utils/imageUrl";
+import { orderPaymentSummary } from "../utils/fc2aPageHelpers";
 import DesignPreview from "../components/DesignPreview";
 
 
@@ -152,6 +153,7 @@ export default function OrderSuccessPage() {
     .filter(Boolean)
     .join(", ");
 
+  const summary = orderPaymentSummary(order); // the Payment Summary's rows (utils/fc2aPageHelpers.js)
   const isDelivered = order.orderStatus === "DELIVERED";
   const banner = STATUS_BANNER[order.orderStatus] || STATUS_BANNER.CREATED;
 
@@ -429,13 +431,17 @@ export default function OrderSuccessPage() {
 
         {/* Price breakdown */}
         <Section title="Payment Summary">
+          {/* (14 Dec 2026) an "Items" row first, and on GST-inclusive orders the tax is shown as what the price
+              includes — the rows (CGST, SGST, shipping) used to not add up to the grand total (₹699 tee + ₹100
+              shipping showed CGST ₹16.64, SGST ₹16.64, Shipping ₹100, Total ₹799) */}
+          <Row label={summary.taxIncluded ? "Items (incl. GST)" : "Items"} value={summary.items} />
           {/* another state than the business's: the GST is IGST */}
           {order.igstPrice > 0 ? (
-            <Row label="IGST" value={order.igstPrice} />
+            <Row label={summary.taxIncluded ? "includes IGST" : "IGST"} value={order.igstPrice} sub={summary.taxIncluded} />
           ) : (
             <>
-              <Row label="CGST" value={order.cgstPrice} />
-              <Row label="SGST" value={order.sgstPrice} />
+              <Row label={summary.taxIncluded ? "includes CGST" : "CGST"} value={order.cgstPrice} sub={summary.taxIncluded} />
+              <Row label={summary.taxIncluded ? "includes SGST" : "SGST"} value={order.sgstPrice} sub={summary.taxIncluded} />
             </>
           )}
           {order.coupon?.code && (
@@ -452,10 +458,9 @@ export default function OrderSuccessPage() {
           <Row label="Grand Total" value={order.totalPrice} bold />
 
           <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-            <StatusPill
-              label={order.isPaid ? "Paid" : "Payment Pending"}
-              tone={order.isPaid ? "gold" : "danger"}
-            />
+            {/* (14 Dec 2026) a cash-on-delivery order says so in a calm colour — it used to show a red
+                "Payment Pending" right after it was placed */}
+            <StatusPill label={summary.payment.label} tone={summary.payment.tone} />
             <StatusPill label={order.orderStatus} tone="neutral" />
           </div>
         </Section>
@@ -554,18 +559,20 @@ function Section({ title, children }) {
   );
 }
 
-function Row({ label, value, bold, negative }) {
+function Row({ label, value, bold, negative, sub }) {
+  // sub: a "what it includes" line under the row above, smaller and indented (not added to the total)
   return (
     <div
       style={{
         display: "flex",
         justifyContent: "space-between",
-        padding: "6px 0",
+        padding: sub ? "2px 0 2px 12px" : "6px 0",
+        ...(sub ? { fontStyle: "italic" } : null),
       }}
     >
       <span
         style={{
-          fontSize: 13,
+          fontSize: sub ? 12 : 13,
           color: bold ? THEME.text : THEME.textMuted,
           fontWeight: bold ? 700 : 400,
           fontFamily: THEME.fontBody,
@@ -575,8 +582,8 @@ function Row({ label, value, bold, negative }) {
       </span>
       <span
         style={{
-          fontSize: bold ? 16 : 13,
-          color: negative ? THEME.danger : bold ? THEME.goldDeep : THEME.text,
+          fontSize: bold ? 16 : sub ? 12 : 13,
+          color: negative ? THEME.danger : bold ? THEME.goldDeep : sub ? THEME.textMuted : THEME.text,
           fontWeight: bold ? 700 : 500,
           fontFamily: THEME.fontBody,
         }}

@@ -124,10 +124,14 @@ export default function Home() {
   const [collections, setCollections] = useState([]); // Shop your IDENTEE's collections (SCENE Movie Products…)
   const root = useRef(null);
 
+  // (14 Dec 2026) the settings fetch has its own effect — in one effect with `settingsLoaded`, the garments, garment
+  // pictures and videos were asked for a second time on every visit, as soon as the settings arrived
   useEffect(() => {
     dispatch(fetchGarmentTypes()); // live customizable garments only
     dispatch(fetchAllGarmentImages());
     dispatch(getVideoBanner());
+  }, [dispatch]);
+  useEffect(() => {
     if (!settingsLoaded) dispatch(fetchPublicSettings());
   }, [dispatch, settingsLoaded]);
 

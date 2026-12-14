@@ -83,9 +83,12 @@ async function getSignatory() {
     return "Sathish Kumar";
   }
 }
-const escapeHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// (14 Dec 2026) used for EVERY piece of customer/admin text below — names, address, item names etc. used to go
+// into the page as raw HTML, so a "<script>" or "<iframe>" typed into an address ran inside the server's Chrome.
+const escapeHtml = (t) =>
+  String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-function buildInvoiceHtml(invoice, logo, signatory = "Sathish Kumar") {
+export function buildInvoiceHtml(invoice, logo, signatory = "Sathish Kumar") {
   const pricing = invoice.pricing || {};
 
   const rows = (invoice.orderItems || [])
@@ -96,20 +99,20 @@ function buildInvoiceHtml(invoice, logo, signatory = "Sathish Kumar") {
           <div class="item-cell">
             ${
               item.image
-                ? `<img src="${getImageUrl(item.image)}" class="item-img" />`
+                ? `<img src="${escapeHtml(getImageUrl(item.image))}" class="item-img" />`
                 : ""
             }
-            <span>${item.name}</span>
+            <span>${escapeHtml(item.name)}</span>
           </div>
         </td>
-        <td class="td">${[item.variant, item.color].filter(Boolean).join(" · ") || "—"}</td>
-        <td class="td">${item.size || "—"}</td>
-        <td class="td" style="text-align:center">${item.qty}</td>
-        <td class="td" style="text-align:right">₹${item.unitPrice}</td>
+        <td class="td">${escapeHtml([item.variant, item.color].filter(Boolean).join(" · ") || "—")}</td>
+        <td class="td">${escapeHtml(item.size || "—")}</td>
+        <td class="td" style="text-align:center">${escapeHtml(item.qty)}</td>
+        <td class="td" style="text-align:right">₹${escapeHtml(item.unitPrice)}</td>
         <td class="td" style="text-align:right;color:${THEME.goldDeep}">
-          ${item.discountAmount > 0 ? `− ₹${item.discountAmount}` : "—"}
+          ${item.discountAmount > 0 ? `− ₹${escapeHtml(item.discountAmount)}` : "—"}
         </td>
-        <td class="td" style="text-align:right;font-weight:700">₹${item.lineTotal}</td>
+        <td class="td" style="text-align:right;font-weight:700">₹${escapeHtml(item.lineTotal)}</td>
       </tr>`,
     )
     .join("");
@@ -167,7 +170,7 @@ function buildInvoiceHtml(invoice, logo, signatory = "Sathish Kumar") {
     <div id="invoice">
       <div class="header">
         <div class="header-left">
-          ${logo ? `<img src="${logo}" class="logo" />` : ""}
+          ${logo ? `<img src="${escapeHtml(logo)}" class="logo" />` : ""}
           <div>
             <p class="tagline">YOUR STYLE. YOUR STORY. YOUR IDENTITY.</p>
             <p class="addr">12/48, Lakshmi Nagar, 1st Street, Near Post Office, Tirupur - 641602</p>
@@ -176,7 +179,7 @@ function buildInvoiceHtml(invoice, logo, signatory = "Sathish Kumar") {
         </div>
         <div>
           <p class="invoice-title">INVOICE</p>
-          <p class="invoice-number">${invoice.invoiceNumber}</p>
+          <p class="invoice-number">${escapeHtml(invoice.invoiceNumber)}</p>
           <p class="invoice-date">${formatDate(invoice.invoiceDate)}</p>
         </div>
       </div>
@@ -185,20 +188,20 @@ function buildInvoiceHtml(invoice, logo, signatory = "Sathish Kumar") {
         <div class="meta-grid">
           <div>
             <p class="label">Billed To</p>
-            <p class="value" style="margin-top:6px;font-weight:700;font-size:13px">${invoice.customer?.name || ""}</p>
-            <p class="value">${invoice.customer?.email || ""}</p>
-            <p class="value">${invoice.customer?.phone || ""}</p>
+            <p class="value" style="margin-top:6px;font-weight:700;font-size:13px">${escapeHtml(invoice.customer?.name)}</p>
+            <p class="value">${escapeHtml(invoice.customer?.email)}</p>
+            <p class="value">${escapeHtml(invoice.customer?.phone)}</p>
           </div>
           <div>
             <p class="label">Ship To</p>
-            <p class="value" style="margin-top:6px;max-width:200px">${formatAddress(invoice.shippingAddress)}</p>
+            <p class="value" style="margin-top:6px;max-width:200px">${escapeHtml(formatAddress(invoice.shippingAddress))}</p>
           </div>
           <div>
             <p class="label">Order Reference</p>
-            <p class="value" style="margin-top:6px">${invoice.orderNumber || ""}</p>
+            <p class="value" style="margin-top:6px">${escapeHtml(invoice.orderNumber)}</p>
             <p class="label">Payment Method</p>
-            <p class="value">${invoice.paymentMethod || ""}</p>
-            <span class="status-pill">${(invoice.paymentStatus || "").toUpperCase()}</span>
+            <p class="value">${escapeHtml(invoice.paymentMethod)}</p>
+            <span class="status-pill">${escapeHtml(String(invoice.paymentStatus || "").toUpperCase())}</span>
           </div>
         </div>
 
@@ -219,26 +222,26 @@ function buildInvoiceHtml(invoice, logo, signatory = "Sathish Kumar") {
 
         <div class="summary-wrap">
           <div class="summary">
-            <div class="summary-row"><span class="k">${pricing.gstIncluded ? "Subtotal (incl. GST)" : "Subtotal"}</span><span>₹${pricing.subtotal ?? 0}</span></div>
+            <div class="summary-row"><span class="k">${pricing.gstIncluded ? "Subtotal (incl. GST)" : "Subtotal"}</span><span>₹${escapeHtml(pricing.subtotal ?? 0)}</span></div>
             ${
               pricing.gstIncluded
                 ? "" // prices include GST: shown under the total instead of being added
                 : pricing.igstPrice > 0
-                  ? `<div class="summary-row"><span class="k">IGST (5%)</span><span>₹${pricing.igstPrice}</span></div>`
-                  : `<div class="summary-row"><span class="k">CGST (2.5%)</span><span>₹${pricing.cgstPrice ?? 0}</span></div>
-            <div class="summary-row"><span class="k">SGST (2.5%)</span><span>₹${pricing.sgstPrice ?? 0}</span></div>`
+                  ? `<div class="summary-row"><span class="k">IGST (5%)</span><span>₹${escapeHtml(pricing.igstPrice)}</span></div>`
+                  : `<div class="summary-row"><span class="k">CGST (2.5%)</span><span>₹${escapeHtml(pricing.cgstPrice ?? 0)}</span></div>
+            <div class="summary-row"><span class="k">SGST (2.5%)</span><span>₹${escapeHtml(pricing.sgstPrice ?? 0)}</span></div>`
             }
             ${
               pricing.discountAmount > 0
-                ? `<div class="summary-row"><span class="k">Coupon (${invoice.coupon?.code || ""})</span><span style="color:${THEME.gold}">− ₹${pricing.discountAmount}</span></div>`
+                ? `<div class="summary-row"><span class="k">Coupon (${escapeHtml(invoice.coupon?.code)})</span><span style="color:${THEME.gold}">− ₹${escapeHtml(pricing.discountAmount)}</span></div>`
                 : ""
             }
             <div class="summary-row"><span class="k">Shipping</span><span>${
-              pricing.shippingPrice === 0 ? "Free" : `₹${pricing.shippingPrice}`
+              pricing.shippingPrice === 0 ? "Free" : `₹${escapeHtml(pricing.shippingPrice)}`
             }</span></div>
             <div class="summary-divider"></div>
-            <div class="grand-total"><span>Grand Total</span><span class="v">₹${pricing.totalPrice ?? 0}</span></div>
-            ${pricing.gstIncluded ? `<div class="summary-row" style="font-size:11px"><span class="k">Includes GST: ${pricing.igstPrice > 0 ? `IGST 5% ₹${pricing.igstPrice}` : `CGST 2.5% ₹${pricing.cgstPrice ?? 0} · SGST 2.5% ₹${pricing.sgstPrice ?? 0}`}</span><span></span></div>` : ""}
+            <div class="grand-total"><span>Grand Total</span><span class="v">₹${escapeHtml(pricing.totalPrice ?? 0)}</span></div>
+            ${pricing.gstIncluded ? `<div class="summary-row" style="font-size:11px"><span class="k">Includes GST: ${pricing.igstPrice > 0 ? `IGST 5% ₹${escapeHtml(pricing.igstPrice)}` : `CGST 2.5% ₹${escapeHtml(pricing.cgstPrice ?? 0)} · SGST 2.5% ₹${escapeHtml(pricing.sgstPrice ?? 0)}`}</span><span></span></div>` : ""}
           </div>
         </div>
       </div>
@@ -277,6 +280,14 @@ export async function generateInvoicePdfBuffer(invoice) {
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 794, height: 1123 }); // A4 @ 96dpi
+    // (14 Dec 2026) the invoice is plain HTML + pictures: no scripts run in it, and it may load only pictures
+    // (the logo is a data: URL; item pictures are image requests). It used to run scripts and load anything.
+    await page.setJavaScriptEnabled(false);
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      if (req.url().startsWith("data:") || req.resourceType() === "image") req.continue();
+      else req.abort();
+    });
     await page.setContent(html, { waitUntil: "networkidle0" });
 
     // Measure the ACTUAL rendered height of #invoice, then size the PDF

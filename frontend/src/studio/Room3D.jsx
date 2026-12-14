@@ -5,7 +5,8 @@
 // its true physical size; its picture comes from the area's Konva render.
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, forwardRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer, MeshReflectorMaterial, OrbitControls, Sparkles, useGLTF } from "@react-three/drei";
+import { Environment, Lightformer, OrbitControls, PerformanceMonitor, Sparkles, useGLTF } from "@react-three/drei";
+import { GatedReflectorMaterial } from "./GatedReflectorMaterial";
 import * as THREE from "three";
 import { DecalGeometry } from "three/examples/jsm/geometries/DecalGeometry.js";
 import { areaCentreRaw, fitDistance, sideAtPoint, unwidenX, widenDepth, widenX } from "./teeModel";
@@ -16,6 +17,13 @@ import { neckLabelCanvas } from "./neckLabelArt";
 const TEE_SCALE = 2.2; // model metres → room units
 const TEE_Y = 0.18;
 const ORBIT_TARGET = [0, 0.1, 0]; // constant so re-renders never reset the camera target
+// (14 Dec 2026) a phone or small tablet (a finger, not a mouse), and the sharpest the room ever draws (as before: the
+// screen's own, up to 2×)
+const PHONE = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches) && Math.min(window.screen?.width || 9999, window.screen?.height || 9999) < 820;
+// (14 Dec 2026, phones) lighter rooms on a phone: smaller shadow maps (also fewer sparkles, three tees a rack, a plain
+// polished floor in Review instead of the live mirror) — a computer keeps the full rooms
+const SHADOW_MAP = PHONE ? [512, 512] : [1024, 1024];
+const MAX_DPR = typeof window !== "undefined" ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
 const VIEWS = {
   front: [0, 0.3, 4.3],
   back: [0, 0.3, -4.3],
@@ -176,10 +184,10 @@ function Studio({ visible, colour }) {
         </mesh>
         <Softbox position={[-3.05, 1.15, -4.1]} turn={0.5} />
         <Softbox position={[3.05, 1.15, -4.1]} turn={-0.5} />
-        <Sparkles count={36} scale={[6, 3.2, 3.5]} position={[0, 0.9, -0.6]} size={2.2} speed={0.22} opacity={0.5} color="#C9A24B" />
+        <Sparkles count={PHONE ? 16 : 36} scale={[6, 3.2, 3.5]} position={[0, 0.9, -0.6]} size={2.2} speed={0.22} opacity={0.5} color="#C9A24B" />
       </group>
       <hemisphereLight name="skin-hemi" args={["#FFF7E8", "#C9B48E", 1.1]} />
-      <spotLight name="skin-key" position={[2.2, 4.2, 3.4]} angle={Math.PI / 7} penumbra={0.55} decay={1.6} distance={14} intensity={70} color="#FFF1D6" castShadow shadow-mapSize={[1024, 1024]} shadow-bias={-0.0004} />
+      <spotLight name="skin-key" position={[2.2, 4.2, 3.4]} angle={Math.PI / 7} penumbra={0.55} decay={1.6} distance={14} intensity={70} color="#FFF1D6" castShadow shadow-mapSize={SHADOW_MAP} shadow-bias={-0.0004} />
       <directionalLight name="skin-fill0" position={[-3, 2, 2.5]} intensity={0.7} color="#E9F0FF" />
       <directionalLight name="skin-fill1" position={[0, 2.5, -3]} intensity={1.2} color="#FFE3A8" />
       {/* soft fill for the back of the tee */}
@@ -350,12 +358,43 @@ function warmUp(group, gl, scene, camera) {
   group.visible = true;
   if (studio) studio.visible = false;
   try {
-    gl.compile(scene, camera);
+    // (14 Dec 2026, phones) prepared in the background where the browser can (compileAsync): the blocking compile
+    // froze a phone for about half a second, a second after the room opened
+    if (gl.compileAsync) gl.compileAsync(scene, camera).catch(() => {});
+    else gl.compile(scene, camera);
   } catch {
     // only a head start; the room still works without it
   }
   group.visible = false;
   if (studio) studio.visible = true;
+}
+
+// (14 Dec 2026, phones) The room's first picture: every material of the studio and the tee is prepared in the
+// background first (compileAsync), then drawing starts. Preparing them inside the first frame froze a phone for a
+// second or more while the colour & size card was already on screen. Never waits more than 3 s.
+function PrepareFirst({ onReady }) {
+  const gl = useThree((st) => st.gl);
+  const scene = useThree((st) => st.scene);
+  const camera = useThree((st) => st.camera);
+  const invalidate = useThree((st) => st.invalidate);
+  useLayoutEffect(() => {
+    let done = false;
+    const ready = () => {
+      if (done) return;
+      done = true;
+      onReady();
+      invalidate();
+    };
+    const id = setTimeout(ready, 3000);
+    try {
+      if (gl.compileAsync) gl.compileAsync(scene, camera).then(ready, ready);
+      else ready();
+    } catch {
+      ready();
+    }
+    return () => clearTimeout(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the tee has arrived
+  return null;
 }
 
 // A spotlight that points at a given place (three needs the target to be an object in the scene).
@@ -427,7 +466,7 @@ function Boutique({ visible, model, colour }) {
       {/* A dark room with pools of light: one on the designed tee, one on each rack. */}
       <hemisphereLight args={["#FFE9C8", "#120E0B", 0.1]} />
       {/* the key light on the designed tee */}
-      <spotLight position={[1.2, 4.8, 4.2]} angle={Math.PI / 8.5} penumbra={0.75} decay={1.5} distance={16} intensity={120} color="#FFF0D8" castShadow shadow-mapSize={[1024, 1024]} shadow-bias={-0.0004} />
+      <spotLight position={[1.2, 4.8, 4.2]} angle={Math.PI / 8.5} penumbra={0.75} decay={1.5} distance={16} intensity={120} color="#FFF0D8" castShadow shadow-mapSize={SHADOW_MAP} shadow-bias={-0.0004} />
       <directionalLight position={[-3.5, 2.2, 3]} intensity={0.18} color="#FFE7C7" />
       {/* lights from behind that trace the tee's edges (stronger for a dark tee) */}
       <Spot position={[0, 3.3, -3.6]} at={TEE_AT} angle={0.42} penumbra={0.8} decay={1.4} distance={12} intensity={45 + 90 * dark} color="#FFD9A0" />
@@ -440,7 +479,14 @@ function Boutique({ visible, model, colour }) {
       {/* polished floor that mirrors the room */}
       <mesh rotation-x={-Math.PI / 2} position-y={FLOOR_Y} receiveShadow>
         <planeGeometry args={[30, 30]} />
-        <MeshReflectorMaterial color="#1E1712" roughness={0.6} metalness={0.25} mirror={0.55} mixStrength={2.4} mixBlur={1.4} blur={[240, 80]} resolution={384} depthScale={0.6} minDepthThreshold={0.4} maxDepthThreshold={1.3} />
+        {/* (14 Dec 2026) the mirror is drawn only while this room is shown — it used to redraw the whole scene every
+            frame while the customer was still designing (GatedReflectorMaterial.jsx) */}
+        {/* (on a phone: a plain polished floor — the live mirror drew the whole room a second time every frame) */}
+        {PHONE ? (
+          <meshStandardMaterial color="#1E1712" roughness={0.42} metalness={0.35} />
+        ) : (
+          <GatedReflectorMaterial active={visible} color="#1E1712" roughness={0.6} metalness={0.25} mirror={0.55} mixStrength={2.4} mixBlur={1.4} blur={[240, 80]} resolution={384} depthScale={0.6} minDepthThreshold={0.4} maxDepthThreshold={1.3} />
+        )}
       </mesh>
       {/* the tee's spot: a low round plinth with a ring of light */}
       <mesh position-y={FLOOR_Y + 0.035} receiveShadow castShadow>
@@ -503,8 +549,8 @@ function Boutique({ visible, model, colour }) {
       </mesh>
 
       {/* a clothes rack on each side, with a lamp over each */}
-      <Rack geo={geo} position={[-2.8, 0, -1.9]} turn={0.5} colours={RACK_TEES.slice(0, 6)} />
-      <Rack geo={geo} position={[2.8, 0, -1.9]} turn={-0.5} colours={[...RACK_TEES.slice(3), ...RACK_TEES.slice(0, 1)]} />
+      <Rack geo={geo} position={[-2.8, 0, -1.9]} turn={0.5} colours={RACK_TEES.slice(0, PHONE ? 3 : 6)} />
+      <Rack geo={geo} position={[2.8, 0, -1.9]} turn={-0.5} colours={PHONE ? RACK_TEES.slice(4, 7) : [...RACK_TEES.slice(3), ...RACK_TEES.slice(0, 1)]} />
       <Pendant position={[-2.75, 2.25, -1.55]} />
       <Pendant position={[2.75, 2.25, -1.55]} />
 
@@ -535,7 +581,7 @@ function Boutique({ visible, model, colour }) {
       </group>
 
       {/* dust in the light */}
-      <Sparkles count={36} scale={[3.2, 3, 2.4]} position={[0, 0.9, 0.2]} size={1.6} speed={0.25} opacity={0.35} color="#FFE7BE" />
+      <Sparkles count={PHONE ? 14 : 36} scale={[3.2, 3, 2.4]} position={[0, 0.9, 0.2]} size={1.6} speed={0.25} opacity={0.35} color="#FFE7BE" />
     </group>
   );
 }
@@ -692,7 +738,7 @@ function useTeeGeometry(model, widen = 1) {
   const dip = model.neckDip;
   const half = model.bodyHalf;
   const k = half && widen > 0 ? widen : 1;
-  return useMemo(() => {
+  const built = useMemo(() => {
     gltf.scene.updateMatrixWorld(true);
     let src = null;
     gltf.scene.traverse((o) => {
@@ -722,6 +768,11 @@ function useTeeGeometry(model, widen = 1) {
     if (map) map.colorSpace = THREE.SRGBColorSpace;
     return { geo, probe, map, normalMap: src.material.normalMap, centre: c };
   }, [gltf, hang, dip, k, half]);
+  // (14 Dec 2026) Each size with another chart width builds a new tee shape here, and the old one was never freed:
+  // flicking through XS…5XL on a phone kept one tee's buffers on the graphics card per tap. Free the old shape when a
+  // new one replaces it (only our own copy: the model's pictures are shared, so they are left alone).
+  useEffect(() => () => built.geo.dispose(), [built]);
+  return built;
 }
 
 const SLEEVE_DEPTH = 0.09; // metres: enough for the sleeve's curve, not enough to reach the body behind it
@@ -852,7 +903,11 @@ function Decal({ probe, spot, canvas, version, areaKey, onPick, interactive, ord
   // and pressing each one onto the tee again took a second or more — only the one that moved is pressed again)
   const spotSig = spot ? JSON.stringify(spot) : "";
   const geometry = useMemo(() => (spotSig ? JSON.parse(spotSig) : null), [spotSig]);
-  const built = useMemo(() => pressOn(probe, geometry), [geometry, probe]);
+  // (14 Dec 2026) pressed only when there is something to show: every empty print area (about 20) used to be pressed
+  // onto the tee — a decal over the whole tee, up to 25 ray tests for a sleeve — and again on every size tap, a long
+  // freeze on phones for prints nobody sees
+  const showing = !!canvas;
+  const built = useMemo(() => (showing ? pressOn(probe, geometry) : null), [geometry, probe, showing]);
 
   useEffect(() => () => built?.geo.dispose(), [built]);
   useEffect(() => {
@@ -1522,6 +1577,14 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
         if ((o.name === "studio-extra" || o.name === "area-glow") && o.visible) hidden.push(o);
       });
       hidden.forEach((o) => (o.visible = false));
+      // (14 Dec 2026) a co-ord set's shorts are hidden during the Review reveal, and the Review pictures are taken in
+      // the middle of it: they used to come out with no shorts (and no leg prints), and were saved as the design's
+      // mockups. The shorts are shown for the shot and hidden again after it.
+      const shorts = [];
+      scene.traverse((o) => {
+        if (o.name === "bottoms" && !o.visible) shorts.push(o);
+      });
+      shorts.forEach((o) => (o.visible = true));
       const scaleWas = tee?.scale.x;
       if (tee) tee.scale.setScalar(tee.userData.baseScale || TEE_SCALE);
       prints.forEach(([m]) => (m.opacity = 1));
@@ -1553,6 +1616,11 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
       // the edges and the picture got black corners. Then draw it on a wider canvas of the same height (same tee
       // size and framing) and put the view back straight away, before the screen shows anything (17 Nov 2026).
       const drawn = gl.getSize(new THREE.Vector2());
+      // (14 Dec 2026) a phone may draw the screen lighter (dpr below): the picture is still taken at the sharpness it
+      // always had, and the screen goes back to its own straight after
+      const ratioWas = gl.getPixelRatio();
+      const shotRatio = Math.max(ratioWas, MAX_DPR);
+      if (shoot && shotRatio !== ratioWas) gl.setPixelRatio(shotRatio);
       const narrow = shoot && drawn.y > 0 && drawn.x < drawn.y * 0.8;
       const cam = get().camera; // (the same camera, taken from the view's state so it can be changed for a moment)
       const aspectWas = cam.aspect;
@@ -1568,6 +1636,7 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
         cam.aspect = aspectWas;
         cam.updateProjectionMatrix();
       }
+      if (gl.getPixelRatio() !== ratioWas) gl.setPixelRatio(ratioWas); // (the screen's own sharpness back, 14 Dec 2026)
       if (studio) studio.visible = was.studio;
       if (boutique) boutique.visible = was.boutique;
       if (tee) {
@@ -1578,6 +1647,7 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
       }
       prints.forEach(([m, o]) => (m.opacity = o));
       hidden.forEach((o) => (o.visible = true));
+      shorts.forEach((o) => (o.visible = false));
       if (tee && scaleWas) tee.scale.setScalar(scaleWas);
       [FOLD.left.value, FOLD.right.value, FOLD.bottom.value] = was.fold;
       paintBackdrop(scene, shown.current.room, shown.current.dark);
@@ -1609,20 +1679,29 @@ const Room3D = forwardRef(function Room3D({ model, colour, areas, onPickArea, ca
   const spotsRef = useRef(() => null);
   // the camera's nearest distance: 1, or nearer only while the neck label is shown close up on a small view
   const [nearest, setNearest] = useState(1);
+  // (14 Dec 2026, phones) drawing sharpness: up to 2× as before on a computer; a phone starts at 1.5× and then follows
+  // how it keeps up while the tee moves — sharper when frames come easily, lighter when they come slowly (the
+  // PerformanceMonitor below, only while the room is animating). Mockup pictures are still taken at 2× (snapshot).
+  const [dpr, setDpr] = useState(() => (PHONE ? Math.min(1.5, MAX_DPR) : MAX_DPR));
+  const [prepared, setPrepared] = useState(false); // (14 Dec 2026) drawing starts once the materials are ready (PrepareFirst)
   return (
     <Canvas
       shadows
-      frameloop={still ? "demand" : "always"}
-      dpr={[1, 2]}
+      frameloop={!prepared ? "never" : still ? "demand" : "always"}
+      dpr={dpr}
       camera={{ fov: 32, position: [0, 1.5, 8], near: 0.05, far: 50 }}
       gl={{ antialias: true, preserveDrawingBuffer: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
       style={{ position: "absolute", inset: 0, touchAction: "none" }}
     >
+      {PHONE && !still && (
+        <PerformanceMonitor flipflops={4} onIncline={() => setDpr((d) => Math.min(MAX_DPR, d + 0.25))} onDecline={() => setDpr((d) => Math.max(1, d - 0.25))} onFallback={() => setDpr(1)} />
+      )}
       <Backdrop room={room} dark={dark} />
       <Studio visible={!boutique} colour={colour} />
       <Suspense fallback={null}>
         <Boutique visible={boutique} model={model} colour={colour} />
         <Tee model={model} colour={colour} areas={areas} onPickArea={onPickArea} interactive={interactive} still={still} spotsRef={spotsRef} turntable={boutique} handKey={camRequest?.n} spin={spin} face={face} spinSpeed={spinSpeed} unfoldKey={unfoldKey} onLit={onLit} onDrawn={onDrawn} hotspots={hotspots} glowKey={glowKey} activeKey={activeKey} onHoverArea={onHoverArea} popKey={popKey} showcase={showcase} twirlKey={twirlKey} neckLabel={neckLabel} tapMode={tapMode} onTapPoint={onTapPoint} widen={widen} />
+        {!prepared && <PrepareFirst onReady={() => setPrepared(true)} />}
       </Suspense>
       <OrbitControls
         makeDefault

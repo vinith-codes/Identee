@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { toast } from "react-toastify";
 import { fetchArtCategories } from "../../redux/slices/artCategorySlice";
 import {
   fetchAllArtDesignsAdmin,
@@ -47,6 +48,9 @@ export default function ArtDesignsPage() {
     if (categories.length > 0 && !categoryId) setCategoryId(categories[0]._id);
   }, [categories, categoryId]);
 
+  // (14 Dec 2026) the preview's blob URL is freed when it is replaced or the page closes (it used to stay in memory)
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+
   const handleFileChange = (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
@@ -54,10 +58,18 @@ export default function ArtDesignsPage() {
     setPreview(URL.createObjectURL(f));
   };
 
-  const handleCreate = (e) => {
+  // (14 Dec 2026) wait for the upload: the form used to be cleared at once, so a failed upload (a big
+  // file, the network) lost the admin's name, price and picture with no message at all
+  const handleCreate = async (e) => {
     e.preventDefault();
     if (!name.trim() || !categoryId || price === "" || !file) return;
-    dispatch(createArtDesign({ name: name.trim(), category: categoryId, price, imageFile: file }));
+    try {
+      await dispatch(createArtDesign({ name: name.trim(), category: categoryId, price, imageFile: file })).unwrap();
+    } catch (err) {
+      toast.error(`The design didn't upload${err?.message ? ` (${err.message})` : ""}. Please try again.`);
+      return;
+    }
+    toast.success("Design added.");
     setName("");
     setPrice("");
     setFile(null);

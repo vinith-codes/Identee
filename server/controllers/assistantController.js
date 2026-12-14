@@ -25,7 +25,8 @@ import { chatModel, HISTORY_TEXT_MAX, MEMORY_MAX } from "../services/aiChatServi
 import { liveSite, siteGuide } from "../data/siteKnowledge.js";
 import { developPrompt, matchPrompt, mockSheet, piecesOf, SHEET_COST_FACTOR, SHEET_RATIO, SHEET_SIZE, sheetPrompt, tryOnPrompt, tryOnSidePrompt, WORN_SIDES, wornPrompt } from "../services/conceptSheets.js";
 import User from "../models/userModel.js";
-import { DESIGN_SIZE, designPictureCost, googleCapped, grokCapped, isOurUpload, noPicturesLeft, readSettings, usedToday, whyOff } from "./aiController.js";
+import { DESIGN_SIZE, designPictureCost, fetchOurImage as readOurImage, googleCapped, grokCapped, isOurUpload, noPicturesLeft, readSettings, usedToday, whyOff } from "./aiController.js";
+import { STILL_MAKING, holdPictures, withPictureHolds } from "../utils/sa-pictureHolds.js";
 import { expectedWords, missingWords, readWords, wordCheckReady } from "../services/wordCheck.js";
 import { findTrend, trendConcepts, trendLikenessLine, trendPiecePrompt, trendPosterOf, trendSheetLine } from "../services/trends.js";
 import { AI_AREAS_MAX, spotWhereOf } from "../data/printPositions.js";
@@ -47,11 +48,16 @@ async function monthSpend() {
   const of = (grok) => rows.find((r) => r._id === grok)?.cost || 0;
   return { google: { cost: of(false) }, grok: { cost: of(true) } };
 }
+// (14 Dec 2026) Our own pictures are read the Design Room's way (aiController fetchOurImage): from this server's disk,
+// or our own Cloudinary account. This used to fetch `${req.protocol}://${req.get("host")}${url}` — a host the visitor
+// chooses (the server could be made to fetch from their server or an inside address, with no time limit), and
+// "uploads/x.png" without its first slash gave a broken address and a 500.
 const fetchOurImage = async (url, req) => {
-  const abs = /^https?:/.test(url) ? url : `${req.protocol}://${req.get("host")}${url}`;
-  const r = await fetch(abs);
-  if (!r.ok) throw Object.assign(new Error("That picture can't be read."), { status: 400 });
-  return { data: Buffer.from(await r.arrayBuffer()), mime: r.headers.get("content-type") || "image/jpeg" };
+  try {
+    return await readOurImage(url, req);
+  } catch {
+    throw Object.assign(new Error("That picture can't be read."), { status: 400 });
+  }
 };
 
 const text = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -212,7 +218,11 @@ export async function myOrdersFact(userId) {
 }
 
 // the checks every picture request makes: the feature on, the caps, the customer's daily limit
-async function mayDraw(req, res) {
+// (14 Dec 2026) need: the pictures this request makes. They are HELD at once, before the AI is asked
+// (utils/sa-pictureHolds.js; the handler is wrapped in withPictureHolds, which lets them go when it ends). The day's
+// count used to be read here and written only when the picture was done, so 40 requests sent at once by a customer
+// with 10 pictures left were all drawn.
+async function mayDraw(req, res, need = 1) {
   const s = await settings();
   const reason = await whyOff(s);
   if (reason) {
@@ -220,9 +230,10 @@ async function mayDraw(req, res) {
     throw new Error(reason === "cap" ? "The design maker is taking a break until next month. You can still use the art library or upload your own picture." : "The design maker is not available right now.");
   }
   const used = await usedToday(req.user._id);
-  if (used >= s.dailyPerUser) {
+  const hold = holdPictures(req, { user: req.user._id, used, daily: s.dailyPerUser, want: need, need });
+  if (!hold.held) {
     res.status(429);
-    throw new Error(noPicturesLeft(s.dailyPerUser, s.dailyPerUser - used));
+    throw new Error(hold.busy ? STILL_MAKING : noPicturesLeft(s.dailyPerUser, hold.left, need));
   }
   return { s, used };
 }
@@ -269,7 +280,7 @@ async function withGrok(settings, googleJob, grokJob, what) {
 // POST /api/ai/concepts
 // { concepts: [3 × { title, front, back, sleeve, colours, style }], brief, garment, teeColour, teeIsDark, numberFrom }
 // -> { sheet: { url, width, height, numberFrom, concepts }, left }
-export const makeConcepts = asyncHandler(async (req, res) => {
+export const makeConcepts = withPictureHolds(asyncHandler(async (req, res) => {
   const { s, used } = await mayDraw(req, res);
   // "Trending now" (23 Nov 2026): the GTA Studio's mockup — { trend, photoUrl } instead of concepts. The three
   // options are the trend's own (services/trends.js trendConcepts) and the customer's photo goes to the picture AI
@@ -336,7 +347,7 @@ export const makeConcepts = asyncHandler(async (req, res) => {
     sheet: { url: stored.url, width: meta.width || 1536, height: meta.height || 864, numberFrom, concepts: concepts.map((c, i) => ({ n: numberFrom + i, ...c })), byGrok, ...(trend ? { trend: trend.key, trendName: trend.name, photoUrl: trendPhoto } : {}), logoUrl: logoUrl || null, ...(logos.length ? { logoUrls } : {}), ...(refUrl ? { refUrl, ...(inspired ? { inspired: true } : {}) } : {}) },
     left: Math.max(0, s.dailyPerUser - used - 1),
   });
-});
+}));
 
 // POST /api/ai/develop
 // { sheetUrl, n, concept: { title, front, back, sleeve, colours, style }, pieces?: ["front"|"back"|"sleeve"], teeColour, teeIsDark, ratios?: { front, back, sleeve } }
@@ -346,8 +357,7 @@ export const makeConcepts = asyncHandler(async (req, res) => {
 // of the whole picture) when it has 2 or more separate parts
 // (SPLIT_GAP_CM: parts of a laid-out side closer than this stay one print — splitParts.js; the photo copy uses it too)
 export { SPLIT_GAP_CM };
-export const makeDevelop = asyncHandler(async (req, res) => {
-  const { s, used } = await mayDraw(req, res);
+export const makeDevelop = withPictureHolds(asyncHandler(async (req, res) => {
   const sheetUrl = String(req.body?.sheetUrl || "");
   if (!isOurUpload(sheetUrl)) {
     res.status(400);
@@ -368,10 +378,8 @@ export const makeDevelop = asyncHandler(async (req, res) => {
     throw new Error("That concept has nothing to print.");
   }
   // (16 Nov 2026) each piece is a picture of the day's limit: all of them must fit
-  if (s.dailyPerUser - used < pieces.length) {
-    res.status(429);
-    throw new Error(noPicturesLeft(s.dailyPerUser, s.dailyPerUser - used, pieces.length));
-  }
+  // (14 Dec 2026) checked — and held — by mayDraw, now asked here once the pieces are known
+  const { s, used } = await mayDraw(req, res, pieces.length);
   const teeIsDark = Boolean(req.body?.teeIsDark);
   const teeColour = text(req.body?.teeColour, 30).replace(/[^\w \-]/g, ""); // (its own colour is left out of the inks)
   const ratios = req.body?.ratios && typeof req.body.ratios === "object" ? req.body.ratios : {};
@@ -555,12 +563,12 @@ export const makeDevelop = asyncHandler(async (req, res) => {
     failed: results.filter((r) => r.status === "rejected").map((r, i) => pieces.filter((p) => !made.some((m) => m.piece === p))[i]).filter(Boolean),
     left: Math.max(0, s.dailyPerUser - used - made.length),
   });
-});
+}));
 
 // POST /api/ai/match  (round 5, 8 Nov 2026): a companion piece drawn from the picture already on the tee
 // { fromUrl (one of our uploads), fromLabel?, piece: "back"|"sleeve"|"front", brief, teeColour, teeIsDark, ratio? }
 // -> { piece: { piece, url, width, height, byGrok }, left }
-export const makeMatch = asyncHandler(async (req, res) => {
+export const makeMatch = withPictureHolds(asyncHandler(async (req, res) => {
   const { s, used } = await mayDraw(req, res);
   const fromUrl = String(req.body?.fromUrl || "");
   if (!isOurUpload(fromUrl)) {
@@ -606,7 +614,7 @@ export const makeMatch = asyncHandler(async (req, res) => {
   await AiUsage.create({ user: req.user._id, kind: "match", prompt: `Matching ${piece}: ${brief}`.slice(0, PROMPT_MAX), images: 1, costInr: byGrok ? s.grokPricePerImageInr : designPictureCost(s), model: byGrok ? xaiModel() : aiImageModel(), ...(byGrok ? { grokUrls: [stored.url] } : {}) });
   await rememberPictures(req.user._id, [{ url: stored.url, kind: "ai", about: `matching ${piece} — ${brief}`.slice(0, 200), style: source ? HALFTONE_STYLE : "", source, width: cut.width, height: cut.height }]);
   res.status(201).json({ piece: { piece, url: stored.url, width: cut.width, height: cut.height, byGrok }, left: Math.max(0, s.dailyPerUser - used - 1) });
-});
+}));
 
 // Photo of it worn / Try it on me on every printed side (17 Nov 2026, the owner: "it must show all sides where the
 // prints are available"). The Review step asks once per printed side — the first side first, so the customer sees
@@ -632,7 +640,7 @@ async function firstPhotoOf(req, res) {
 // POST /api/ai/worn  (round 5, 8 Nov 2026): a lifestyle photo of the finished tee on a person, for sharing
 // { image: data URL of the tee's mock-up from that side (from Review), side?: "front"|"back"|"left"|"right",
 //   ref?: the url of the first photo of this set (17 Nov 2026), garment, teeColour, setting? } -> { url, width, height, side, left }
-export const makeWorn = asyncHandler(async (req, res) => {
+export const makeWorn = withPictureHolds(asyncHandler(async (req, res) => {
   const { s, used } = await mayDraw(req, res);
   const tee = pictureIn(req.body?.image);
   if (!tee) {
@@ -657,7 +665,7 @@ export const makeWorn = asyncHandler(async (req, res) => {
   const stored = await uploadFile(made.buffer, made.mime, "ai-worn");
   await AiUsage.create({ user: req.user._id, kind: "worn", prompt: `Photo of the tee worn — ${SIDE_NAME[side]} (Review)`, images: 1, costInr: byGrok ? s.grokPricePerImageInr : s.pricePerImageInr, model: byGrok ? xaiModel() : aiImageModel() });
   res.status(201).json({ url: stored.url, width: meta.width || 0, height: meta.height || 0, byGrok, side, left: Math.max(0, s.dailyPerUser - used - 1) });
-});
+}));
 
 // AI_IMAGE_PROVIDER=mock: a stand-in piece (a coloured ring with the piece's name) on the magenta "green screen"
 async function mockPiece(piece) {
@@ -671,7 +679,7 @@ async function mockPiece(piece) {
 // -> { url, width, height, side, from: "photo" | "ai", left }
 //   front: their photo, dressed. back + backPhoto: their back photo, dressed. Any other side: the SAME person turned
 //   round, MADE by the AI from their front try-on photo (ref) or else their own photo — `from: "ai"`, and the caption says so.
-export const makeTryOn = asyncHandler(async (req, res) => {
+export const makeTryOn = withPictureHolds(asyncHandler(async (req, res) => {
   const { s, used } = await mayDraw(req, res);
   const side = wornSideOf(req.body?.side);
   const t = pictureIn(req.body?.image);
@@ -711,7 +719,7 @@ export const makeTryOn = asyncHandler(async (req, res) => {
   const stored = await uploadFile(made.buffer, made.mime, "ai-worn");
   await AiUsage.create({ user: req.user._id, kind: "worn", prompt: `Try it on me — ${SIDE_NAME[side]}${fromPhoto ? "" : " made by the AI"} (the customer's own photo, Review)`, images: 1, costInr: s.pricePerImageInr, model: aiImageModel() });
   res.status(201).json({ url: stored.url, width: meta.width || 0, height: meta.height || 0, side, from: fromPhoto ? "photo" : "ai", left: Math.max(0, s.dailyPerUser - used - 1) });
-});
+}));
 
 // GET /api/ai/ideas  (public): the concept sheets the admin chose for "Browse ideas" (round 7)
 export const listIdeas = asyncHandler(async (req, res) => {

@@ -164,7 +164,13 @@ const writeRoom = (type, room) => {
 };
 // The tee as a saved chat keeps it: the same fields in the same order wherever it is made (13 Nov 2026), so a chat
 // put away unchanged is known to be saved already.
-const teeOf = (d) => ({ elements: Array.isArray(d.elements) ? d.elements : [], colour: d.colour, size: d.size, designId: d.designId || null, name: d.name || "", dirty: Boolean(d.dirty), locked: Boolean(d.locked), players: Array.isArray(d.players) ? d.players : [] });
+// (14 Dec 2026) also every team row (one not filled in yet too) and whether the team switch is on, as the draft keeps
+// them: opening the chat from Chats (or bringing in the account's newer copy) used to lose the unfinished rows and turn
+// the switch on or off by whether any player was listed
+const teeOf = (d) => {
+  const players = Array.isArray(d.players) ? d.players : [];
+  return { elements: Array.isArray(d.elements) ? d.elements : [], colour: d.colour, size: d.size, designId: d.designId || null, name: d.name || "", dirty: Boolean(d.dirty), locked: Boolean(d.locked), players, team: typeof d.team === "boolean" ? d.team : players.length > 0, rows: Array.isArray(d.rows) ? d.rows : players };
+};
 // a saved chat's next stamp: now, but always above the last one (a device with a slow clock still goes up)
 const nextStamp = (last) => Math.max(Date.now(), (Number(last) || 0) + 1);
 // undo / redo kept for a reload of this tab
@@ -217,6 +223,11 @@ export default function DesignRoomPage() {
   const { items: garments, isLoading: garmentsLoading } = useSelector((s) => s.garmentType);
   const { items: artCategories } = useSelector((s) => s.artCategory);
   const cartCount = useSelector((s) => s.cartWishlist?.cartItems?.length || 0);
+  const cartItemsInStore = useSelector((s) => s.cartWishlist?.cartItems);
+  const cartItemsNow = useRef(cartItemsInStore); // (read when a save asks about the cart; the server's copy comes first)
+  useEffect(() => {
+    cartItemsNow.current = cartItemsInStore;
+  }, [cartItemsInStore]);
   const garment = garments.find((g) => g.key === type);
   const model = modelForGarment(garment);
 
@@ -409,6 +420,9 @@ export default function DesignRoomPage() {
   );
   const [twirlKey, setTwirlKey] = useState(0); // goes up to make the tee do one full turn
   const [shots, setShots] = useState(null);
+  // (14 Dec 2026) which set of Review pictures is wanted now: a set that comes back late (the customer went back to
+  // Design and changed the tee meanwhile) used to fill Review with the older tee, and Add to cart saved those
+  const shotRun = useRef(0);
   const [labelShot, setLabelShot] = useState(null); // Review: the neck label close-up picture (13 Nov 2026)
   const [sharing, setSharing] = useState(false); // Share my tee: the picture is being made
   const [waLink, setWaLink] = useState(""); // Share my tee: the WhatsApp address, when the browser blocked the new tab
@@ -453,6 +467,9 @@ export default function DesignRoomPage() {
   // (the page used to fetch the saved version again and throw them away).
   const keepLocal = Boolean(draft?.dirty && draft?.designId && draft.designId === params.get("design") && draft.elements?.length);
   const unsaved = useRef(Boolean(draft?.dirty)); // changed since the last save / load from My designs
+  // (14 Dec 2026) counts every change to the tee's things (commit, Undo, Redo), so a Save can tell whether more work
+  // came in while it was saving (see saveDesign)
+  const changes = useRef(0);
   const [toast, setToast] = useState(keepLocal ? "These are your latest changes. Press Save to keep them in My designs." : "");
   const [busy, setBusy] = useState("");
   // A slow job the customer may stop (a picture fix, removing a background): startBusy gives it a token;
@@ -504,7 +521,14 @@ export default function DesignRoomPage() {
   // the same, for the room's own ways out (the back arrow, My designs): the page asks first (13 Nov 2026)
   const sureToLeave = () => !(aiWorking || busy || worn === "making") || window.confirm("Your picture is still being made. Leave anyway? Pictures that finish are kept in My pictures.");
   // the saved design this is (My designs); locked = already ordered → saving makes a copy
-  const [designId, setDesignId] = useState(params.get("design") || draft?.designId || null);
+  // (14 Dec 2026) the address opens another saved design than the tee kept in this browser: until that design has come
+  // from the server, the tee on screen is still the kept one, so it keeps the kept one's id. It used to take the
+  // address's id at once: a failed load, a reload, the autosave or the chat save then let Save write the kept tee over
+  // the opened design. (The load sets the opened design's id when it arrives.)
+  const [designId, setDesignId] = useState(() => {
+    const wanted = params.get("design");
+    return wanted && wanted === draft?.designId ? wanted : draft?.designId || null;
+  });
   // a copy of a Shop your IDENTEE tee: { id, pictures } — its own pictures add nothing to the price and it ships
   // free (30 Oct 2026); null for any other design
   const [shopTee, setShopTee] = useState(null);
@@ -513,6 +537,10 @@ export default function DesignRoomPage() {
   const [locked, setLocked] = useState(Boolean(draft?.locked));
   const [saveOpen, setSaveOpen] = useState(false);
   const [cartNote, setCartNote] = useState(null); // { pieces, name } after "Add to cart"
+  // (14 Dec 2026) a saved design that is in the cart is about to be changed: { pieces, resolve } while the customer
+  // chooses; and the designs whose cart pieces they agreed to change this visit (asked once per design)
+  const [cartAsk, setCartAsk] = useState(null);
+  const cartChoice = useRef({});
   const [savedAt, setSavedAt] = useState(null);
   const roomApi = useRef(null);
   const fileRef = useRef(null);
@@ -716,6 +744,9 @@ export default function DesignRoomPage() {
     softRef.current = { key: soft, at: Date.now() };
     hist.current = { past: joins ? hist.current.past : [...hist.current.past, prev].slice(-HISTORY_CAP), future: [] };
     unsaved.current = true;
+    // (14 Dec 2026) a change after a Save: the button says "Save" again (it used to keep saying "Saved ✓")
+    changes.current += 1;
+    setSavedAt(null);
     if (value.length > prev.length) setPopKey((k) => k + 1);
     setElements(value);
     bumpHistory();
@@ -730,6 +761,11 @@ export default function DesignRoomPage() {
     const { past, future } = hist.current;
     if (!past.length) return;
     hist.current = { past: past.slice(0, -1), future: [elementsRef.current, ...future] };
+    // (14 Dec 2026) Undo and Redo change the tee too: they used to leave it marked "saved", so Save → Undo → reload
+    // brought back the saved tee and the Undo was lost
+    unsaved.current = true;
+    changes.current += 1;
+    setSavedAt(null);
     setElements(past[past.length - 1]);
     followSelected(past[past.length - 1]);
     bumpHistory();
@@ -738,6 +774,9 @@ export default function DesignRoomPage() {
     const { past, future } = hist.current;
     if (!future.length) return;
     hist.current = { past: [...past, elementsRef.current], future: future.slice(1) };
+    unsaved.current = true; // (14 Dec 2026, as Undo)
+    changes.current += 1;
+    setSavedAt(null);
     setElements(future[0]);
     followSelected(future[0]);
     bumpHistory();
@@ -747,6 +786,9 @@ export default function DesignRoomPage() {
   const renderers = useRef(new Map()); // key -> { r, W, H }
   const lastSig = useRef(new Map());
   const paintedEls = useRef(new Map()); // key -> the items the area was last painted with
+  // (14 Dec 2026) goes up to paint the areas again as they should look now (after the side pictures for an AI change or
+  // "Ask the IDENTEE team" were taken without the dashed border, which then stayed off the open area until the next edit)
+  const [repaint, setRepaint] = useState(0);
   useEffect(() => {
     if (!positions.length) return;
     let alive = true;
@@ -754,12 +796,6 @@ export default function DesignRoomPage() {
       const updates = {};
       for (const pos of positions) {
         const { W, H } = areaPx(pos);
-        let entry = renderers.current.get(pos.key);
-        if (!entry || entry.W !== W || entry.H !== H) {
-          entry?.r.destroy();
-          entry = { r: new AreaRenderer(W, H), W, H };
-          renderers.current.set(pos.key, entry);
-        }
         let els = live?.key === pos.key ? live.elements : elements.filter((e) => e.position === pos.key);
         // Review of a team order: the tee of the player being looked at
         if (previewPlayer) els = playerElements(els, previewPlayer, W, H);
@@ -769,8 +805,19 @@ export default function DesignRoomPage() {
         if (lastSig.current.get(pos.key) === sig && textures[pos.key]) continue;
         lastSig.current.set(pos.key, sig);
         if (!els.length && !outline) {
+          // (14 Dec 2026) an empty print area has no drawing: every one of the ~20 areas used to get a full-size Konva
+          // drawing (up to 1784 × 480 or 480 × 2496 px), made again on each size change — tens of MB on a phone for
+          // nothing. The drawing is made when the area gets a print (or is opened) and let go when it is empty again.
+          renderers.current.get(pos.key)?.r.destroy();
+          renderers.current.delete(pos.key);
           updates[pos.key] = { canvas: null, version: nextReq() };
           continue;
+        }
+        let entry = renderers.current.get(pos.key);
+        if (!entry || entry.W !== W || entry.H !== H) {
+          entry?.r.destroy();
+          entry = { r: new AreaRenderer(W, H), W, H };
+          renderers.current.set(pos.key, entry);
         }
         const canvas = entry.r.render(els, { outline });
         updates[pos.key] = { canvas, version: nextReq() };
@@ -811,7 +858,7 @@ export default function DesignRoomPage() {
     return () => {
       alive = false;
     };
-  }, [positions, elements, live, active, areaPx, previewPlayer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [positions, elements, live, active, areaPx, previewPlayer, repaint]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => renderers.current.forEach((e) => e.r.destroy()), []);
 
@@ -864,7 +911,7 @@ export default function DesignRoomPage() {
   // (13 Nov 2026: the whole chat — slimForSaving keeps a long one under the server's limit — and whose it is)
   // (a trend's own chat — the GTA Studio — is named after the trend, not after its first button)
   const chatRecord = () => {
-    const body = slimForSaving({ chat, chatState, aiPlaced, memory: chatMemory, design: teeOf({ elements, colour: colour?.slug, size: sizeNow, designId, name: designName, dirty: unsaved.current, locked, players: players.filter(filled).map(({ name, number, size: sz }) => ({ name, number, size: sz })) }) });
+    const body = slimForSaving({ chat, chatState, aiPlaced, memory: chatMemory, design: teeOf({ elements, colour: colour?.slug, size: sizeNow, designId, name: designName, dirty: unsaved.current, locked, players: players.filter(filled).map(({ name, number, size: sz }) => ({ name, number, size: sz })), team, rows: players.map(({ name, number, size: sz }) => ({ name, number, size: sz })) }) });
     return { id: chatId, type, title: chatTitle(body.chat, body.chatState?.studioName || designName || `${garment?.label || "My"} design`), colour: colour?.slug || "", designId, owner: chatOwner.current || myId(), updatedAt: Date.now(), body };
   };
   const recordNow = useRef(chatRecord);
@@ -953,7 +1000,7 @@ export default function DesignRoomPage() {
     if (!type || !entered.current) return;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => saveNowRef.current(), isLoggedIn() ? Math.min(10_000, Math.max(2000, lastPut.current + 10_000 - Date.now())) : 2000);
-  }, [type, step, chatId, chat, chatState, aiPlaced, chatMemory, elements, colour?.slug, sizeNow, designId, designName, players, locked]);
+  }, [type, step, chatId, chat, chatState, aiPlaced, chatMemory, elements, colour?.slug, sizeNow, designId, designName, players, team, locked]); // (14 Dec 2026: team — the switch is kept with the chat)
   useEffect(() => {
     mounted.current = true;
     const keepUndoNow = () => keepUndo(type, chatIdRef.current, hist.current);
@@ -1053,8 +1100,9 @@ export default function DesignRoomPage() {
     setDesignId(d.designId || null);
     setDesignName(d.name || "");
     setLocked(Boolean(d.locked));
-    setPlayers((Array.isArray(d.players) ? d.players : []).map((p) => ({ id: makeId(), ...p })));
-    setTeam(Boolean(d.players?.length));
+    // (14 Dec 2026) every row and the switch as they were kept (teeOf); a chat saved before keeps only the players
+    setPlayers((Array.isArray(d.rows) ? d.rows : Array.isArray(d.players) ? d.players : []).map((p) => ({ id: makeId(), ...p })));
+    setTeam(typeof d.team === "boolean" ? d.team : Boolean(d.players?.length));
     setSelectedId(null);
     if (quiet) return;
     setActive(null);
@@ -1376,6 +1424,10 @@ export default function DesignRoomPage() {
         shopTeeChecked.current = d._id;
         setShopTee(d.fromReady ? { id: d._id, pictures: d.readyPictures || [] } : null);
         setElements(normaliseSpots(d.elements.map((e) => ({ ...e, id: e._id || e.id || makeId() }))));
+        // (14 Dec 2026) Undo starts afresh with this design, as for a chat (applyChat): the earlier steps were another
+        // tee's, and Undo + Save wrote that tee over this design
+        hist.current = { past: [], future: [] };
+        bumpHistory();
         setColourSlug(d.color);
         if (d.size) setSize(d.size);
         onScreenId.current = d._id;
@@ -1937,7 +1989,8 @@ export default function DesignRoomPage() {
     const me = startBusy("Removing the background…");
     const progress = (label) => !me.stopped && setBusy({ label, stoppable: true });
     try {
-      const img = await loadImage(el.src, { full: true });
+      // (14 Dec 2026) keep: false — the full-size original is only needed for this cut-out; it used to stay in memory all visit
+      const img = await loadImage(el.src, { full: true, keep: false });
       if (me.stopped) return;
       const { removeBackground } = await import("./removeBackground");
       const out = await removeBackground(img, progress);
@@ -2051,9 +2104,13 @@ export default function DesignRoomPage() {
 
   /* keyboard: delete, nudge, undo/redo, duplicate */
   useEffect(() => {
+    const inReview = step === "review"; // (the page's step: `step` below is the nudge distance)
     const onKey = (e) => {
       if (e.target.closest?.("input, textarea, select")) return;
       const mod = e.ctrlKey || e.metaKey;
+      // (14 Dec 2026) Undo / Redo are for the design step: in Review they changed the tee while the Review
+      // pictures stayed of the earlier one, and Add to cart saved those pictures
+      if (mod && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y") && inReview) return;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         return e.shiftKey ? redo() : undo();
@@ -2435,7 +2492,7 @@ export default function DesignRoomPage() {
     let cut = aiCuts.current.get(a.url);
     if (!cut) {
       try {
-        const img = await loadImage(a.url, { full: true });
+        const img = await loadImage(a.url, { full: true, keep: false }); // (14 Dec 2026) only its size is needed: not kept
         cut = { path: a.url, w: img.naturalWidth, h: img.naturalHeight };
         aiCuts.current.set(a.url, cut);
       } catch {
@@ -2538,7 +2595,9 @@ export default function DesignRoomPage() {
         const layout = pieces.filter((pc) => hints[pc]?.area === "whole" && areasFor[pc]);
         // (21 Nov 2026) ... and cut into its separate parts, each a print of its own in a free place: the server needs
         // the print area's width (cm) and how many free places are left (the earlier AI parts are replaced, so free)
-        const layoutCm = Object.fromEntries(layout.map((pc) => [pc, areaBoxCm(areasFor[pc], size, garment).w]));
+        // (14 Dec 2026) worked out for the size on screen (sizeNow): the raw `size` could be one this tee does not come
+        // in (picked on another garment), so the parts were sized for the standard box, not the one shown (also below)
+        const layoutCm = Object.fromEntries(layout.map((pc) => [pc, areaBoxCm(areasFor[pc], sizeNow, garment).w]));
         const freePlaces = Math.max(0, MAX_SPOTS - spotsIn(els).filter((b) => !aiPlaced[b.key]?.layout).length);
         res = await aiService.develop({ sheetUrl: sheet.url, n, concept, pieces, teeColour: colour?.name || "white", teeIsDark: lum(fabricHex) < 0.55, ratios, ...(layout.length ? { layout, layoutCm, freePlaces } : {}), ...(sheet.logoUrls?.length > 1 ? { logoUrls: sheet.logoUrls } : sheet.logoUrl ? { logoUrl: sheet.logoUrl } : sheet.refUrl && !sheet.inspired ? { refUrl: sheet.refUrl } : {}), ...(sheet.trend && sheet.photoUrl ? { trend: sheet.trend, photoUrl: sheet.photoUrl } : {}), ...(step.change ? { change: step.change } : {}) });
       } catch (err) {
@@ -2579,7 +2638,7 @@ export default function DesignRoomPage() {
           els = els.filter((e) => e.id !== old && !oldParts.includes(e.id));
           dropLayout.add(pc.piece);
           // (21 Nov 2026) a sleeve piece found on the concept: on its sleeve where the mockup has it
-          const onSleeve = pc.place && !pc.parts ? sleeveAsSpot(els, el, pc.place, pos, { positions, garment, size, maxPrint, piece: pc.piece, shape: pc.width / pc.height }) : null;
+          const onSleeve = pc.place && !pc.parts ? sleeveAsSpot(els, el, pc.place, pos, { positions, garment, size: sizeNow, maxPrint, piece: pc.piece, shape: pc.width / pc.height }) : null;
           if (onSleeve) {
             els = onSleeve.elements;
             placed[onSleeve.key] = { url: pc.url, elId: el.id, layout: pc.piece };
@@ -2587,7 +2646,7 @@ export default function DesignRoomPage() {
             focus = focus || onSleeve.key;
             continue;
           }
-          const split = pc.parts?.length > 1 || pc.parts?.[0]?.at ? partsAsSpots(els, el, pc.parts, pos, { positions, garment, size, maxPrint, makeId }) : null;
+          const split = pc.parts?.length > 1 || pc.parts?.[0]?.at ? partsAsSpots(els, el, pc.parts, pos, { positions, garment, size: sizeNow, maxPrint, makeId }) : null;
           if (split) {
             els = split.elements;
             split.spots.forEach((sp) => (placed[sp.key] = { url: sp.url, elId: sp.elId, layout: pc.piece }));
@@ -2750,7 +2809,7 @@ export default function DesignRoomPage() {
   const versionMessage = async (label) => {
     let thumb = null;
     try {
-      const m = await captureMockups();
+      const m = await captureMockups({ restore: true });
       thumb = m?.front ? await shrinkDataUrl(m.front) : null;
     } catch {
       /* no picture then */
@@ -2774,7 +2833,7 @@ export default function DesignRoomPage() {
     }
     let mockup = null;
     try {
-      mockup = (await captureMockups())?.front || null;
+      mockup = (await captureMockups({ restore: true }))?.front || null;
     } catch {
       /* no picture then */
     }
@@ -3134,7 +3193,7 @@ export default function DesignRoomPage() {
       if (!cut) {
         // (an older design from before the server did the cutting: clear its background here)
         setBusy("Putting the design on your tee…");
-        const img = await loadImage(url, { full: true });
+        const img = await loadImage(url, { full: true, keep: false }); // (14 Dec 2026) used once for the cut-out: not kept
         const { removeBackground } = await import("./removeBackground");
         const out = await removeBackground(img, null, { flatOnly: true });
         if (out.already) cut = { path: url, w: img.naturalWidth, h: img.naturalHeight };
@@ -3329,7 +3388,7 @@ export default function DesignRoomPage() {
     }
     if (cutOut) {
       progress("Removing the background…");
-      const img = await loadImage(cur.url, { full: true });
+      const img = await loadImage(cur.url, { full: true, keep: false }); // (14 Dec 2026) used once for the cut-out: not kept
       const { removeBackground } = await import("./removeBackground");
       const out = await removeBackground(img, (t) => typeof t === "string" && progress(t));
       if (out.needsServer) {
@@ -3611,7 +3670,8 @@ export default function DesignRoomPage() {
       // finds each on the photo (it needs the print area's width and how many free places are left — the parts of an
       // earlier layout of this side are replaced, so they count as free)
       const laidOut = copyIsTeeSide(a, pos, keys.length);
-      const layout = laidOut ? { layout: pos.side, layoutCm: areaBoxCm(pos, size, garment).w, freePlaces: Math.max(0, MAX_SPOTS - spotsIn(elementsRef.current).filter((b) => !aiPlaced[b.key]?.layout).length) } : {};
+      // (14 Dec 2026) sizeNow, not the raw `size` (a size this tee may not come in: the box was the standard one)
+      const layout = laidOut ? { layout: pos.side, layoutCm: areaBoxCm(pos, sizeNow, garment).w, freePlaces: Math.max(0, MAX_SPOTS - spotsIn(elementsRef.current).filter((b) => !aiPlaced[b.key]?.layout).length) } : {};
       const res = await aiService.design({ ...body, ...tee, ...layout });
       if (res.left != null) setAi((cur) => ({ ...cur, left: res.left }));
       res.images.forEach((im) => {
@@ -3630,7 +3690,7 @@ export default function DesignRoomPage() {
         const now = elementsRef.current;
         const old = [aiPlaced[pos.key]?.elId, ...Object.values(aiPlaced).filter((put) => put.layout === pos.side).map((put) => put.elId), ...now.filter((e) => e.aiLayout === pos.side).map((e) => e.id)].filter(Boolean);
         const base = now.filter((e) => !old.includes(e.id));
-        const split = partsAsSpots(base, aiElement(pos, { path: first.url, w: first.width, h: first.height }, base.length + 1), first.parts, pos, { positions, garment, size, maxPrint, makeId });
+        const split = partsAsSpots(base, aiElement(pos, { path: first.url, w: first.width, h: first.height }, base.length + 1), first.parts, pos, { positions, garment, size: sizeNow, maxPrint, makeId });
         if (split) {
           commit(split.elements);
           setAiPlaced((cur) => ({ ...cur, ...Object.fromEntries(split.spots.map((sp) => [sp.key, { url: sp.url, elId: sp.elId, layout: pos.side }])) }));
@@ -3778,7 +3838,7 @@ export default function DesignRoomPage() {
     const pos = positions.find((p) => p.key === "centre-front") || positions.find((p) => p.side === "front" && p.main) || positions.find((p) => p.side === "front");
     if (!t?.front || !pos) return null;
     try {
-      const img = await loadImage(t.front, { full: true });
+      const img = await loadImage(t.front, { full: true, keep: false }); // (14 Dec 2026) only its size is needed: not kept
       const cut = { path: t.front, w: img.naturalWidth, h: img.naturalHeight };
       aiCuts.current.set(t.front, cut);
       // (locked in place: "the front side is fixed", the owner, 23 Nov 2026 — the customer can't move or remove it)
@@ -3938,7 +3998,8 @@ export default function DesignRoomPage() {
     setStep("review");
     setSpin(true);
     setSideShown(null);
-    setQtys((q) => (Object.values(q).some((n) => n > 0) ? q : { [sizeNow]: 1 }));
+    // (14 Dec 2026: a count only for a size this tee no longer comes in does not count — it is not shown)
+    setQtys((q) => (Object.entries(q).some(([sz, n]) => n > 0 && sizes.includes(sz)) ? q : { [sizeNow]: 1 }));
     // a team order opens on the first player's tee (their name and number, not the sample text)
     setPreviewId(teamMode ? players.find(filled)?.id ?? null : null);
     // the reveal: the camera glides in while a folded tee rises, opens in the air and the prints appear
@@ -3951,15 +4012,21 @@ export default function DesignRoomPage() {
     litTimer.current = setTimeout(() => setLit(true), 3000);
     // let the outline disappear from the textures, then take pictures
     // (retry for a few seconds in case the 3D view is still starting)
+    // (14 Dec 2026) the pictures of an earlier visit to Review are cleared first, and a set that lands after the
+    // customer has left Review (or a newer set was asked for) is dropped
+    setShots(null);
+    setLabelShot(null);
+    const run = ++shotRun.current;
     captureMockups().then((m) => {
-      if (!m) return;
+      if (!m || shotRun.current !== run) return;
       setShots(SIDES.map(([v, label]) => ({ label, url: m[v] })));
       setLabelShot(m.label || null);
     });
   };
 
   // Pictures of each side (data URLs), taken from the 3D room without the editing outline.
-  const captureMockups = async () => {
+  // restore: taken while designing (an AI change, Ask the team): the open area gets its dashed border back afterwards
+  const captureMockups = async ({ restore = false } = {}) => {
     await wait(450);
     for (let tries = 0; tries < 12 && !roomApi.current; tries++) await wait(300);
     if (!roomApi.current) return null;
@@ -3981,6 +4048,7 @@ export default function DesignRoomPage() {
     // the neck label close up (13 Nov 2026) — for the cart and order pages; the print files never use it
     const label = api.snapshot("label"); // none when the tee has no label (the 3D view then has nothing to shoot)
     if (label) out.label = await cropMockup(label);
+    if (restore) setRepaint((n) => n + 1); // (14 Dec 2026: the border came back only with the next edit)
     return out;
   };
 
@@ -4039,8 +4107,9 @@ export default function DesignRoomPage() {
     firstSig.current = previewSig;
     let alive = true;
     const timer = setTimeout(() => {
+      const run = ++shotRun.current; // (14 Dec 2026) newer than the set asked for on entering Review
       captureMockups().then((m) => {
-        if (!alive || !m) return;
+        if (!alive || !m || shotRun.current !== run) return;
         setShots(SIDES.map(([v, label]) => ({ label, url: m[v] })));
         setLabelShot(m.label || null);
       });
@@ -4051,6 +4120,19 @@ export default function DesignRoomPage() {
     };
   }, [step, previewSig]);
 
+  // pieces of this saved design in the cart, read from the server at that moment (the room can open without the cart
+  // loaded); the store's copy if that fails
+  const piecesInCart = async (id) => {
+    let items = cartItemsNow.current;
+    try {
+      const r = await dispatch(fetchCart(readJSON("userInfo")?.token));
+      if (Array.isArray(r?.payload)) items = r.payload;
+    } catch {
+      /* the store's copy, then */
+    }
+    return (items || []).filter((c) => String(c.customization?._id || c.customization || "") === String(id)).reduce((n, c) => n + (Number(c.qty) || 0), 0);
+  };
+
   // Save to My designs. Returns the saved design's id, or null.
   const saveDesign = async ({ name = designName, quiet = false } = {}) => {
     if (!isLoggedIn()) {
@@ -4060,6 +4142,22 @@ export default function DesignRoomPage() {
     if (!elements.length) {
       say("Add a design first — tap a print area or use Text, Upload or Art.");
       return null;
+    }
+    // (14 Dec 2026) the tee as it is now is what gets saved (`elements`); a change that lands while saving (an
+    // Assistant picture arriving, an Undo) is not in it, so the tee stays "changed" then
+    const changesAtStart = changes.current;
+    // (14 Dec 2026) this saved design is in the cart and was changed: the cart's pieces ARE this design, so saving
+    // changes them too. The customer is asked: change them too, or save the changes as a new design (the cart stays
+    // as it was). Saving used to change the cart's pieces without a word.
+    let asNew = false;
+    if (designId && !locked && unsaved.current && !cartChoice.current[designId]) {
+      const pieces = await piecesInCart(designId);
+      if (pieces > 0) {
+        const choice = await new Promise((resolve) => setCartAsk({ pieces, resolve }));
+        if (!choice) return null;
+        if (choice === "change") cartChoice.current[designId] = true;
+        asNew = choice === "new";
+      }
     }
     setSaveOpen(false);
     const wasEditing = active;
@@ -4072,7 +4170,7 @@ export default function DesignRoomPage() {
       const body = { garmentType: type, color: colour.slug, size: sizeNow, elements, name: name || `${garment.label} design`, mockups: mockups || undefined, players: teamPlayers.map(({ name: n, number, size: sz }) => ({ name: n, number, size: sz })) };
       let saved;
       let copied = false;
-      if (designId && !locked) {
+      if (designId && !locked && !asNew) {
         try {
           saved = await customizationService.updateDesign(designId, body);
         } catch (err) {
@@ -4083,17 +4181,20 @@ export default function DesignRoomPage() {
         }
       } else {
         saved = await customizationService.createDesign(body);
-        copied = !!(designId && locked);
+        copied = !!(designId && (locked || asNew));
       }
       onScreenId.current = saved._id;
       chatDesign.current = saved._id;
-      unsaved.current = false;
+      // (14 Dec 2026) only when nothing changed while saving: work that landed mid-save used to be marked saved, so a
+      // reload brought back the server copy without it
+      const allSaved = changes.current === changesAtStart;
+      if (allSaved) unsaved.current = false;
       setDesignId(saved._id);
       setDesignName(saved.name);
       setLocked(false);
-      setSavedAt(new Date());
+      setSavedAt(allSaved ? new Date() : null);
       navigate(`/customize/${type}?design=${saved._id}`, { replace: true });
-      if (!quiet) say(copied ? "Saved as a new design in My designs." : "Saved to My designs.");
+      if (!quiet) say(asNew ? "Saved as a new design. The pieces already in your cart stay as they were." : copied ? "Saved as a new design in My designs." : "Saved to My designs.");
       return saved;
     } catch (err) {
       say(err.response?.data?.message || "Couldn't save your design. Please try again.");
@@ -4121,6 +4222,10 @@ export default function DesignRoomPage() {
     setSideShown(null);
     setCamRequest({ ...SHOWROOM, n: nextReq() });
   };
+  // (14 Dec 2026) leaving Review (any way) makes the Review pictures still on their way out of date
+  useEffect(() => {
+    if (step !== "review") shotRun.current += 1;
+  }, [step]);
   const backToDesign = () => {
     setStep("design");
     setShots(null);
@@ -4249,7 +4354,9 @@ export default function DesignRoomPage() {
   const chosen = teamMode
     ? sizeCounts(teamPlayers)
     : Object.entries(qtys)
-        .filter(([, n]) => n > 0)
+        // (14 Dec 2026) only sizes this tee still comes in: a count kept from an earlier visit for a size the size
+        // chart has since dropped was in the total and "Buy now · N pcs", but not in the list to change it
+        .filter(([sz, n]) => n > 0 && sizes.includes(sz))
         .map(([sz, n]) => ({ size: sz, qty: n }));
   const pieces = chosen.reduce((n, c) => n + c.qty, 0);
   const setQty = (sz, n) => setQtys((q) => ({ ...q, [sz]: Math.max(0, Math.min(99, n)) }));
@@ -5533,6 +5640,29 @@ export default function DesignRoomPage() {
                 </button>
                 <Link to="/cart" className="dr-cta">Go to cart ({cartCount} item{cartCount === 1 ? "" : "s"}) →</Link>
                 <button type="button" className="dr-cta ghost" onClick={() => setCartNote(null)}>Keep editing this one</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* (14 Dec 2026) a design in the cart is about to change: the cart's pieces too, or a new design? */}
+        {cartAsk && (
+          <div className="dr-askback" onClick={(e) => e.target === e.currentTarget && (cartAsk.resolve(null), setCartAsk(null))}>
+            <div className="dr-ask" role="alertdialog" aria-modal="true" aria-labelledby="dr-cartask-h">
+              <h2 id="dr-cartask-h">This design is in your cart</h2>
+              <p>
+                Your cart has <b>{cartAsk.pieces} piece{cartAsk.pieces === 1 ? "" : "s"}</b> of it. Saving your changes changes {cartAsk.pieces === 1 ? "that piece" : "those pieces"} too — or keep the cart as it is and save your changes as a new design.
+              </p>
+              <div className="dr-ask-btns">
+                <button type="button" onClick={() => (cartAsk.resolve("change"), setCartAsk(null))}>
+                  Change the cart {cartAsk.pieces === 1 ? "piece" : "pieces"} too
+                </button>
+                <button type="button" className="alt" onClick={() => (cartAsk.resolve("new"), setCartAsk(null))}>
+                  Save as a new design
+                </button>
+                <button type="button" className="link" onClick={() => (cartAsk.resolve(null), setCartAsk(null))}>
+                  Cancel
+                </button>
               </div>
             </div>
           </div>

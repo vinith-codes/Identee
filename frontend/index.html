@@ -13,6 +13,8 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <!-- (14 Dec 2026, phones) Razorpay's checkout script is no longer loaded on every page: the payment step loads it
+         when it is needed (components/checkout/PaymentStep.jsx loadRazorpayScript) -->
+
   </body>
 </html>

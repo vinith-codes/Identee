@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import artDesignService from "../../services/artDesignService";
 
-const initialState = { items: [], adminItems: [], isLoading: false, isUploading: false };
+const initialState = { items: [], adminItems: [], isLoading: false, isUploading: false, loadError: "" };
 
 export const fetchArtDesigns = createAsyncThunk(
   "artDesign/fetchAll",
@@ -51,10 +51,16 @@ const artDesignSlice = createSlice({
     builder
       .addCase(fetchArtDesigns.pending, (state) => {
         state.isLoading = true;
+        state.loadError = "";
       })
       .addCase(fetchArtDesigns.fulfilled, (state, action) => {
         state.isLoading = false;
         state.items = action.payload;
+      })
+      // (14 Dec 2026) a failed load used to leave isLoading on for ever; now it stops, with the reason in loadError
+      .addCase(fetchArtDesigns.rejected, (state, action) => {
+        state.isLoading = false;
+        state.loadError = action.error?.message || "Couldn't load the designs.";
       })
       .addCase(fetchAllArtDesignsAdmin.fulfilled, (state, action) => {
         state.adminItems = action.payload;

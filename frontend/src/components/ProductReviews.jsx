@@ -1,12 +1,15 @@
 // components/ProductReviews.jsx
 import { THEME } from "../theme/theme";
 import { imageUrl } from "../utils/imageUrl";
+import { starCount } from "../utils/fc2bLow";
 function Stars({ value, size = 16 }) {
+  // (14 Dec 2026) a rating outside 0-5 used to throw ("★".repeat(-1)) and break the whole product page; now kept 0-5
+  const n = starCount(value);
   return (
     <span style={{ color: THEME.gold, fontSize: size, letterSpacing: 1 }}>
-      {"★".repeat(Math.round(value))}
+      {"★".repeat(n)}
       <span style={{ color: THEME.border }}>
-        {"★".repeat(5 - Math.round(value))}
+        {"★".repeat(5 - n)}
       </span>
     </span>
   );

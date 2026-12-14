@@ -13,8 +13,9 @@ const authConfig = (token) => ({
 
 // Preview a coupon's discount % before payment (GET /api/offers/:couponCode)
 const validateCoupon = async (couponCode, token) => {
+  // (14 Dec 2026) the code is encoded: a typed "/", "?" or "#" used to change which address was asked
   const response = await axios.get(
-    `${API_URL}/offers/${couponCode}`,
+    `${API_URL}/offers/${encodeURIComponent(String(couponCode ?? "").trim())}`,
     authConfig(token),
   );
   return response.data;

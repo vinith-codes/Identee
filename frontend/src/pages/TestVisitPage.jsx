@@ -16,11 +16,15 @@ export default function TestVisitPage() {
   const [params] = useSearchParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const [error, setError] = useState(() => (params.get("code") ? "" : "This link has no test code. Go to the admin website → Design Studio → Test as a customer."));
+  // (14 Dec 2026) the one-time code is read once and taken out of the address at once. It used to stay in the address
+  // (and the browser history) until the claim came back — and for good when the claim failed — while Google
+  // Analytics / the Meta Pixel can record the page's full address, so a still-valid team test login could reach them.
+  const [code] = useState(() => params.get("code") || "");
+  const [error, setError] = useState(() => (code ? "" : "This link has no test code. Go to the admin website → Design Studio → Test as a customer."));
 
   useEffect(() => {
-    const code = params.get("code");
     if (!code) return;
+    if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
     let alive = true;
     axios
       .post(`${BACKEND_URL}/api/users/test-visit/claim`, { code })
@@ -35,7 +39,7 @@ export default function TestVisitPage() {
     return () => {
       alive = false;
     };
-  }, [params, dispatch, navigate]);
+  }, [code, dispatch, navigate]);
 
   return (
     <main style={{ minHeight: "60vh", display: "grid", placeItems: "center", padding: 24, fontFamily: THEME.fontBody, color: THEME.text }}>

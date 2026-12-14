@@ -14,6 +14,7 @@ import {
   emailWrapper,
   fieldRow,
   autoReplyBody,
+  greetingName,
 } from "../utils/enquiryMailSender.js";
 import { fromAddress, shopInbox } from "../utils/mailer.js";
 
@@ -52,6 +53,9 @@ const bulkEnquiry = async (req, res) => {
   const birthday =
     dobMM && dobDD && dobYYYY ? `${dobMM} / ${dobDD} / ${dobYYYY}` : null;
 
+  // (14 Dec 2026) fieldRow now shows every value as plain text (it used to put the visitor's words into the email as
+  // HTML), and the auto-reply — which goes to whatever address was typed — no longer repeats the visitor's preferred
+  // time or any other text of theirs: only our own words and a name-like first name (enquiryMailSender.js).
   // ── Admin notification ──────────────────────────────────────
   const adminHtml = `
     <p style="font-size:15px;color:#374151;margin:0 0 24px;line-height:1.6;">
@@ -59,25 +63,22 @@ const bulkEnquiry = async (req, res) => {
     </p>
     <table width="100%" cellpadding="0" cellspacing="0">
       ${fieldRow("First Name", firstName)}
-      ${fieldRow(
-        "Email",
-        `<a href="mailto:${email}" style="color:#09254a;">${email}</a>`,
-      )}
+      ${fieldRow("Email", email)}
       ${fieldRow("Phone", phone)}
       ${fieldRow("Preferred Call Time", preferredTime)}
       ${fieldRow("Gender", gender || "—")}
       ${fieldRow("Birthday", birthday || "—")}
       ${fieldRow("Company", companyName || "—")}
-      ${fieldRow("Message", message ? message.replace(/\n/g, "<br/>") : "—")}
+      ${fieldRow("Message", message || "—")}
     </table>`;
 
   // ── Customer auto-reply ─────────────────────────────────────
   const customerHtml = autoReplyBody(
     firstName,
     "Bulk Purchase",
-    `Our team will call you during your preferred time slot:
-     <strong>${preferredTime}</strong>.`,
+    "Our team will call you during the time you chose.",
   );
+  const name = greetingName(firstName);
 
   try {
     await Promise.all([
@@ -86,14 +87,14 @@ const bulkEnquiry = async (req, res) => {
         from: SENDER(),
         to: await shopInbox(),
         replyTo: email,
-        subject: `📦 Bulk / Corporate Orders — ${firstName}`,
+        subject: `📦 Bulk / Corporate Orders — ${name || "new enquiry"}`,
         html: emailWrapper("Bulk / Corporate Orders Enquiry", "#dba751", adminHtml),
       }),
       // → customer confirmation
       transporter.sendMail({
         from: SENDER(),
         to: email,
-        subject: `We received your bulk enquiry, ${firstName}!`,
+        subject: `We received your bulk enquiry${name ? `, ${name}` : ""}!`,
         html: emailWrapper("Enquiry Received", "#dba751", customerHtml),
       }),
     ]);
@@ -128,21 +129,20 @@ const internationalEnquiry = async (req, res) => {
     </p>
     <table width="100%" cellpadding="0" cellspacing="0">
       ${fieldRow("First Name", firstName)}
-      ${fieldRow(
-        "Email",
-        `<a href="mailto:${email}" style="color:#09254a;">${email}</a>`,
-      )}
+      ${fieldRow("Email", email)}
       ${fieldRow("Phone", phone)}
       ${fieldRow("Birthdate", birthday)}
       ${fieldRow("Gender", gender)}
     </table>`;
 
   // ── Customer auto-reply ─────────────────────────────────────
+  // (14 Dec 2026) plain-text values and a name-like first name only, as in bulkEnquiry above
   const customerHtml = autoReplyBody(
     firstName,
     "International Purchase",
     "Our international team will reach out shortly with pricing, shipping estimates, and customs guidance for your country.",
   );
+  const name = greetingName(firstName);
 
   try {
     await Promise.all([
@@ -151,7 +151,7 @@ const internationalEnquiry = async (req, res) => {
         from: SENDER(),
         to: await shopInbox(),
         replyTo: email,
-        subject: `🌐 International Purchase Enquiry — ${firstName}`,
+        subject: `🌐 International Purchase Enquiry — ${name || "new enquiry"}`,
         html: emailWrapper(
           "International Purchase Enquiry",
           "#60a5fa",
@@ -162,7 +162,7 @@ const internationalEnquiry = async (req, res) => {
       transporter.sendMail({
         from: SENDER(),
         to: email,
-        subject: `We received your international enquiry, ${firstName}!`,
+        subject: `We received your international enquiry${name ? `, ${name}` : ""}!`,
         html: emailWrapper("Enquiry Received", "#60a5fa", customerHtml),
       }),
     ]);

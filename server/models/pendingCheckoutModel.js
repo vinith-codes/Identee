@@ -11,10 +11,13 @@ const pendingCheckoutSchema = mongoose.Schema(
     source: { type: String, enum: ["cart", "buyNow", "customization"], required: true },
     quote: { type: Object, required: true }, // lines, pricing, coupon, shippingAddress
     amountPaise: { type: Number, required: true },
+    // (14 Dec 2026) each design's fingerprint when Pay was pressed: { designId: fingerprint } (utils/designFingerprint.js)
+    designs: { type: Object, default: undefined },
     order: { type: mongoose.Schema.Types.ObjectId, ref: "Order", default: null },
     status: {
       type: String,
-      enum: ["PENDING", "COMPLETED", "REFUNDED", "FAILED"],
+      // PLACING (14 Dec 2026): one caller (verify or a webhook) is placing the order or refunding — the others wait
+      enum: ["PENDING", "PLACING", "COMPLETED", "REFUNDED", "FAILED"],
       default: "PENDING",
     },
     failureReason: { type: String },

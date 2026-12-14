@@ -10,7 +10,6 @@ import { fetchGarmentTypes } from "../redux/slices/garmentTypeSlice";
 import { getShowcase } from "../redux/slices/categoryBannerSlice";
 import {
   uploadDesignImage,
-  saveCustomization,
   reset,
 } from "../redux/slices/customizationSlice";
 import { fetchAllGarmentImages } from "../redux/slices/garmentImageSlice";
@@ -23,7 +22,11 @@ import Garment3DViewer from "../components/Garment3DViewer";
 import tshirtModel from "../assets/models/tshirt.glb";
 import { imageUrl } from "../utils/imageUrl";
 import customizationService from "../services/customizationService";
+import aiService from "../services/aiService";
 import { resolvePrintBoxes, elementToStage, sizeLabel, rulerPerCm } from "../utils/printLayout";
+import { draftKeyFor, readDraft, pictureAddOn, designAfterSwitch, openedElements } from "../utils/fc1FlatStudio";
+import { hasWebGL } from "../studio/webgl";
+import { designToUpdate } from "../utils/fc2aPageHelpers";
 const C = {
   bg: "#FFFCF7",
   panel: "#F7F2E7",
@@ -115,8 +118,7 @@ const googleFontHref = (font) =>
     font === "UnifrakturCook" ? ":wght@700" : ""
   }&display=swap`;
 
-// Unsaved designs are kept per garment + colour on this device.
-const draftKeyFor = (type, color) => `identee:design:${type}:${color}`;
+// Unsaved designs are kept per garment + colour on this device (draftKeyFor / readDraft: utils/fc1FlatStudio.js).
 
 // The garment size the customer last designed for (a per-browser convenience).
 const SIZE_KEY = "identee:size";
@@ -125,14 +127,6 @@ const readSavedSize = () => {
     return localStorage.getItem(SIZE_KEY) || "M";
   } catch {
     return "M";
-  }
-};
-const loadDraft = (type, color) => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(draftKeyFor(type, color)) || "null");
-    return saved?.v === 2 && Array.isArray(saved.elements) ? saved.elements : [];
-  } catch {
-    return [];
   }
 };
 const isLoggedIn = () => {
@@ -164,11 +158,17 @@ function imgUrl(path) {
 export default function CustomizePage() {
   const { type } = useParams();
   const [searchParams] = useSearchParams();
-  const colorSlug = searchParams.get("color");
+  const colorParam = searchParams.get("color");
+  // (14 Dec 2026) "Edit design" in the cart and "Open" in My designs link here with ?design=<id> and no colour, and
+  // team links with ?team=…: the page only read ?color=, so they all showed "We couldn't find that pattern/color".
+  // A design is now opened by its id (its own colour, size and elements); a link with no colour starts on the
+  // garment's first colour.
+  const designId = searchParams.get("design");
+  const teamLink = Boolean(searchParams.get("team"));
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  const { isUploading, isSaving, isSuccess, isError, message } = useSelector(
+  const { isUploading, isError, message } = useSelector(
     (s) => s.customization,
   );
   const {
@@ -196,6 +196,18 @@ export default function CustomizePage() {
   const phoneDigits = String(publicSettings["general.phoneNumber"] || "").replace(/\D/g, "");
 
   const garment = garmentTypes.find((g) => g.key === type); // from GarmentType (admin "Garment Types" page)
+  // the design opened by ?design=: { id, color, at (its updatedAt), team } once it has arrived, or { id, failed }
+  const [opened, setOpened] = useState(null);
+  const openedNow = designId && opened?.id === designId && !opened.failed ? opened : null;
+  const garmentColours = garmentImages.filter((d) => d.garmentType === type);
+  const firstColour = garmentColours[0]?.colorSlug || null;
+  const colorSlug = designId
+    ? openedNow
+      ? garmentColours.some((d) => d.colorSlug === openedNow.color)
+        ? openedNow.color
+        : firstColour // (a colour taken off since: the design shows on the first one)
+      : null
+    : colorParam || firstColour;
   const colorDoc = garmentImages.find(
     (d) => d.garmentType === type && d.colorSlug === colorSlug,
   );
@@ -203,10 +215,33 @@ export default function CustomizePage() {
     ? { slug: colorSlug, name: colorDoc.colorName, hex: colorDoc.colorHex }
     : null;
 
-  const [elements, setElements] = useState(() => loadDraft(type, colorSlug));
+  const draftKey = draftKeyFor(type, colorSlug, designId);
+  const [elements, setElements] = useState(() => (designId ? [] : readDraft(draftKey).elements));
   const [history, setHistory] = useState([]);
   const [future, setFuture] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
+  // (14 Dec 2026) Another garment or colour picked in the Products panel (or Back/Forward) keeps this page: the design
+  // shown follows the new garment + colour (utils/fc1FlatStudio.js designAfterSwitch). It used to keep the old design
+  // and the autosave wrote it over the new colour's kept draft; on another garment the old prints stayed hidden but
+  // were still saved and ordered.
+  const [draftFor, setDraftFor] = useState({ key: draftKey, type });
+  if (draftFor.key !== draftKey) {
+    const next = designAfterSwitch({
+      fromType: draftFor.type,
+      toType: type,
+      toDesignId: designId,
+      current: elements,
+      saved: designId ? [] : readDraft(draftKey).elements,
+    });
+    setDraftFor({ key: draftKey, type });
+    setElements(next.elements);
+    setSelectedId(null);
+    if (designId) setOpened(null); // (it is fetched again: until then nothing is autosaved over its kept changes)
+    if (!next.carried) {
+      setHistory([]);
+      setFuture([]);
+    }
+  }
   const [dragState, setDragState] = useState(null);
   const [resizeState, setResizeState] = useState(null);
   const [canvasSize, setCanvasSize] = useState(DEFAULT_CANVAS_SIZE);
@@ -221,6 +256,7 @@ export default function CustomizePage() {
   const [activePositionBySide, setActivePositionBySide] = useState({});
 
   const [viewMode, setViewMode] = useState("flat"); // "flat" | "3d"
+  const [canShow3D] = useState(() => typeof window !== "undefined" && hasWebGL());
   const [activeView, setActiveView] = useState(0);
   const [spinFloat, setSpinFloat] = useState(0); // continuous position along SPIN_ORDER, for smooth blending
   const spinDrag = useRef(null);
@@ -286,19 +322,81 @@ export default function CustomizePage() {
     });
   }, []);
 
-  // Autosave the design on this device so a refresh never loses it.
-  const draftKey = draftKeyFor(type, colorSlug);
+  // (14 Dec 2026) What a picture adds to the tee's price (Admin → Settings → AI designs), read the same way as the
+  // Design Room (GET /api/ai/status, login optional); ₹100 until it arrives.
+  const [pictureAddOnInr, setPictureAddOnInr] = useState(100);
   useEffect(() => {
+    let alive = true;
+    aiService
+      .status()
+      .then((st) => {
+        if (alive && st?.designAddOnInr != null) setPictureAddOnInr(Number(st.designAddOnInr));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // (14 Dec 2026) Open a saved design: /customize/<garment>?design=<id> (the cart's "Edit design", My designs' "Open").
+  useEffect(() => {
+    if (!designId) return undefined;
+    if (!isLoggedIn()) {
+      // (a saved design is only shown to its owner: log in first, then come back here)
+      navigate("/login", { replace: true, state: { from: window.location.pathname + window.location.search } });
+      return undefined;
+    }
+    let alive = true;
+    customizationService
+      .getCustomizationById(designId)
+      .then((d) => {
+        if (!alive) return;
+        // a tee from the IDENTEE Wall is ordered as it is — back to its Wall page (as in the Design Room)
+        if (d.locked === "wall" || d.fromWall) {
+          navigate(d.fromWall ? `/wall/d/${d.fromWall}` : "/wall", { replace: true, state: { wallLocked: true } });
+          return;
+        }
+        if (d.garmentType !== type) {
+          navigate(`/customize/${d.garmentType}?design=${d._id}`, { replace: true });
+          return;
+        }
+        setElements(openedElements(d, readDraft(draftKeyFor(type, null, designId))));
+        setHistory([]);
+        setFuture([]);
+        setSelectedId(null);
+        if (d.size) setPickedSize(d.size);
+        setOpened({ id: designId, color: d.color, at: d.updatedAt || null, team: Boolean(d.players?.length) });
+      })
+      .catch(() => {
+        if (alive) setOpened({ id: designId, failed: true });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [designId, type, navigate]);
+
+  // Autosave the design on this device so a refresh never loses it.
+  // (14 Dec 2026) An opened design is kept under its own id, with the saved version it was made from, and only once
+  // it has arrived (before that the screen is empty, and saving that would wipe the kept changes).
+  useEffect(() => {
+    if (designId && !openedNow) return;
     try {
       if (elements.length) {
-        localStorage.setItem(draftKey, JSON.stringify({ v: 2, elements }));
+        localStorage.setItem(draftKey, JSON.stringify({ v: 2, elements, ...(openedNow ? { designAt: openedNow.at } : {}) }));
       } else {
         localStorage.removeItem(draftKey);
       }
     } catch {
       // storage full / blocked — the design still works, it just isn't kept
     }
-  }, [elements, draftKey]);
+  }, [elements, draftKey, designId, openedNow]);
+
+  // (14 Dec 2026) Save / Order in progress, and a short word under the top bar after Save / Share: { ok, text }
+  // (see handleSave / handleShare below)
+  const [saving, setSaving] = useState(false);
+  const [saveNote, setSaveNote] = useState(null);
+  const noteTimer = useRef(null);
+  useEffect(() => () => clearTimeout(noteTimer.current), []);
 
   const currentSide = VIEW_KEYS[Math.min(activeView, VIEW_KEYS.length - 1)];
   const visibleElements = elements.filter((el) => el.side === currentSide);
@@ -353,10 +451,11 @@ export default function CustomizePage() {
   // Sum of every Art design price currently placed anywhere on the
   // garment (front/back/left/right combined) — this is what the
   // customer pays on top of the base garment price.
-  const artAddOnTotal = elements.reduce(
-    (sum, el) => sum + (el.artPrice || 0),
-    0,
-  );
+  // (14 Dec 2026) + the picture price: an uploaded picture adds Admin's amount (₹100) once per tee, as the server
+  // charges at checkout (utils/fc1FlatStudio.js pictureAddOn). Buy now used to show the garment's price only.
+  const artAddOnTotal =
+    elements.reduce((sum, el) => sum + (el.artPrice || 0), 0) +
+    pictureAddOn(elements, pictureAddOnInr);
 
   // Which two sides are currently blending in 3D spin mode, and how far
   // between them we are (0 = fully on lowerSide, 1 = fully on upperSide).
@@ -366,15 +465,21 @@ export default function CustomizePage() {
   const spinLowerSide = SPIN_ORDER[spinLowerIdx];
   const spinUpperSide = SPIN_ORDER[spinUpperIdx];
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  // (14 Dec 2026) Measure the canvas once it is on the page (a callback ref). The effect used to run only on the first
+  // render — the "Loading the studio…" screen, with no canvas — so the size stayed 480×560: text was drawn ~44% too
+  // big for its print box on a phone and ~20% too small on a laptop.
+  const measureCanvas = useCallback((node) => {
+    canvasRef.current = node;
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width > 0 && height > 0) setCanvasSize({ width, height });
     });
-    observer.observe(canvas);
-    return () => observer.disconnect();
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      if (canvasRef.current === node) canvasRef.current = null;
+    };
   }, []);
 
   const pushHistory = () => {
@@ -424,6 +529,7 @@ export default function CustomizePage() {
     if (!dragState && !resizeState) return;
 
     const handleMove = (e) => {
+      if (e.isPrimary === false) return; // (a second finger doesn't move anything)
       let moved = false;
 
       if (dragState) {
@@ -478,11 +584,15 @@ export default function CustomizePage() {
       historyCommittedRef.current = true;
     };
 
-    window.addEventListener("mousemove", handleMove);
-    window.addEventListener("mouseup", handleUp);
+    // (14 Dec 2026) Pointer events (mouse, finger and pen alike): drag and resize used to listen to the mouse only,
+    // so on a phone nothing could be moved or resized and a touch just scrolled the page.
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
     return () => {
-      window.removeEventListener("mousemove", handleMove);
-      window.removeEventListener("mouseup", handleUp);
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
     };
   }, [dragState, resizeState]);
 
@@ -517,11 +627,14 @@ export default function CustomizePage() {
     const handleUp = () => {
       spinDrag.current = null;
     };
-    window.addEventListener("mousemove", handleSpinMouseMove);
-    window.addEventListener("mouseup", handleUp);
+    // (14 Dec 2026) pointer events, so the 360° spin also follows a finger (it listened to the mouse only)
+    window.addEventListener("pointermove", handleSpinMouseMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
     return () => {
-      window.removeEventListener("mousemove", handleSpinMouseMove);
-      window.removeEventListener("mouseup", handleUp);
+      window.removeEventListener("pointermove", handleSpinMouseMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
     };
   }, [handleSpinMouseMove]);
   // Auto-rotate while in 3D mode — pauses whenever the user is dragging
@@ -543,6 +656,27 @@ export default function CustomizePage() {
     }, 30);
     return () => clearInterval(interval);
   }, [viewMode]);
+
+  // (14 Dec 2026) a design opened by its id: wait for it, or say plainly that it couldn't be opened
+  if (designId && !openedNow) {
+    const failed = opened?.id === designId && opened.failed;
+    return (
+      <StudioShell>
+        <CenterMessage color={failed ? C.danger : C.muted}>
+          {failed ? (
+            <>
+              We couldn't open that design. It may have been deleted.{" "}
+              <Link to="/my-designs" style={{ color: C.gold }}>
+                My designs
+              </Link>
+            </>
+          ) : (
+            "Opening your design…"
+          )}
+        </CenterMessage>
+      </StudioShell>
+    );
+  }
 
   if (!garment || !color) {
     if (catalogLoading) {
@@ -753,7 +887,7 @@ export default function CustomizePage() {
         return (
           <div
             key={p.key}
-            onMouseDown={
+            onPointerDown={
               interactive
                 ? (e) => {
                     e.stopPropagation();
@@ -808,10 +942,12 @@ export default function CustomizePage() {
             {els.map((el) => (
               <div
                 key={el.id}
-                onMouseDown={
+                onPointerDown={
                   interactive ? (e) => handleElementMouseDown(el, e) : undefined
                 }
                 style={{
+                  // (14 Dec 2026) a finger on a print moves it instead of scrolling the page
+                  touchAction: interactive ? "none" : undefined,
                   position: "absolute",
                   left: `${el.x}%`,
                   top: `${el.y}%`,
@@ -849,20 +985,33 @@ export default function CustomizePage() {
                 )}
 
                 {interactive && selectedId === el.id && (
+                  // (14 Dec 2026) the same 14 px dot, inside a 32 px touch area a finger can hit
                   <div
-                    onMouseDown={(e) => handleResizeMouseDown(el, e)}
+                    onPointerDown={(e) => handleResizeMouseDown(el, e)}
                     style={{
                       position: "absolute",
-                      right: -7,
-                      bottom: -7,
-                      width: 14,
-                      height: 14,
-                      borderRadius: "50%",
-                      background: C.gold,
-                      border: "2px solid #fff",
+                      right: -16,
+                      bottom: -16,
+                      width: 32,
+                      height: 32,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
                       cursor: "nwse-resize",
+                      touchAction: "none",
                     }}
-                  />
+                  >
+                    <div
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: "50%",
+                        background: C.gold,
+                        border: "2px solid #fff",
+                        pointerEvents: "none",
+                      }}
+                    />
+                  </div>
                 )}
               </div>
             ))}
@@ -932,41 +1081,92 @@ export default function CustomizePage() {
     setSelectedId(null);
   };
 
+  const showNote = (note) => {
+    clearTimeout(noteTimer.current);
+    setSaveNote(note);
+    noteTimer.current = setTimeout(() => setSaveNote(null), 5000);
+  };
+
+  // (14 Dec 2026) Share says what the link holds. It copied the address silently, and the address has only the tee
+  // and colour (?color=), so a friend opened a blank tee thinking it was the design.
   const handleShare = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
+      showNote({ ok: true, text: "Link copied. It opens this tee and colour — your prints stay on this device." });
     } catch {
-      // clipboard permission denied — silently ignore, non-critical
+      showNote({ ok: false, text: "Couldn't copy the link on this device." });
     }
   };
 
-  const handleSave = async () => {
-    if (elements.length === 0) return;
+  // (14 Dec 2026) Save and Order keep ONE saved design: the first click saves a new design, later clicks update that
+  // same design (utils/fc2aPageHelpers.js designToUpdate). Every Order/Save click used to make another design, so
+  // Order → Back → Order left copies in My designs. A design opened from My designs or the cart is not written over
+  // (this simple studio doesn't carry its name, team list or pictures): a copy is saved once, then that copy is kept.
+  // An ordered design can't change (the server says 409): a new one is saved instead.
+  // The saved design is remembered for this tab under the draft's key (tee + colour + opened design), so Order →
+  // Back → Order (the page is made afresh) still finds it.
+  const savedKey = `${draftKey}:saved`;
+  const readSaved = () => {
+    try {
+      return JSON.parse(sessionStorage.getItem(savedKey) || "null");
+    } catch {
+      return null;
+    }
+  };
+  const saveDesign = async () => {
+    const body = { garmentType: type, color: color.slug, elements, size };
+    const id = designToUpdate(readSaved(), type);
+    if (id) {
+      try {
+        const d = await customizationService.updateDesign(id, body);
+        return d?._id || id;
+      } catch (err) {
+        if (![403, 404, 409].includes(err.response?.status)) throw err;
+      }
+    }
+    const d = await customizationService.saveCustomization(type, color.slug, elements, size);
+    try {
+      sessionStorage.setItem(savedKey, JSON.stringify({ id: d._id, type }));
+    } catch {
+      // storage blocked — the next click saves a new design, as before
+    }
+    return d._id;
+  };
+
+  // order: true = Order (save, then pay); false = the toolbar's Save (only saves — it used to go to Buy now too)
+  const handleSave = async (order = true) => {
+    if (elements.length === 0 || saving || !color || !garment) return;
     if (!isLoggedIn()) {
       goToLogin();
       return;
     }
-    const result = await dispatch(
-      saveCustomization({ garmentType: type, color: color.slug, elements, size }),
-    );
-    if (saveCustomization.fulfilled.match(result)) {
-      const customizationId = result.payload._id;
-      const totalPrice = (garment.basePrice || 0) + artAddOnTotal;
-      setTimeout(() => {
-        navigate(`/buy-now/${customizationId}`, {
-          state: {
-            product: {
-              _id: customizationId,
-              brandname: `${garment.label} — Custom Design`,
-              images: [],
-              price: totalPrice,
-            },
-            size,
-            qty: 1,
-          },
-        });
-      }, 800);
+    setSaving(true);
+    let customizationId;
+    try {
+      customizationId = await saveDesign();
+    } catch (err) {
+      showNote({ ok: false, text: err.response?.data?.message || "Couldn't save your design. Please try again." });
+      return;
+    } finally {
+      setSaving(false);
     }
+    if (!order) {
+      showNote({ ok: true, text: "Saved — it's in My designs." });
+      return;
+    }
+    const totalPrice = (garment.basePrice || 0) + artAddOnTotal;
+    navigate(`/buy-now/${customizationId}`, {
+      state: {
+        product: {
+          _id: customizationId,
+          brandname: `${garment.label} — Custom Design`,
+          images: [],
+          price: totalPrice,
+        },
+        size,
+        qty: 1,
+      },
+    });
   };
 
   const togglePanel = (name) =>
@@ -1024,8 +1224,8 @@ export default function CustomizePage() {
             <ToolbarButton
               label="Save"
               icon="💾"
-              onClick={handleSave}
-              disabled={isSaving}
+              onClick={() => handleSave(false)}
+              disabled={saving}
             />
             <ToolbarButton label="Share" icon="🔗" onClick={handleShare} />
             {phoneDigits && (
@@ -1073,8 +1273,8 @@ export default function CustomizePage() {
           )}
 
           <button
-            onClick={handleSave}
-            disabled={isSaving}
+            onClick={() => handleSave(true)}
+            disabled={saving}
             style={{
               padding: "12px 30px",
               borderRadius: 999,
@@ -1084,11 +1284,11 @@ export default function CustomizePage() {
               fontSize: 13,
               fontWeight: 800,
               letterSpacing: "0.02em",
-              cursor: isSaving ? "wait" : "pointer",
-              opacity: isSaving ? 0.7 : 1,
+              cursor: saving ? "wait" : "pointer",
+              opacity: saving ? 0.7 : 1,
             }}
           >
-            {isSaving ? "SAVING…" : "Order"}
+            {saving ? "SAVING…" : "Order"}
           </button>
         </div>
       </div>
@@ -1096,10 +1296,17 @@ export default function CustomizePage() {
       {isUploading && (
         <StatusLine color={C.muted}>Uploading design…</StatusLine>
       )}
-      {isSuccess && (
-        <StatusLine color="#3E7C4A">Design saved! Redirecting…</StatusLine>
+      {saveNote && (
+        <StatusLine color={saveNote.ok ? "#3E7C4A" : C.danger}>{saveNote.text}</StatusLine>
       )}
       {isError && <StatusLine color={C.danger}>{message}</StatusLine>}
+      {/* (14 Dec 2026) a team link or a team design opened here: this simple studio has no player list */}
+      {(teamLink || openedNow?.team) && (
+        <p style={{ textAlign: "center", fontSize: 13, fontWeight: 600, color: C.muted, margin: "12px 0 0", padding: "0 16px" }}>
+          Team orders (a name and number for each player) need the 3D design room, which this tee or device can't show.
+          You can still design and order one tee here.
+        </p>
+      )}
 
       {/* ── Main workspace ── */}
       <div
@@ -1159,7 +1366,7 @@ export default function CustomizePage() {
             icon="🛒"
             label="Order"
             badgeBg="linear-gradient(135deg,#FFE0DA,#E0574A)"
-            onClick={handleSave}
+            onClick={() => handleSave(true)}
           />
           <input
             ref={fileInputRef}
@@ -1343,8 +1550,8 @@ export default function CustomizePage() {
           )}
 
           <div
-            ref={canvasRef}
-            onMouseDown={(e) => {
+            ref={measureCanvas}
+            onPointerDown={(e) => {
               setSelectedId(null);
               handleSpinMouseDown(e);
             }}
@@ -1359,6 +1566,8 @@ export default function CustomizePage() {
               border: `1px solid ${C.border}`,
               boxShadow: C.shadowLift,
               cursor: viewMode === "3d" ? "grab" : "default",
+              // (14 Dec 2026) in 360° a sideways finger spins the tee; up/down still scrolls the page
+              touchAction: viewMode === "3d" ? "pan-y" : undefined,
             }}
           >
             <div
@@ -1497,6 +1706,9 @@ export default function CustomizePage() {
             );
           })}
 
+          {/* (14 Dec 2026) only where 3D can be shown: this studio is also what a device without 3D (WebGL) gets,
+              and there the 360° view failed and took the page down */}
+          {canShow3D && (
           <button
             onClick={() => {
               setSpinFloat(SPIN_ORDER.indexOf(currentSide));
@@ -1517,6 +1729,7 @@ export default function CustomizePage() {
           >
             TRY 360°
           </button>
+          )}
 
           {selectedEl && (
             <div

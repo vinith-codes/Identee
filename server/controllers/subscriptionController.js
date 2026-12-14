@@ -48,6 +48,12 @@ const createSubscription = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("All fields are required");
   }
+  // (14 Dec 2026) a missing or out-of-range discount used to fail inside the database save (a 500, no clear message)
+  const discount = Number(discountPercent);
+  if (discountPercent === undefined || discountPercent === null || discountPercent === "" || !Number.isFinite(discount) || discount < 0 || discount > 50) {
+    res.status(400);
+    throw new Error("Discount must be a number from 0 to 50 (%)");
+  }
 
   // 🚫 BLOCK if an active plan already exists
   const activePlan = await Subscription.findOne({ isActive: true });

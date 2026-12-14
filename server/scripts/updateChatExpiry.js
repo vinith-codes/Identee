@@ -13,6 +13,7 @@
 import dotenv from "dotenv";
 import mongoose from "mongoose";
 import DesignChat, { CHAT_DAYS } from "../models/designChatModel.js";
+import { chatExpiryAction } from "../utils/scChatExpiryPlan.js";
 
 dotenv.config();
 
@@ -37,17 +38,26 @@ const run = async () => {
   const now = (await chats.indexes()).find((i) => i.name === INDEX);
   const has = now?.expireAfterSeconds;
   console.log(`\nExpiry on the database: ${has == null ? "none" : `${has / 86400} days`} · in the model: ${want ? `${CHAT_DAYS} days` : "none (kept for good)"}`);
-  if (want && has === want) console.log("  already right");
-  else if (want && now && has != null) {
+  // (14 Dec 2026) the choice is made in utils/scChatExpiryPlan.js. An index there WITHOUT an expiry used to fall
+  // through to "already right", so old chats were never removed; now it is dropped and made again with the expiry.
+  const action = chatExpiryAction(want, now);
+  if (action === "right") console.log("  already right");
+  else if (action === "change") {
     console.log(`  will change to ${CHAT_DAYS} days`);
     if (apply) await mongoose.connection.db.command({ collMod: chats.collectionName, index: { keyPattern: { updatedAt: 1 }, expireAfterSeconds: want } });
-  } else if (want && !now) {
+  } else if (action === "remake") {
+    console.log(`  the index has no expiry: will make it again with the ${CHAT_DAYS}-day expiry`);
+    if (apply) {
+      await chats.dropIndex(INDEX);
+      await chats.createIndex({ updatedAt: 1 }, { expireAfterSeconds: want });
+    }
+  } else if (action === "add") {
     console.log(`  will add the ${CHAT_DAYS}-day expiry`);
     if (apply) await chats.createIndex({ updatedAt: 1 }, { expireAfterSeconds: want });
-  } else if (!want && now) {
+  } else if (action === "remove") {
     console.log("  will remove the expiry");
     if (apply) await chats.dropIndex(INDEX);
-  } else console.log("  already right");
+  }
 
   if (apply) console.log("\nIndexes now:", (await chats.indexes()).map((i) => `${i.name}${i.expireAfterSeconds != null ? ` (${i.expireAfterSeconds / 86400} days)` : ""}`).join(", "));
   else console.log("\nDry run only. Re-run with --apply to make changes.");

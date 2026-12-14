@@ -37,7 +37,18 @@ const PAGES = {
   ai: AiSettingsPage,
 };
 
+// (14 Dec 2026) the AI settings (customers' prompts, phones and emails) are for admins only: the server no longer
+// sends them to a seller, so the tab is not shown to one
+const isSeller = () => {
+  try {
+    return Boolean(JSON.parse(localStorage.getItem("userInfo") || "{}").isSeller);
+  } catch {
+    return false;
+  }
+};
+
 export default function SettingsLayout() {
+  const [sections] = useState(() => (isSeller() ? SECTIONS.filter((s) => s.key !== "ai") : SECTIONS));
   const [active, setActive] = useState("general");
   const { confirmLeave } = useUnsavedChanges();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -71,7 +82,7 @@ export default function SettingsLayout() {
             borderRadius: 10,
           }}
         >
-          {SECTIONS.find((s) => s.key === active)?.label} ▾
+          {sections.find((s) => s.key === active)?.label} ▾
         </button>
         {mobileNavOpen && (
           <div
@@ -83,10 +94,13 @@ export default function SettingsLayout() {
               overflow: "hidden",
             }}
           >
-            {SECTIONS.map((s) => (
+            {sections.map((s) => (
               <button
                 key={s.key}
                 onClick={() => {
+                  // (14 Dec 2026) on a phone this menu switched tabs without asking, so unsaved settings were lost
+                  // (the desktop sidebar already asked). It asks first too now.
+                  if (active !== s.key && !confirmLeave()) return;
                   setActive(s.key);
                   setMobileNavOpen(false);
                 }}
@@ -148,7 +162,7 @@ export default function SettingsLayout() {
           </div>
 
           <nav style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {SECTIONS.map((s) => {
+            {sections.map((s) => {
               const isActive = active === s.key;
               return (
                 <button

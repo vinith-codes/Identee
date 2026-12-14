@@ -5,11 +5,14 @@
 //   node scripts/moveCloudinaryToServer.mjs copy [--limit N] downloads every linked file into uploads/ (nothing in the DB changes;
 //                                                           safe to run again: files already here are skipped)
 //   node scripts/moveCloudinaryToServer.mjs swap            DRY RUN: says what links would change
-//   node scripts/moveCloudinaryToServer.mjs swap --apply    changes the links, after writing an undo file
-//   node scripts/moveCloudinaryToServer.mjs undo            puts the old links back from the undo file
+//   node scripts/moveCloudinaryToServer.mjs swap --apply    changes the links, writing an undo record as it goes
+//   node scripts/moveCloudinaryToServer.mjs undo            puts the old links back from every undo file
+//   node scripts/moveCloudinaryToServer.mjs undo <file>     … from one undo file only (e.g. undo-2026-12-14T10-30-05-123Z.jsonl)
 //
 // The files it writes, in server/move-work/: links.json (scan), map.json (copy: Cloudinary id -> local path, and the
-// ones that could not be fetched), undo.json (swap --apply: every changed field with its old value).
+// ones that could not be fetched), undo-<time>.jsonl (each swap --apply: every changed field with its old value,
+// written before the change). (14 Dec 2026: it used to be one undo.json, written at the end and replaced by every
+// run, with ids that undo could not find — see utils/scMoveUndo.js. An old undo.json is still read by `undo`.)
 // Cloudinary itself is never touched: keep the account for two weeks after the swap, then it can go.
 import dotenv from "dotenv";
 import mongoose from "mongoose";
@@ -17,6 +20,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { UPLOADS_DIR, parseCloudinaryUrl } from "../utils/imageStorage.js";
+import { readUndoEntries, undoFilesNewestFirst, undoIds, undoLine, undoStamp } from "../utils/scMoveUndo.js";
 
 dotenv.config();
 const [, , step, ...flags] = process.argv;
@@ -25,7 +29,7 @@ const limitArg = flags.indexOf("--limit");
 const limit = limitArg >= 0 ? Number(flags[limitArg + 1]) || 0 : 0;
 const WORK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "move-work");
 fs.mkdirSync(WORK, { recursive: true });
-const linksFile = path.join(WORK, "links.json"), mapFile = path.join(WORK, "map.json"), undoFile = path.join(WORK, "undo.json");
+const linksFile = path.join(WORK, "links.json"), mapFile = path.join(WORK, "map.json");
 
 const CLOUD = /https?:\/\/res\.cloudinary\.com\/[^\s"'<>]+/g;
 
@@ -136,7 +140,8 @@ async function swap() {
   if (!fs.existsSync(mapFile)) throw new Error("Run `copy` first.");
   const map = JSON.parse(fs.readFileSync(mapFile, "utf8"));
   const db = await connect();
-  const undo = [];
+  // (14 Dec 2026) this run's own undo file, one line per document written before that document changes
+  const undoFile = path.join(WORK, `undo-${undoStamp()}.jsonl`);
   let fields = 0, docs = 0, leftAlone = 0;
   const swapIn = (value) => {
     let missing = false;
@@ -172,34 +177,53 @@ async function swap() {
       if (!Object.keys($set).length) continue;
       docs++;
       if (apply) {
-        undo.push({ collection: name, _id: doc._id, fields: before });
+        fs.appendFileSync(undoFile, `${undoLine(name, doc._id, before)}\n`);
         await col.updateOne({ _id: doc._id }, { $set });
       }
     }
     if (colFields) console.log(`${name.padEnd(22)} ${String(colFields).padStart(6)} field(s)${apply ? " changed" : " would change"}`);
   }
-  if (apply) fs.writeFileSync(undoFile, JSON.stringify(undo, (k, v) => (v && v._bsontype === "ObjectId" ? { $oid: String(v) } : v), 1));
-  console.log(`\n${apply ? "CHANGED" : "DRY RUN:"} ${fields} field(s) in ${docs} document(s); ${leftAlone} link(s) left alone (file not copied).${apply ? ` Undo file: ${undoFile}` : "\nRe-run with --apply to change them (an undo file is written first)."}`);
+  console.log(`\n${apply ? "CHANGED" : "DRY RUN:"} ${fields} field(s) in ${docs} document(s); ${leftAlone} link(s) left alone (file not copied).${apply ? (docs ? ` Undo file: ${undoFile}` : "") : "\nRe-run with --apply to change them (an undo record is written as it goes)."}`);
   await mongoose.disconnect();
 }
 
+// (14 Dec 2026) every undo file (newest first) or the one named; ids turned back into database ids; a document that
+// isn't found is counted and named, not reported as put back
 async function undoSwap() {
-  if (!fs.existsSync(undoFile)) throw new Error("No undo file.");
-  const entries = JSON.parse(fs.readFileSync(undoFile, "utf8"));
+  const named = flags.find((f) => !f.startsWith("--"));
+  const files = named ? [path.basename(named)] : undoFilesNewestFirst(fs.readdirSync(WORK));
+  if (!files.length || !files.every((f) => fs.existsSync(path.join(WORK, f)))) throw new Error(`No undo file${named ? ` called ${named}` : ""} in ${WORK}.`);
   const db = await connect();
-  let n = 0;
-  for (const e of entries) {
-    const id = e._id?.$oid ? new mongoose.Types.ObjectId(e._id.$oid) : e._id;
-    await db.collection(e.collection).updateOne({ _id: id }, { $set: e.fields });
-    n++;
+  let n = 0, notFound = 0;
+  for (const file of files) {
+    const entries = readUndoEntries(fs.readFileSync(path.join(WORK, file), "utf8"), file);
+    let here = 0;
+    for (const e of entries) {
+      let matched = false;
+      for (const id of undoIds(e._id)) {
+        const r = await db.collection(e.collection).updateOne({ _id: id }, { $set: e.fields });
+        if (r.matchedCount) {
+          matched = true;
+          break;
+        }
+      }
+      if (matched) {
+        n++;
+        here++;
+      } else {
+        notFound++;
+        console.log(`  not found: ${e.collection} ${JSON.stringify(e._id)}`);
+      }
+    }
+    console.log(`${file}: ${here} of ${entries.length} document(s) put back`);
   }
-  console.log(`put the old links back in ${n} document(s)`);
+  console.log(`put the old links back in ${n} document(s)${notFound ? `; ${notFound} not found (listed above)` : ""}`);
   await mongoose.disconnect();
 }
 
 const steps = { scan, copy, swap, undo: undoSwap };
 if (!steps[step]) {
-  console.log("Usage: node scripts/moveCloudinaryToServer.mjs scan | copy [--limit N] | swap [--apply] | undo");
+  console.log("Usage: node scripts/moveCloudinaryToServer.mjs scan | copy [--limit N] | swap [--apply] | undo [file]");
   process.exit(1);
 }
 steps[step]().catch((err) => {

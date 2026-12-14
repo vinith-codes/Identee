@@ -19,6 +19,7 @@ import { money } from "../../utils/money";
 import { collectionInfo } from "../../utils/shopRules";
 import { shopHref } from "../../utils/siteUrls";
 import { chunks, collectionRows, collectionsBody, colourGroups, filterTees, groupBy, inScope, priceGroups } from "../../utils/shopManage";
+import { keepCollectionEdits } from "../../utils/fbAdminLow";
 import MockupCamera from "../../studio/MockupCamera";
 import ListShopTees from "./shop/ListShopTees";
 import { minutesFor, remakePictures } from "./shop/newPictures";
@@ -33,7 +34,6 @@ const nameOf = (t) => String(t.name || "").replace(/^[^·]*·\s*/, "");
 
 export default function ShopManagePage() {
   const [data, setData] = useState(null); // { tees, collections, defaultHome }
-  const [version, setVersion] = useState(0); // each load: the Collections box starts again from what is saved
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(null); // { label, done, total }
   const [failed, setFailed] = useState([]);
@@ -44,7 +44,6 @@ export default function ShopManagePage() {
         .shopTees()
         .then((d) => {
           setData(d);
-          setVersion((v) => v + 1);
           setError("");
         })
         .catch((err) => setError(apiError(err))),
@@ -158,7 +157,7 @@ export default function ShopManagePage() {
         </div>
       )}
 
-      <Collections key={version} data={data} busy={Boolean(busy)} run={run} onSaved={load} onPictures={newPictures} />
+      <Collections data={data} busy={Boolean(busy)} run={run} onSaved={load} onPictures={newPictures} />
       <ListShopTees busy={Boolean(busy)} onBusy={(on) => setBusy(on ? { label: "Adding tees from a list", done: 0, total: 0 } : null)} onMade={load} />
       <Switches tees={data.tees} collections={data.collections} busy={Boolean(busy)} run={run} />
       <Prices tees={data.tees} busy={Boolean(busy)} run={run} />
@@ -174,6 +173,14 @@ const shownName = (row) => row.name || collectionInfo(row.key, row.title).name;
 function Collections({ data, busy, run, onSaved, onPictures }) {
   const start = useMemo(() => collectionRows(data.tees, data.collections, data.defaultHome), [data]);
   const [rows, setRows] = useState(start);
+  // (14 Dec 2026) the list loaded again (after any bulk action, or this box's own save): fresh counts and
+  // pictures, but the admin's unsaved names / lines / home ticks / order are kept. The box used to be
+  // remounted on every load (key={version}), so "Take out" in Quick switches wiped those edits silently.
+  const [rowsFor, setRowsFor] = useState(start);
+  if (rowsFor !== start) {
+    setRowsFor(start);
+    setRows(keepCollectionEdits(rows, rowsFor, start));
+  }
   const [saving, setSaving] = useState(false);
   const [gone, setGone] = useState(null); // the collection asked to be deleted for good
   const changed = JSON.stringify(collectionsBody(rows)) !== JSON.stringify(collectionsBody(start));

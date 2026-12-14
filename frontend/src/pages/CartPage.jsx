@@ -50,12 +50,26 @@ const getUserInfo = () => {
 export default function CartPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { cartItems, loading } = useSelector((s) => s.cartWishlist);
+  const { cartItems } = useSelector((s) => s.cartWishlist);
   const user = getUserInfo();
   const shop = useShopOpen(); // the empty cart's words follow "Shop your IDENTEE" (coming soon or open)
 
+  // (14 Dec 2026) the page keeps its own "loading / loaded / failed" for the cart. It used to read the slice's
+  // `loading`, which only the favourites set — so opening the cart flashed "Your cart is empty" until the list came,
+  // and a failed load (bad network) showed an empty cart with no word, as if the cart was lost.
+  const [cartState, setCartState] = useState(user?.token ? "loading" : "ok"); // loading | ok | error
+  const askForCart = () =>
+    dispatch(fetchCart(user.token))
+      .unwrap()
+      .then(() => setCartState("ok"))
+      .catch(() => setCartState("error"));
+  const loadCart = () => {
+    setCartState("loading");
+    askForCart();
+  };
   useEffect(() => {
-    if (user?.token) dispatch(fetchCart(user.token));
+    if (user?.token) askForCart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
 
   const getMaxStock = (item) => {
@@ -69,6 +83,9 @@ export default function CartPage() {
     const maxStock = getMaxStock(item);
     const newQty = Math.min(Math.max(item.qty + delta, 1), maxStock);
     if (newQty === item.qty) return;
+    // (14 Dec 2026) a change the server refuses (not enough stock, a team order …) is said in the note bar — it used
+    // to be ignored silently, so the number just didn't move. (The design cards losing their details after +/- on a
+    // ready-made tee was the server's answer leaving the designs out: fixed in productControler.js addToCart.)
     dispatch(
       updateCartItemQty({
         productId: item.product?._id || null,
@@ -77,7 +94,9 @@ export default function CartPage() {
         qty: newQty,
         token: user.token,
       }),
-    );
+    )
+      .unwrap()
+      .catch((msg) => setNote(typeof msg === "string" && msg ? msg : "Couldn't change that. Please try again."));
   };
 
   // Removed by mistake? An "Undo" bar puts it back for a few seconds: what was removed and how to re-add it.
@@ -101,8 +120,16 @@ export default function CartPage() {
   };
   const [note, setNote] = useState("");
 
-  const handleRemove = (item) => {
-    dispatch(removeCartItem({ cartItemId: item._id, token: user.token }));
+  // (14 Dec 2026) Remove waits for the server's yes before saying "Removed" — a refused or failed remove used to
+  // still show "Removed…" (and the line stayed), so the customer was told something that hadn't happened.
+  const handleRemove = async (item) => {
+    try {
+      await dispatch(removeCartItem({ cartItemId: item._id, token: user.token })).unwrap();
+    } catch (msg) {
+      setUndo(null);
+      setNote(typeof msg === "string" && msg ? msg : "Couldn't remove that. Please try again.");
+      return;
+    }
     const what = item.customization ? `${item.customization.name || "Your design"} · ${item.size}` : `${item.product?.brandname || "Item"} · ${item.size}`;
     offerUndo(`Removed ${what}.`, () =>
       item.customization
@@ -113,9 +140,16 @@ export default function CartPage() {
 
   // a team order goes as a whole (every size line of the design), after a Yes
   const [confirmTeam, setConfirmTeam] = useState(null); // the design's id
-  const removeTeam = (g) => {
+  const removeTeam = async (g) => {
     setConfirmTeam(null);
-    dispatch(updateCartItemQty({ productId: null, cartItemId: g.items[0]._id, size: g.items[0].size, qty: 0, token: user.token }));
+    // (14 Dec 2026) same as Remove: "Removed the team order" only after the server agreed (it used to show either way)
+    try {
+      await dispatch(updateCartItemQty({ productId: null, cartItemId: g.items[0]._id, size: g.items[0].size, qty: 0, token: user.token })).unwrap();
+    } catch (msg) {
+      setUndo(null);
+      setNote(typeof msg === "string" && msg ? msg : "Couldn't remove that team order. Please try again.");
+      return;
+    }
     // a team design goes back in as its player list (the server ignores the sizes)
     offerUndo(`Removed the team order "${g.design.name || "Team design"}".`, () => customizationService.addDesignToCart(g.design._id, []));
   };
@@ -127,10 +161,21 @@ export default function CartPage() {
       </div>
     );
   }
-  if (loading) {
+  if (cartState === "loading" && cartItems.length === 0) {
     return (
       <div style={{ padding: 40, textAlign: "center", color: C.muted }}>
-        Loading…
+        Loading your cart…
+      </div>
+    );
+  }
+  if (cartState === "error" && cartItems.length === 0) {
+    return (
+      <div role="alert" style={{ padding: 40, textAlign: "center", color: C.muted }}>
+        <p style={{ margin: "0 0 12px" }}>Couldn't load your cart. Please check your connection.</p>
+        <button type="button" onClick={loadCart}
+          style={{ border: 0, borderRadius: 999, padding: "10px 20px", background: C.ink, color: "#fff", fontWeight: 700, cursor: "pointer", fontSize: 14 }}>
+          Try again
+        </button>
       </div>
     );
   }

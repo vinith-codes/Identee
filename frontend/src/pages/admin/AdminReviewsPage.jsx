@@ -4,6 +4,7 @@ import { useSelector } from "react-redux";
 import reviewService from "../../services/reviewServices";
 import ReviewDetailModal from "./ReviewDetailModal";
 import { THEME } from "../../theme/theme";
+import { starCount } from "../../utils/fc2bLow"; // (14 Dec 2026) a rating outside 0-5 used to break the list ("★".repeat(-1))
 
 function StatCard({ label, value, theme }) {
   return (
@@ -65,7 +66,8 @@ function StatusPill({ status }) {
         textTransform: "capitalize",
       }}
     >
-      {status.toLowerCase()}
+      {/* (14 Dec 2026) a review with no status used to crash the whole page here */}
+      {String(status || "PENDING").toLowerCase()}
     </span>
   );
 }
@@ -81,6 +83,7 @@ export default function AdminReviewsPage() {
   });
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [ratingFilter, setRatingFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -88,6 +91,7 @@ export default function AdminReviewsPage() {
 
   const load = async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const params = {};
       if (statusFilter !== "all") params.status = statusFilter;
@@ -99,6 +103,9 @@ export default function AdminReviewsPage() {
         data.stats || { total: 0, pending: 0, approved: 0, rejected: 0 },
       );
       setReviews(data.reviews || []);
+    } catch (err) {
+      // (14 Dec 2026) a failed load used to be an unhandled error, with the old list still shown and no message
+      setLoadError(err?.response?.data?.message || "Couldn't load the reviews. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -271,6 +278,20 @@ export default function AdminReviewsPage() {
                   Loading...
                 </td>
               </tr>
+            ) : loadError ? (
+              <tr>
+                <td
+                  colSpan={7}
+                  role="alert"
+                  style={{
+                    padding: 20,
+                    textAlign: "center",
+                    color: theme.danger,
+                  }}
+                >
+                  {loadError}
+                </td>
+              </tr>
             ) : reviews.length === 0 ? (
               <tr>
                 <td
@@ -293,7 +314,7 @@ export default function AdminReviewsPage() {
                   <td style={{ padding: "10px 14px" }}>{r.user?.name}</td>
                   <td style={{ padding: "10px 14px" }}>{r.product?.name}</td>
                   <td style={{ padding: "10px 14px", color: theme.gold }}>
-                    {"★".repeat(r.rating)}
+                    {"★".repeat(starCount(r.rating))}
                   </td>
                   <td
                     style={{

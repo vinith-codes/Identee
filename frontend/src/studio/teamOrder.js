@@ -45,7 +45,12 @@ function onePlayer(piece, sizes, fallbackSize) {
   let number = "";
   const name = [];
   // the size is the last word that is a size ("M" at the end, not the M in "M Arun")
+  // (14 Dec 2026) a one-letter size (S, M, L) only at the very end or right after the number: in the middle of a
+  // name it is an initial — "Karthik S 10" is KARTHIK S, number 10 (it used to become size S, the initial dropped)
+  const isNumber = (w) => /^(?:#|no\.?)?\d{1,4}$/i.test(w || "");
   for (let i = words.length - 1; i >= 1 && !size; i--) {
+    const oneLetter = String(words[i]).length === 1;
+    if (oneLetter && i !== words.length - 1 && !isNumber(words[i - 1])) continue;
     if (sizeOf(words[i], sizes)) {
       size = sizeOf(words[i], sizes);
       words.splice(i, 1);

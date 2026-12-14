@@ -42,7 +42,8 @@ import {
   uploadMultipleImages,
   uploadReviewImages,
 } from "../multer/multer.js";
-import { protect, adminOrSeller } from "../middleware/authMiddleware.js";
+import { protect, adminOrSeller, adminOnly } from "../middleware/authMiddleware.js";
+import rateLimit from "../middleware/rateLimit.js";
 import {
   listGroups,
   wizardOptions,
@@ -63,17 +64,28 @@ import optionalAuth from "../middleware/optionalAuthMiddleware.js";
 router.get("/sku/:sku", optionalAuth, getProductBySku);
 
 // ── 2. Review routes (static paths) ──
-router.get("/reviews/pending", protect, adminOrSeller, getPendingReviews);
+// (14 Dec 2026) Review moderation is for admins only (the owner's decision). Any seller could list every review on
+// the site, delete good reviews of other people's products, approve, feature or answer them.
+router.get("/reviews/pending", protect, adminOnly, getPendingReviews);
 router.get(
   "/reviews/pending-count",
   protect,
-  adminOrSeller,
+  adminOnly,
   getPendingReviewsCount,
 ); // ✅ NEW — sidebar badge
-router.get("/reviews/all", protect, adminOrSeller, getAllReviews);
+router.get("/reviews/all", protect, adminOnly, getAllReviews);
 router.get("/reviews/featured", getFeaturedReviews); // ✅ NEW — public, homepage
 router.get("/reviews/eligibility/:orderId", protect, getReviewEligibility); // ✅ NEW — My Orders
-router.delete("/reviews/:reviewId", protect, adminOrSeller, deleteReviewById);
+router.delete("/reviews/:reviewId", protect, adminOnly, deleteReviewById);
+
+// (14 Dec 2026) writing a review (with up to 5 photos) is counted per customer before anything is stored: one login
+// could post photos in a loop. 10 tries in 15 minutes is plenty for real reviews.
+const reviewLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  key: (req) => req.user?._id,
+  message: "You've sent a few reviews already. Please wait a few minutes and try again.",
+});
 
 // ── 3. Cart ──
 router.get("/getcart", protect, getCart);
@@ -146,35 +158,36 @@ router.get("/", optionalAuth, getProducts);
 router.get("/:id/full", optionalAuth, getProductFullById);
 router.post("/:id/addtocart", protect, addToCart);
 router.delete("/:cartItemId/deletecart", protect, deleteCartItem);
-router.post("/:id/reviews", protect, uploadReviewImages, createProductReview);
+router.post("/:id/reviews", protect, reviewLimit, uploadReviewImages, createProductReview);
+// (14 Dec 2026) admins only, as the review routes above
 router.put(
   "/:id/reviews/:reviewId/approve",
   protect,
-  adminOrSeller,
+  adminOnly,
   approveReview,
 );
 router.put(
   "/:id/reviews/:reviewId/reject",
   protect,
-  adminOrSeller,
+  adminOnly,
   rejectReview,
 ); // ✅ NEW
 router.put(
   "/:id/reviews/:reviewId/unapprove",
   protect,
-  adminOrSeller,
+  adminOnly,
   unapproveReview,
 );
 router.put(
   "/:id/reviews/:reviewId/feature",
   protect,
-  adminOrSeller,
+  adminOnly,
   toggleFeaturedReview,
 ); // ✅ NEW
 router.put(
   "/:id/reviews/:reviewId/response",
   protect,
-  adminOrSeller,
+  adminOnly,
   respondToReview,
 ); // ✅ NEW
 router.put("/:productId/reviews/:reviewId/helpful", protect, markReviewHelpful);

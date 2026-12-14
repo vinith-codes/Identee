@@ -14,39 +14,42 @@ import {
   activateOfferBanner,
 } from "../controllers/bannerController.js";
 import { uploadSingleImage, uploadSingleVideo } from "../multer/multer.js";
-import { protect, adminOrSeller } from "../middleware/authMiddleware.js";
+import { protect, adminOnly } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
+
+// (14 Dec 2026) The banners are the whole site's (homepage hero video, offer strip, product banners), so adding,
+// changing and removing them is for admins only — any seller could replace them. Showing them stays public.
 
 // Banner Routes
 // router.route("/banner").post(protect, admin, addBanner);
 router
   .route("/banner")
-  .post(protect, adminOrSeller, uploadSingleImage, addBanner);
-router.route("/banners/:id").delete(protect, adminOrSeller, deleteBanner);
+  .post(protect, adminOnly, uploadSingleImage, addBanner);
+router.route("/banners/:id").delete(protect, adminOnly, deleteBanner);
 router.route("/banners").get(getBanners);
 
 // VIDEO BANNERS — section-based (hero / styleOutlook / designYourOwn),
 // no product link anymore. Body must include `section`.
 router
   .route("/addvideobanner")
-  .post(protect, adminOrSeller, uploadSingleVideo, addvideobanner);
+  .post(protect, adminOnly, uploadSingleVideo, addvideobanner);
 router.route("/getvideobanner").get(getvideobanner);
 router
   .route("/deletevideobanner/:videoId")
-  .delete(protect, adminOrSeller, deletevideobanner);
+  .delete(protect, adminOnly, deletevideobanner);
 
 // OFFER BANNERS
-router.post("/offerbanner", protect, adminOrSeller, addOfferBanner);
+router.post("/offerbanner", protect, adminOnly, addOfferBanner);
 router.get("/offerbanner", getActiveOfferBanner);
-router.get("/offerbanners", protect, adminOrSeller, getAllOfferBanners);
-router.put("/offerbanner/:id", protect, adminOrSeller, updateOfferBanner);
-router.delete("/offerbanner/:id", protect, adminOrSeller, deleteOfferBanner);
+router.get("/offerbanners", protect, adminOnly, getAllOfferBanners);
+router.put("/offerbanner/:id", protect, adminOnly, updateOfferBanner);
+router.delete("/offerbanner/:id", protect, adminOnly, deleteOfferBanner);
 // ACTIVATE OFFER (Radio button)
 router.put(
   "/offerbanner/activate/:id",
   protect,
-  adminOrSeller,
+  adminOnly,
   activateOfferBanner,
 );
 export default router;

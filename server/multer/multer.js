@@ -142,8 +142,18 @@ const pipeline = (handler, opts) => [withErrors(handler), opts ? storeFilesWith(
 ========================== */
 export const uploadSingleImage = pipeline(upload.single("image"));
 export const uploadSingleVideo = pipeline(upload.single("video"));
-export const uploadReviewImages = pipeline(upload.array("images", 5));
-export const uploadProfileImage = pipeline(upload.single("profilePicture"));
+// (14 Dec 2026) a customer's review photos and profile picture: real pictures only, up to 10 MB each. They took any
+// allowed file (videos, PDFs) up to 100 MB and were never opened to check — any customer could fill the server's disk.
+export const CUSTOMER_PHOTO_MAX_MB = 10;
+const PICTURE_TYPES = ALLOWED.filter((t) => t.startsWith("image/"));
+const picturesOnly = (req, file, cb) =>
+  PICTURE_TYPES.includes(file.mimetype)
+    ? cb(null, true)
+    : cb(Object.assign(new Error("Please choose a photo (JPG, PNG or WebP)."), { status: 400 }), false);
+const customerPhoto = multer({ storage: multer.memoryStorage(), fileFilter: picturesOnly, limits: { fileSize: CUSTOMER_PHOTO_MAX_MB * 1024 * 1024 } });
+const photoTooBig = `This photo is too large (over ${CUSTOMER_PHOTO_MAX_MB} MB). Please choose a smaller one.`;
+export const uploadReviewImages = [withErrors(customerPhoto.array("images", 5), photoTooBig), realPictures, storeFiles];
+export const uploadProfileImage = [withErrors(customerPhoto.single("profilePicture"), photoTooBig), realPictures, storeFiles];
 // Variant image replacement — up to 5 files
 export const uploadMultipleImages = pipeline(upload.array("images", 5));
 // the Collection maker's example pictures (25 Oct 2026: as many as the admin likes, up to 10)

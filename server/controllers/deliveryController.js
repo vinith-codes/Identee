@@ -1,4 +1,5 @@
 import asyncHandler from "express-async-handler";
+import mongoose from "mongoose";
 import Product from "../models/productModel.js";
 import { fetchFedExRates } from "../services/FedexShippingcharge.js";
 import { createfedexshipment } from "../services/FedexShipment.js";
@@ -10,6 +11,11 @@ import Order from "../models/orderModel.js";
 // @access  Public
 const shipmentrates = asyncHandler(async (req, res) => {
   const { userAddress, productId } = req.body;
+  // (14 Dec 2026) no address (or a bad product id) used to crash with a 500
+  if (!userAddress?.zip || !userAddress?.country || !mongoose.isValidObjectId(productId)) {
+    res.status(400);
+    throw new Error("Send the product and the delivery address (zip, country)");
+  }
   const product = await Product.findById(productId);
   if (!product) {
     res.status(404);
@@ -57,7 +63,8 @@ const createShipment = asyncHandler(async (req, res) => {
     productId,
     totalPrice,
   } = req.body;
-  console.log("Incoming Request Body:", req.body);
+  // (14 Dec 2026) nothing personal is written to the log any more: this used to log the request (name, address),
+  // the whole customer record (email, phone, addresses, cart), the seller's phone and the FedEx answer
   // Validate required fields
   // Validate required fields
   if (
@@ -76,19 +83,14 @@ const createShipment = asyncHandler(async (req, res) => {
   // get recipient phoneNumber
   const user = await User.findById(req.user._id);
   if (!user) {
-    console.error("❌ User not found:", req.user._id);
     return res.status(404).json({ message: "User not found" });
   }
-  console.log("✅ User Retrieved:", user);
 
   const phoneNumber = user.address?.phoneNumber;
   const stateOrProvinceCode = user.address?.state;
   if (!phoneNumber || !stateOrProvinceCode) {
-    console.error("❌ Missing recipient phone number or state.");
     return res.status(400).json({ message: "Incomplete recipient address" });
   }
-  console.log("📞 Recipient Phone Number:", phoneNumber);
-  console.log("🏛 State Code:", stateOrProvinceCode);
 
   // Fetch product details
   const product = await Product.findById(productId).populate(
@@ -103,7 +105,6 @@ const createShipment = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("This product has no shipping details (weight / pickup address)");
   }
-  console.log("✅ Retrieved Product with User Details:", product);
 
   const senderDetails = {
     contact: {
@@ -121,7 +122,6 @@ const createShipment = asyncHandler(async (req, res) => {
       countryCode: product.shippingDetails.originAddress.country,
     },
   };
-  console.log("✅ Sender Details:", senderDetails);
 
   const recipientDetails = {
     contact: {
@@ -136,7 +136,6 @@ const createShipment = asyncHandler(async (req, res) => {
       countryCode: "IN",
     },
   };
-  console.log("✅ Recipient Details:", recipientDetails);
 
   // Package details
   const packageDetails = {
@@ -145,8 +144,6 @@ const createShipment = asyncHandler(async (req, res) => {
       value: product.shippingDetails.weight,
     },
   };
-  console.log("✅ Package Details:", packageDetails);
-  console.log("💰 Total Price for Shipment:", totalPrice);
 
   // Call FedEx Shipment service with prepared data
   try {
@@ -155,10 +152,6 @@ const createShipment = asyncHandler(async (req, res) => {
       recipientDetails,
       packageDetails,
       totalPrice
-    );
-    console.log(
-      "✅ FedEx Shipment Created Successfully:",
-      JSON.stringify(shipmentData, null, 2)
     );
     const trackingNumber =
       shipmentData.trackingNumber ||
@@ -184,10 +177,7 @@ const createShipment = asyncHandler(async (req, res) => {
       },
     });
   } catch (error) {
-    console.error(
-      "❌ FedEx Shipment Error:",
-      error.response?.data || error.message
-    );
+    console.error("❌ FedEx Shipment Error:", error.message); // (14 Dec 2026) not FedEx's whole answer (addresses)
     res.status(500).json({
       success: false,
       message: "Failed to create FedEx shipment",

@@ -290,7 +290,7 @@ function DeleteOrdersDialog({ orders, allInvoicedPicked, onCancel, onDone }) {
 export default function AdminOrdersPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { allOrders, allOrdersLoading, allOrdersError, updatingStatusId } =
+  const { allOrders, allOrdersLoading, allOrdersError } =
     useSelector((s) => s.orders);
   const [params, setParams] = useSearchParams();
   const f = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) || ""]));
@@ -326,20 +326,40 @@ export default function AdminOrdersPage() {
     dispatch(fetchAllOrders());
   }, [dispatch]);
 
-  const handleUndo = async (id) => {
+  // (14 Dec 2026) the rows being saved, one entry per order. It used to be the single shared
+  // `updatingStatusId`: changing row A and then row B quickly — A's answer cleared it, so B's
+  // "Saving…" went away and its Change/Undo links could be pressed again mid-save.
+  const [savingIds, setSavingIds] = useState(() => new Set());
+  const markSaving = (id, on) =>
+    setSavingIds((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  // (14 Dec 2026) `knownStatus` — the toast's Undo passes the status it just set. That toast keeps
+  // the handleUndo from before the change, whose order list still had the OLD status, so the
+  // "send a correction email?" question was skipped and the email went out without asking.
+  const handleUndo = async (id, knownStatus) => {
     // undoing an emailed status sends the customer a correction — say so first
     const order = allOrders.find((o) => o._id === id);
-    if (["PACKED", "OUT_FOR_DELIVERY"].includes(order?.orderStatus) &&
-      !window.confirm(`The customer was already emailed that the order is ${order.orderStatus.replace(/_/g, " ").toLowerCase()}.\n\nUndo it and send them a short correction email?`)) return;
+    const status = knownStatus || order?.orderStatus;
+    if (["PACKED", "OUT_FOR_DELIVERY"].includes(status) &&
+      !window.confirm(`The customer was already emailed that the order is ${status.replace(/_/g, " ").toLowerCase()}.\n\nUndo it and send them a short correction email?`)) return;
+    markSaving(id, true);
     try {
       const res = await dispatch(undoOrderStatus({ id })).unwrap();
       toast.success(res.message || "Change undone");
     } catch (err) {
       toast.error(err || "Couldn't undo the change");
+    } finally {
+      markSaving(id, false);
     }
   };
 
   const handleStatusChange = async (id, status) => {
+    markSaving(id, true);
     try {
       const res = await dispatch(updateOrderStatus({ id, status })).unwrap();
       if (status === "CANCELLED") {
@@ -355,7 +375,7 @@ export default function AdminOrdersPage() {
         ({ closeToast }) => (
           <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             {text}
-            <button type="button" onClick={() => { closeToast(); handleUndo(id); }}
+            <button type="button" onClick={() => { closeToast(); handleUndo(id, status); }}
               style={{ border: `1px solid ${THEME.border}`, background: "#fff", borderRadius: 999, padding: "3px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
               Undo
             </button>
@@ -365,6 +385,8 @@ export default function AdminOrdersPage() {
       );
     } catch (err) {
       toast.error(err || "Failed to update order status");
+    } finally {
+      markSaving(id, false);
     }
   };
 
@@ -627,7 +649,7 @@ export default function AdminOrdersPage() {
                   <td style={{ padding: "12px 16px" }}>
                     <StatusEditor
                       order={order}
-                      updating={updatingStatusId === order._id}
+                      updating={savingIds.has(order._id)}
                       onChange={handleStatusChange}
                       onUndo={handleUndo}
                     />

@@ -143,12 +143,24 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
   const [results, setResults] = useState(() => draft?.results || []); // the assistant's pictures, this room
   const [placing, setPlacing] = useState(null); // the AI picture being placed ("Where should it go?")
   const [designDoc, setDesignDoc] = useState(firstDesign || null);
-  const [name, setName] = useState(draft?.name || firstDesign?.name || "");
-  const [blurb, setBlurb] = useState(draft?.blurb || firstDesign?.blurb || "");
+  // (14 Dec 2026) only design changes (commit) used to make the tee "unsaved": a new name, price, category, description,
+  // sizes or colours left it "Saved ✓", so ← left without asking and the kept draft holding those edits was wiped.
+  // These setters now mark the tee unsaved too (save() sets the name first and "saved" after, so its own call is fine).
+  const edited = (set) => (v) => {
+    setSavedAt(null);
+    set(v);
+  };
+  const [name, setNameRaw] = useState(draft?.name || firstDesign?.name || "");
+  const [blurb, setBlurbRaw] = useState(draft?.blurb || firstDesign?.blurb || "");
   // the details before publishing (26 Oct 2026): category, sizes and colours on sale, a price of its own
-  const [sizesOn, setSizesOn] = useState(() => draft?.sizes || (firstDesign?.sizes?.length ? firstDesign.sizes : null));
-  const [coloursOn, setColoursOn] = useState(() => draft?.coloursOn || (firstDesign?.colours?.length ? firstDesign.colours.map((c) => c.slug) : null));
-  const [priceInr, setPriceInr] = useState(draft?.priceInr ?? (firstDesign?.priceInr || "") ?? "");
+  const [sizesOn, setSizesOnRaw] = useState(() => draft?.sizes || (firstDesign?.sizes?.length ? firstDesign.sizes : null));
+  const [coloursOn, setColoursOnRaw] = useState(() => draft?.coloursOn || (firstDesign?.colours?.length ? firstDesign.colours.map((c) => c.slug) : null));
+  const [priceInr, setPriceInrRaw] = useState(draft?.priceInr ?? (firstDesign?.priceInr || "") ?? "");
+  const setName = edited(setNameRaw);
+  const setBlurb = edited(setBlurbRaw);
+  const setSizesOn = edited(setSizesOnRaw);
+  const setColoursOn = edited(setColoursOnRaw);
+  const setPriceInr = edited(setPriceInrRaw);
   // the product details the shop needs (the same as Add a product), with sensible defaults
   const [product, setProduct] = useState(() => {
     const p = { style: "", description: "", gender: garment.wearers?.length === 1 ? (garment.wearers[0] === "woman" ? "Women" : "Men") : "Unisex", fabric: "100% Cotton", oldPrice: "", subcategory: "", sku: "", hsnCode: "6109", ageRange: "Adult", type: "Casual", washCare: ["Machine wash cold", "Do not bleach", "Iron on low heat"], featured: false, shipping: { weight: "", length: "", width: "", height: "" }, ...(firstDesign?.product || {}), ...(draft?.product || {}) };
@@ -160,7 +172,10 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
     return p;
   });
   const [moreOpen, setMoreOpen] = useState(false);
-  const setP = (patch) => setProduct((cur) => ({ ...cur, ...patch }));
+  const setP = (patch) => {
+    setSavedAt(null); // (14 Dec 2026) a product detail changed: not saved yet (see edited above)
+    setProduct((cur) => ({ ...cur, ...patch }));
+  };
   // where it is listed (27 Oct 2026, the client: "publish the same t-shirt to both men and women"): every ticked
   // category with its style there; the first is the tee's own category (its design page, the no-category row)
   const listings = Array.isArray(product.listings) ? product.listings : [];
@@ -171,7 +186,8 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
   const [photoWearers, setPhotoWearers] = useState(() => garment.wearers || ["man", "woman"]);
   const [photoSides, setPhotoSides] = useState(["front", "back"]);
   const [photoSetting, setPhotoSetting] = useState("studio");
-  const [savedAt, setSavedAt] = useState(firstDesign ? new Date(firstDesign.updatedAt) : null);
+  // (14 Dec 2026) a kept draft with changes that were never saved comes back as "not saved", so ← asks again
+  const [savedAt, setSavedAt] = useState(firstDesign && !draft?.unsaved ? new Date(firstDesign.updatedAt) : null);
   const roomApi = useRef(null);
   const fileRef = useRef(null);
   const renderers = useRef(new Map());
@@ -189,8 +205,8 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
 
   // the tee being worked on survives a reload (and "Continue" on the Studio page)
   useEffect(() => {
-    writeDraft({ garment: garment.key, colour: colourSlug, size, elements, results, name, blurb, category, sizes: sizesOn, coloursOn, priceInr, product, designId: designDoc?._id || null, at: Date.now() });
-  }, [garment.key, colourSlug, size, elements, results, name, blurb, category, sizesOn, coloursOn, priceInr, product, designDoc]);
+    writeDraft({ garment: garment.key, colour: colourSlug, size, elements, results, name, blurb, category, sizes: sizesOn, coloursOn, priceInr, product, designId: designDoc?._id || null, unsaved: !savedAt, at: Date.now() });
+  }, [garment.key, colourSlug, size, elements, results, name, blurb, category, sizesOn, coloursOn, priceInr, product, designDoc, savedAt]);
 
   /* ---------- the print areas' pictures (the 3D tee's decals) ---------- */
   useEffect(() => {
@@ -376,12 +392,21 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
   // a hero in the middle, a background behind everything, a logo small at the top
   // how: fill | big | top | middle | bottom | small (from the "Where should it go?" sheet); by its kind when not given.
   // replace: take the area's items off first.
+  // (14 Dec 2026) checks the design as it is NOW (elRef.current), and answers true when the picture went on.
+  // "Whole tee from one prompt" places several pictures in one go with this function from one render: the
+  // check used to see the tee from before the run, so two parts on overlapping areas both landed (Review then
+  // refused the tee). Now the second is refused, and TeePlan says which part stayed in the AI pictures tab.
   const placePicture = (pic, areaKey, how, replace = false) => {
     const pos = positions.find((p) => p.key === areaKey) || ensureArea();
-    if (!pos) return;
-    const used = replace ? usedKeys.filter((k) => k !== pos.key) : usedKeys;
+    if (!pos) return false;
+    const now = elRef.current;
+    const usedNow = [...new Set(now.map((e) => e.position))];
+    const used = replace ? usedNow.filter((k) => k !== pos.key) : usedNow;
     const blockers = used.includes(pos.key) ? [] : blockersOf(pos.key, positions, used);
-    if (blockers.length) return say(`${pos.label} overlaps ${blockers.map((b) => b.label).join(" and ")}. Remove that print first.`);
+    if (blockers.length) {
+      say(`${pos.label} overlaps ${blockers.map((b) => b.label).join(" and ")}. Remove that print first.`);
+      return false;
+    }
     const [wCm] = areaCm(pos, size);
     const extra = { pxW: pic.width };
     const way = how || { whole: "big", title: "top", hero: "middle", background: "fill", logo: "small" }[pic.kind] || "big";
@@ -389,7 +414,7 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
     if (way === "top") box = fitted(pos, pic.width, pic.height, { fitW: 90, fitH: 30, cx: 50, cy: 16 });
     else if (way === "middle") box = fitted(pos, pic.width, pic.height, { fitW: 80, fitH: 68, cx: 50, cy: 54 });
     else if (way === "bottom") box = fitted(pos, pic.width, pic.height, { fitW: 90, fitH: 30, cx: 50, cy: 84 });
-    else if (way === "fill") box = { ...fitted(pos, pic.width, pic.height, { fitW: 100, fitH: 100 }), zIndex: Math.min(0, ...elements.map((e) => e.zIndex || 0)) - 1 };
+    else if (way === "fill") box = { ...fitted(pos, pic.width, pic.height, { fitW: 100, fitH: 100 }), zIndex: Math.min(0, ...now.map((e) => e.zIndex || 0)) - 1 };
     else if (way === "small") box = fitted(pos, pic.width, pic.height, { fitW: Math.min(40, (9 / wCm) * 100), fitH: 30, cx: 50, cy: 18 });
     else box = turnedFit(pos, pic.width, pic.height) || fitted(pos, pic.width, pic.height, { fitW: 92, fitH: 92 });
     if (replace) commit((prev) => prev.filter((e) => e.position !== pos.key));
@@ -397,6 +422,7 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
     setResults((cur) => cur.map((r) => (r.id === pic.id ? { ...r, used: true } : r)));
     setPlacing(null);
     say(`Added to ${pos.label}. Drag it to move; the corners resize it.`);
+    return true;
   };
   // the print areas for the "Where should it go?" sheet: free, with a design, or covered
   const placeGroups = () => {
@@ -564,14 +590,21 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
   // a words part of a whole-tee plan: typed on its area at the top / middle / bottom, as wide as 90 % allows
   const addWords = (part, areaKey) => {
     const pos = positions.find((p) => p.key === areaKey) || ensureArea();
-    if (!pos || !String(part.text || "").trim()) return;
-    const blockers = usedKeys.includes(pos.key) ? [] : blockersOf(pos.key, positions, usedKeys);
-    if (blockers.length) return say(`${pos.label} overlaps ${blockers.map((b) => b.label).join(" and ")}. Remove that print first.`);
+    if (!pos || !String(part.text || "").trim()) return false;
+    // (14 Dec 2026) the design as it is now — TeePlan adds the words right after its pictures, in the same tick
+    const now = elRef.current;
+    const usedNow = [...new Set(now.map((e) => e.position))];
+    const blockers = usedNow.includes(pos.key) ? [] : blockersOf(pos.key, positions, usedNow);
+    if (blockers.length) {
+      say(`${pos.label} overlaps ${blockers.map((b) => b.label).join(" and ")}. Remove that print first.`);
+      return false;
+    }
     const base = { type: "text", text: String(part.text).trim(), fontFamily: part.font || "Anton", fontSizePct: 10, color: inkDefault, align: "center", effect: "straight", x: 50, y: 0, width: 0, height: 0 };
     let el = textBox(base, pos);
     if (el.width > 90) el = textBox({ ...el, fontSizePct: (el.fontSizePct * 90) / el.width }, pos);
     const y = part.place === "top" ? 4 : part.place === "middle" ? 50 - el.height / 2 : 96 - el.height;
-    addElement(pos, { ...el, x: 50 - el.width / 2, y, zIndex: elements.length + 20 });
+    addElement(pos, { ...el, x: 50 - el.width / 2, y, zIndex: now.length + 20 });
+    return true;
   };
   // from the assistant's art search: on the chosen area, 60 % wide
   const placeArt = async (design, areaKey) => {
@@ -693,8 +726,12 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
         for (const slug of coloursChosen.filter((s) => s !== colour.slug)) {
           const c = garment.colours.find((x) => x.slug === slug);
           setBusy(`Taking the pictures in ${c?.name || slug}…`);
-          const pics = await takeMockups(c?.hex || "#1C1C1D");
-          if (pics) colours.push({ slug, mockups: pics });
+          // (14 Dec 2026) a colour whose pictures didn't come was left out without a word — the server then saved the
+          // tee without it, and an in-shop colour went off sale while the toast said "Updated". One more try (the 3D
+          // view sometimes needs it, as in Review), then stop and say which colour.
+          const pics = (await takeMockups(c?.hex || "#1C1C1D")) || (await takeMockups(c?.hex || "#1C1C1D"));
+          if (!pics) throw new Error(`The pictures in ${c?.name || slug} couldn't be taken, so nothing was saved. Try again in a moment — or untick ${c?.name || slug} under Colours on sale to leave it out.`);
+          colours.push({ slug, mockups: pics });
         }
         setBusy(publish ? "Publishing to Shop your IDENTEE…" : "Saving…");
       }
@@ -723,7 +760,8 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
       setResults((cur) => cur.map((r) => ({ ...r, counted: true })));
       setName(doc.name);
       setSavedAt(new Date());
-      say(publish ? (inShop ? "Updated. The shop shows the new design now." : "Published. It is in Shop your IDENTEE now.") : "Saved as a draft in the Studio.");
+      // (14 Dec 2026: a tee in the shop is never "a draft" — what is saved is what the shop shows)
+      say(publish || doc.status === "published" ? (inShop ? "Updated. The shop shows the new design now." : "Published. It is in Shop your IDENTEE now.") : "Saved as a draft in the Studio.");
       return doc;
     } catch (err) {
       say(apiError(err));
@@ -765,11 +803,20 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
   const soft = softPictures(withPx(elements), positions, { size });
   // returns true when the pictures were sharpened; ask = false when the button pressed already said the cost (Fix all)
   const sharpenCostEach = Math.round((setup.pricePerImageInr || 0) * (setup.printCostFactor || 3) * 100) / 100;
+  // (14 Dec 2026) A tee in the shop with changes not put live yet: Sharpen and Model photos save the tee first, and for a
+  // tee in the shop any save goes live at once — without Update in the shop, and with the shop pictures of before the
+  // change. So they wait until the changes are put live through Review → Update in the shop.
+  const changedInShop = () => inShop && !savedAt;
+  const UPDATE_FIRST = (what) => `This tee is in the shop and has changes that aren't live yet. Press Review, then Update in the shop, then try ${what} again.`;
   const sharpen = async ({ ask = true } = {}) => {
     const list = elRef.current;
     const softNow = softPictures(withPx(list), positions, { size });
     if (!softNow.length) return true;
     const costEach = sharpenCostEach;
+    if (changedInShop()) {
+      say(UPDATE_FIRST("sharpening"));
+      return false;
+    }
     if (ask && !window.confirm(`Sharpen ${softNow.length} picture${softNow.length === 1 ? "" : "s"} for print at about ₹${costEach} each (₹${Math.round(costEach * softNow.length * 100) / 100})? Takes about half a minute a picture.`)) return false;
     const saved = savedAt && designDoc ? designDoc : await save();
     if (!saved) return false;
@@ -809,9 +856,15 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
     let next = before;
     for (const i of designIssues(next).filter((x) => x.kind !== "blurry")) next = fixOne(next, i.elId, i.patch, i.measure);
     for (const f of dtfFixes(next, positions, { size })) next = fixOne(next, f.id, f.patch, f.measure);
-    if (next !== before) commit(next);
+    const changed = next !== before;
+    if (changed) commit(next);
     let note = "Done — taking the four pictures again. Undo (↶) in the design brings it back as it was.";
-    if (softPictures(withPx(next), positions, { size }).length && !(await sharpen({ ask: false }))) {
+    // (14 Dec 2026) a tee in the shop: the fixes wait for Update in the shop (sharpening would have saved them live,
+    // with the old shop pictures); Sharpen once the tee is updated
+    if (inShop && (changed || !savedAt)) {
+      note = `The layout is fixed — not live yet. ${UPDATE_FIRST("sharpening")}`;
+      if (!softPictures(withPx(next), positions, { size }).length) note = "The layout is fixed — not live yet: on Review, press Update in the shop to put it in the shop.";
+    } else if (softPictures(withPx(next), positions, { size }).length && !(await sharpen({ ask: false }))) {
       note = "The layout is fixed, but the blurry picture could not be sharpened (see the message above). It stays as it is — try Sharpen again in a moment.";
     }
     say(note);
@@ -822,6 +875,7 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
   const photoCount = photoWearers.length * photoSides.length;
   const makeModelPhotos = async () => {
     if (!photoCount || busy) return;
+    if (changedInShop()) return say(UPDATE_FIRST("making photos"));
     const costEach = setup.pricePerImageInr || 0;
     if (!window.confirm(`Make ${photoCount} photo${photoCount === 1 ? "" : "s"} of a person wearing the ${colour.name} tee, about ₹${costEach} each (₹${Math.round(costEach * photoCount * 100) / 100})? About half a minute a photo.`)) return;
     const saved = savedAt && designDoc?.mockups?.front ? designDoc : await save();
@@ -855,7 +909,9 @@ export default function StudioRoom({ setup, garment, colourSlug: firstColour, de
   };
   const leave = () => {
     if (!savedAt && elements.length && !window.confirm(inShop ? "Leave without updating the shop? The tee on sale stays as it was; your change is kept here until you come back." : "Leave without saving? The tee is kept here until you come back or start another one.")) return;
-    onLeave(designDoc);
+    // (14 Dec 2026) the question promises the change "is kept here until you come back": the Studio page wiped the
+    // kept draft on every leave, so it now keeps it when there are unsaved changes
+    onLeave(designDoc, { keepDraft: !savedAt });
   };
   useEffect(() => {
     const onKey = (e) => {

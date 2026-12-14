@@ -16,7 +16,10 @@ const imgCache = new Map(); // src (+ "#full") -> { img, ready: Promise }
 // full: the original upload (print files) instead of a 1600 px screen copy
 const cacheKey = (src, full) => (full ? `${src}#full` : src);
 const originalUrl = (src) => (/^https?:\/\//.test(src) ? src : imageUrl(src));
-export function loadImage(src, { full = false } = {}) {
+// keep: false (14 Dec 2026) — a full-size original wanted only once (to read its size, or to cut out its background):
+// it is not kept in the cache. Every original used to stay decoded for the whole visit (up to 8000 px ≈ 200 MB each),
+// and on an iPhone two or three "Remove background"s could make Safari reload the page. An entry already kept is reused.
+export function loadImage(src, { full = false, keep = true } = {}) {
   if (!src) return Promise.reject(new Error("no image"));
   const key = cacheKey(src, full);
   const hit = imgCache.get(key);
@@ -25,10 +28,16 @@ export function loadImage(src, { full = false } = {}) {
   img.crossOrigin = "anonymous";
   const ready = new Promise((resolve, reject) => {
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("image failed"));
+    img.onerror = () => {
+      // (14 Dec 2026) a picture that failed once used to stay failed for the whole visit: the rejected promise stayed in
+      // the cache, so "try again" failed at once without asking the network, the Design Room kept a dashed box, and the
+      // shop mockups could get that box drawn in. Now a failed picture is forgotten, and the next ask loads it again.
+      if (imgCache.get(key)?.img === img) imgCache.delete(key);
+      reject(new Error("image failed"));
+    };
   });
   img.src = src.startsWith("blob:") || src.startsWith("data:") ? src : full ? originalUrl(src) : imageUrl(src, 1600);
-  imgCache.set(key, { img, ready });
+  if (keep) imgCache.set(key, { img, ready });
   return ready;
 }
 export const cachedImage = (src, full = false) => {

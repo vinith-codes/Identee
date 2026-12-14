@@ -4,7 +4,7 @@
 // design elements onto it as decals, and lets the user click+drag to
 // rotate (with gentle auto-rotate when idle), like a car configurator.
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, useGLTF, Decal } from "@react-three/drei";
 import * as THREE from "three";
@@ -75,6 +75,38 @@ async function drawElementsToCanvas(elements) {
   return canvas;
 }
 
+// (14 Dec 2026) One side's picture as a GPU texture, freed when it is replaced or the viewer closes. The textures were
+// never freed, so every redraw left four 1024×1024 textures behind and a phone slowed down or crashed.
+function useCanvasTexture(canvas) {
+  const texture = useMemo(() => {
+    if (!canvas) return null;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  }, [canvas]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  return texture;
+}
+
+// (14 Dec 2026) The studio hands over new element lists on every render (several times a second while the 360° view
+// turns), and each new list redrew the side's 1024×1024 picture and reloaded its images. A side is now redrawn only
+// when what is on it really changed.
+const sideKey = (elements) => JSON.stringify(elements || []);
+function useSideCanvas(elements) {
+  const key = sideKey(elements);
+  const [canvas, setCanvas] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    drawElementsToCanvas(JSON.parse(key)).then((c) => {
+      if (!cancelled) setCanvas(c);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [key]);
+  return canvas;
+}
+
 function ShirtModel({
   color,
   frontCanvas,
@@ -85,33 +117,10 @@ function ShirtModel({
 }) {
   const { nodes } = useGLTF(modelPath);
 
-  const frontTexture = useMemo(() => {
-    if (!frontCanvas) return null;
-    const tex = new THREE.CanvasTexture(frontCanvas);
-    tex.needsUpdate = true;
-    return tex;
-  }, [frontCanvas]);
-
-  const backTexture = useMemo(() => {
-    if (!backCanvas) return null;
-    const tex = new THREE.CanvasTexture(backCanvas);
-    tex.needsUpdate = true;
-    return tex;
-  }, [backCanvas]);
-
-  const rightTexture = useMemo(() => {
-    if (!rightCanvas) return null;
-    const tex = new THREE.CanvasTexture(rightCanvas);
-    tex.needsUpdate = true;
-    return tex;
-  }, [rightCanvas]);
-
-  const leftTexture = useMemo(() => {
-    if (!leftCanvas) return null;
-    const tex = new THREE.CanvasTexture(leftCanvas);
-    tex.needsUpdate = true;
-    return tex;
-  }, [leftCanvas]);
+  const frontTexture = useCanvasTexture(frontCanvas);
+  const backTexture = useCanvasTexture(backCanvas);
+  const rightTexture = useCanvasTexture(rightCanvas);
+  const leftTexture = useCanvasTexture(leftCanvas);
 
   // Works regardless of the exact mesh node name inside the .glb —
   // just grabs the first mesh it finds.
@@ -133,17 +142,7 @@ function ShirtModel({
 
   if (!meshNode || !bounds) return null;
 
-  console.log("DEBUG bounds:", {
-    sizeX: bounds.max.x - bounds.min.x,
-    sizeY: bounds.max.y - bounds.min.y,
-    sizeZ: bounds.max.z - bounds.min.z,
-  });
-  console.log(
-    "DEBUG rightTexture:",
-    !!rightTexture,
-    "leftTexture:",
-    !!leftTexture,
-  );
+  // (14 Dec 2026) the two "DEBUG" console lines that were written on every render are gone
 
   const sizeX = bounds.max.x - bounds.min.x;
   const sizeY = bounds.max.y - bounds.min.y;
@@ -236,50 +235,10 @@ export default function Garment3DViewer({
   color = "#1B1B1B",
   modelPath,
 }) {
-  const [frontCanvas, setFrontCanvas] = useState(null);
-  const [backCanvas, setBackCanvas] = useState(null);
-  const [rightCanvas, setRightCanvas] = useState(null);
-  const [leftCanvas, setLeftCanvas] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    drawElementsToCanvas(frontElements).then((c) => {
-      if (!cancelled) setFrontCanvas(c);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [frontElements]);
-
-  useEffect(() => {
-    let cancelled = false;
-    drawElementsToCanvas(backElements).then((c) => {
-      if (!cancelled) setBackCanvas(c);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [backElements]);
-
-  useEffect(() => {
-    let cancelled = false;
-    drawElementsToCanvas(rightElements).then((c) => {
-      if (!cancelled) setRightCanvas(c);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [rightElements]);
-
-  useEffect(() => {
-    let cancelled = false;
-    drawElementsToCanvas(leftElements).then((c) => {
-      if (!cancelled) setLeftCanvas(c);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [leftElements]);
+  const frontCanvas = useSideCanvas(frontElements);
+  const backCanvas = useSideCanvas(backElements);
+  const rightCanvas = useSideCanvas(rightElements);
+  const leftCanvas = useSideCanvas(leftElements);
 
   return (
     <Canvas camera={{ position: [0, 0, 2.4], fov: 30 }} shadows>

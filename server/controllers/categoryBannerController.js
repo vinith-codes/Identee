@@ -3,7 +3,7 @@ import { deleteStoredFile } from "../utils/imageStorage.js";
 import path from "path";
 import fs from "fs";
 import CategoryBanner from "../models/categoryBannerModel.js";
-import Product from "../models/productModel.js";
+import Product, { LIVE } from "../models/productModel.js";
 
 // @desc Add or replace a category's banner image
 // @route POST /api/categorybanner
@@ -62,8 +62,11 @@ export const getCategoryShowcase = asyncHandler(async (req, res) => {
 
   const showcase = await Promise.all(
     banners.map(async (b) => {
+      // (14 Dec 2026) only tees on sale: a product the admin hid (or a retired colour) still showed on the Home page,
+      // and adding it to the cart was then refused.
       const products = await Product.find({
         "productdetails.garmentStyle": b.category,
+        ...LIVE,
       })
         .sort({ isFeatured: -1, createdAt: -1 })
         .limit(4)

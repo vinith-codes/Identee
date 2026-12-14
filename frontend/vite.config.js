@@ -24,6 +24,20 @@ export default defineConfig(({ command, mode }) => {
   const base = command === "build" && app !== "all" ? loadEnv("production", dir, "VITE_") : {};
   const own = loadEnv(mode, dir, "VITE_");
   const env = { ...base, ...own };
+  // (14 Dec 2026) A shop / admin build without the server's address (no .env.production) used to finish quietly with
+  // every API call pointing at http://localhost:5000 — uploaded, nobody could log in, shop or pay. It now stops with
+  // a message. (A build meant only for this laptop can say so: VITE_ALLOW_LOCAL_API=1 npm run build:shop.)
+  if (command === "build" && app !== "all") {
+    const api = String(env.VITE_API_URL || "").trim();
+    const local = /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/i.test(api);
+    if ((!api || local) && env.VITE_ALLOW_LOCAL_API !== "1") {
+      throw new Error(
+        `\n\nThe ${app} website can't be built: VITE_API_URL ${api ? `is "${api}", an address on this laptop` : "is not set"}.\n` +
+          "Copy frontend/.env.production.example to frontend/.env.production (it holds the live server's address,\n" +
+          "e.g. VITE_API_URL=https://backend.identee.co.in), or give it on the command line, then build again.\n",
+      );
+    }
+  }
   const onLaptop = command === "serve";
   const shopUrl = env.VITE_SHOP_URL || (onLaptop ? "http://localhost:5173" : "https://identee.co.in");
   const adminUrl = env.VITE_ADMIN_URL || (onLaptop ? "http://localhost:5174" : "https://admin.identee.co.in");
@@ -54,6 +68,8 @@ export default defineConfig(({ command, mode }) => {
   // change in the shop (browser history events), so nothing more is needed for the pages after the first.
   // The Meta Pixel follows it (the user, 31 Oct 2026), exactly as Meta gives it; the Pixel also counts each page
   // change by itself (it listens to the browser history). Its <noscript> picture goes first in <body>.
+  // (14 Dec 2026) Neither counts the first page when it is /test-visit: that address carries the team's one-time
+  // test-mode code (?code=…), which the page itself removes only once the app has started — after these tags ran.
   const shopPage = {
     name: "identee-shop-page",
     transformIndexHtml(html) {
@@ -69,7 +85,8 @@ export default defineConfig(({ command, mode }) => {
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
 
-      gtag('config', '${GA_ID}');
+      // (14 Dec 2026) not on /test-visit: its address holds the team's one-time test-mode code (see TestVisitPage)
+      if (location.pathname !== '/test-visit') gtag('config', '${GA_ID}');
     </script>
     <!-- Meta Pixel Code -->
     <script>
@@ -82,7 +99,7 @@ export default defineConfig(({ command, mode }) => {
       s.parentNode.insertBefore(t,s)}(window, document,'script',
       'https://connect.facebook.net/en_US/fbevents.js');
       fbq('init', '${META_PIXEL_ID}');
-      fbq('track', 'PageView');
+      if (location.pathname !== '/test-visit') fbq('track', 'PageView'); // (14 Dec 2026) not with the test code
     </script>
     <!-- End Meta Pixel Code -->`,
         )

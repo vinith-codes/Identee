@@ -46,6 +46,14 @@ const thumb = { width: "100%", aspectRatio: "3 / 4", objectFit: "contain", borde
 
 function TrendCard({ row, first, last, onChanged, onMove }) {
   const [form, setForm] = useState({ name: row.name, look: row.look, setting: row.setting || "", colours: coloursText(row) });
+  // (14 Dec 2026) the card is keyed by its id only; a save (a new updatedAt) refills the boxes here instead.
+  // It used to be keyed by id + updatedAt, so any save on the card (even renaming a ready design on blur)
+  // remounted it — a running "Make … shop tees" (TrendShopTees) was cut off mid-way and hung, no message.
+  const [formAt, setFormAt] = useState(row.updatedAt);
+  if (formAt !== row.updatedAt) {
+    setFormAt(row.updatedAt);
+    setForm({ name: row.name, look: row.look, setting: row.setting || "", colours: coloursText(row) });
+  }
   const [busy, setBusy] = useState("");
   const fileRef = useRef(null);
   const frontRef = useRef(null);
@@ -283,7 +291,7 @@ export default function TrendsPage() {
       {rows === null && !error && <div style={{ color: theme.textMuted }}>Loading…</div>}
       {rows && !rows.length && <div style={{ ...card, color: theme.textMuted }}>No trends yet. Add one below.</div>}
       {(rows || []).map((r, i) => (
-        <TrendCard key={`${r._id}:${r.updatedAt}`} row={r} first={i === 0} last={i === rows.length - 1} onChanged={load} onMove={(by) => move(i, by)} />
+        <TrendCard key={r._id} row={r} first={i === 0} last={i === rows.length - 1} onChanged={load} onMove={(by) => move(i, by)} />
       ))}
       <form onSubmit={create} style={{ ...card, display: "grid", gap: 12 }}>
         <strong style={{ fontSize: 15 }}>Add a trend</strong>

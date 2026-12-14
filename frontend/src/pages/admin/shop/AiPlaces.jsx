@@ -14,6 +14,7 @@ import customizationService from "../../../services/customizationService";
 import { buildShopTee, shopSize, styleLabel } from "../../../studio/shopTeeBuilder";
 import { layoutName, layoutShort, layoutTee, layoutWords, placeSide, placesFor, placesRequest } from "../../../studio/shopPlaces";
 import { imageUrl } from "../../../utils/imageUrl";
+import { addRupees } from "../../../utils/fbAdminLow";
 import { uploadPicture, why } from "./useTeeMaker";
 
 const BOX_WORD = { front: "Front picture", back: "Back picture", sleeve: "Sleeve picture" };
@@ -74,7 +75,7 @@ export default function AiPlaces({ ai, setAi, style, pics, name, colour, maker, 
       const same = (l) => keep.some((k) => layoutWords(k) === layoutWords(l));
       const fresh = (r.layouts || []).filter((l) => !same(l)).map((l, i) => ({ ...l, id: `r${run}-${i}`, on: false, name: null, shot: null, top: i === 0 && !keep.length }));
       if (live.current !== run) return;
-      setAi((a) => (a?.run === run ? { ...a, seen: r.seen || "", cost: (a.cost || 0) + (r.cost || 0), layouts: [...keep, ...fresh], busy: "Drawing each one on the tee…" } : a));
+      setAi((a) => (a?.run === run ? { ...a, seen: r.seen || "", cost: addRupees(a.cost, r.cost) /* (14 Dec 2026) rounded: it could read "₹0.30000000000000004" */, layouts: [...keep, ...fresh], busy: "Drawing each one on the tee…" } : a));
       for (const l of fresh) {
         if (live.current !== run) return;
         await shootOne(run, l, ctx);

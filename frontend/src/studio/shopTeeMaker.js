@@ -100,9 +100,19 @@ export const coloursOn = (garmentColours, names) =>
  * garments: the live products (Studio setup); designs: the Studio's tees (a tee of the same name on the same garment is
  * already made). A garment that isn't live, or a tee none of whose colours that garment has, is skipped (in `skipped`).
  */
+// (14 Dec 2026) A tee saved but not put in the shop (its publish failed: a network blip) used to count as "made"
+// forever, so "pick the same files again to make the rest" skipped it and it never reached the shop. It is now in
+// `publish` (with its saved design) to be put in the shop instead of made again; a tee that is in the shop, was in it
+// (taken out on purpose in Manage the shop: publishedAt) or whose state isn't known counts as made. A deleted
+// ("removed") tee no longer blocks its name.
 export function teesToMake(list, garments, designs = []) {
-  const have = new Set(designs.map((d) => `${d.garmentType}|${String(d.name || "").toLowerCase()}`));
+  const keyOf = (d) => `${d.garmentType}|${String(d.name || "").toLowerCase()}`;
+  const kept = designs.filter((d) => d && d.status !== "removed");
+  const neverLive = (d) => Boolean(d.status) && d.status !== "published" && !d.publishedAt;
+  const have = new Set(kept.filter((d) => !neverLive(d)).map(keyOf));
+  const saved = new Map(kept.filter(neverLive).map((d) => [keyOf(d), d]));
   const todo = [];
+  const publish = [];
   const skipped = [];
   let made = 0;
   for (const key of list.garmentKeys || []) {
@@ -119,6 +129,11 @@ export function teesToMake(list, garments, designs = []) {
         continue;
       }
       const colours = coloursOn(garment.colours, t.colours);
+      const design = saved.get(`${key}|${t.name.toLowerCase()}`);
+      if (design) {
+        publish.push({ ...t, colours, garment, plan, design });
+        continue;
+      }
       if (!colours.length) {
         skipped.push(`${t.name} (${garment.label}): no ${t.colours.join(" / ")}`);
         continue;
@@ -126,5 +141,5 @@ export function teesToMake(list, garments, designs = []) {
       todo.push({ ...t, colours, garment, plan });
     }
   }
-  return { todo, made, skipped };
+  return { todo, made, skipped, publish };
 }

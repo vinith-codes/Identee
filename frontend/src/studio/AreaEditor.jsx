@@ -87,6 +87,10 @@ export default function AreaEditor({ elements, W, H, fabric, selectedId, onSelec
     return () => {
       el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("touchend", onTouchEnd);
+      // (14 Dec 2026) the "held against the edge" timer too: closing the editor within 400 ms of pushing a thing to the
+      // edge still offered "Move anywhere" for an editor that was gone
+      clearTimeout(st.current.edge);
+      st.current.edge = null;
       stage.destroy();
     };
     // the handlers read the latest props from st.current, so this runs once

@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { THEME } from "../theme/theme";
-import {
-  addressFromCurrentLocation,
-  matchDeliverableState,
-} from "../utils/address";
+import { addressFromCurrentLocation } from "../utils/address";
+import { locationState } from "../utils/fc2bLow";
 
 // "📍 Use my current location" — fills the address form from GPS.
 // onFill receives only the fields that were found; existing values for
@@ -15,15 +13,18 @@ export function UseLocationButton({ deliverableStates, onFill }) {
     setStatus({ loading: true, msg: "Finding your location…", error: false });
     try {
       const found = await addressFromCurrentLocation();
-      const state = matchDeliverableState(found.state, deliverableStates);
+      // (14 Dec 2026) When the delivery states hadn't loaded (an empty list) every state counted as "not served", so
+      // the customer was told "We don't deliver to Tamil Nadu yet" and the state was left empty. With no list the
+      // state found is filled in as it is (the form's own check also skips an empty list).
+      const { state, notServed } = locationState(found.state, deliverableStates);
       const filled = Object.fromEntries(
         Object.entries({ ...found, state }).filter(([, v]) => v),
       );
       onFill(filled);
       setStatus({
         loading: false,
-        error: !state,
-        msg: !state && found.state
+        error: notServed,
+        msg: notServed
           ? `We don't deliver to ${found.state} yet.`
           : "Address filled from your location — please check it and add your door / house number.",
       });

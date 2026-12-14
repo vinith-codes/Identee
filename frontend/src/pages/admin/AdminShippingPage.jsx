@@ -21,6 +21,7 @@ const STATUS_COLORS = {
   DELIVERED: { bg: "#10B98120", text: "#6EE7B7" },
   RETURN_APPROVED: { bg: "#F5970020", text: "#FCD34D" },
   RETURN_COMPLETED: { bg: "#EF444420", text: "#FCA5A5" },
+  CANCELLED: { bg: "#7F1D1D30", text: "#F87171" }, // (14 Dec 2026) cancelled orders used to show in the CREATED grey
 };
 
 function EditableCostCell({ rule, onSave, disabled, theme, inputStyle }) {
@@ -215,13 +216,35 @@ export default function AdminShippingPage() {
   // flat shipping by pieces (₹100 per order, free from 3 pieces) — replaces each state's own cost while on
   const [flat, setFlat] = useState({ on: true, rate: 100, from: 3 });
   const [savingFlat, setSavingFlat] = useState(false);
-  useEffect(() => {
+  // (14 Dec 2026) the boxes stay locked until the real settings have loaded: they used to show "on · ₹100 · 3"
+  // straight away (and still did when loading failed), so a Save could overwrite what the server really had.
+  const [flatLoad, setFlatLoad] = useState("loading"); // loading | ok | error
+  const fetchFlat = () =>
     shippingService
       .getShippingCost()
-      .then((s) => setFlat({ on: s.flatRate !== null && s.flatRate !== undefined, rate: s.flatRate ?? 100, from: s.freeFromPieces ?? 3 }))
-      .catch(() => {});
+      .then((s) => {
+        setFlat({ on: s.flatRate !== null && s.flatRate !== undefined, rate: s.flatRate ?? 100, from: s.freeFromPieces ?? 3 });
+        setFlatLoad("ok");
+      })
+      .catch(() => setFlatLoad("error"));
+  const loadFlat = () => {
+    setFlatLoad("loading");
+    fetchFlat();
+  };
+  useEffect(() => {
+    fetchFlat();
   }, []);
   const saveFlat = async () => {
+    if (flatLoad !== "ok") return;
+    // (14 Dec 2026) an empty charge box is refused — it used to be saved as ₹0, so every order shipped free
+    if (flat.on && (String(flat.rate).trim() === "" || !(Number(flat.rate) >= 0))) {
+      toast.error("Enter the shipping charge per order (0 for free shipping).");
+      return;
+    }
+    if (flat.on && (String(flat.from).trim() === "" || !Number.isInteger(Number(flat.from)) || Number(flat.from) < 1)) {
+      toast.error("Enter from how many pieces shipping is free (1 or more).");
+      return;
+    }
     setSavingFlat(true);
     try {
       const token = JSON.parse(localStorage.getItem("userInfo") || "{}").token;
@@ -350,7 +373,11 @@ export default function AdminShippingPage() {
       )
     : sortedOrders;
 
+  // (14 Dec 2026) only shipping the shop keeps — the same rule as the dashboard's sales: not cancelled/refunded or
+  // returned orders, and not an online order that was never paid (cash on delivery counts). Every order used to count.
   const shippingTotalsByState = sortedOrders.reduce((acc, o) => {
+    if (o.orderStatus === "CANCELLED" || o.orderStatus === "RETURN_COMPLETED") return acc;
+    if (!o.isPaid && o.paymentMethod !== "COD") return acc;
     const state = o.shippingAddress?.state || "Unknown";
     acc[state] = (acc[state] || 0) + (o.shippingPrice || 0);
     return acc;
@@ -428,24 +455,33 @@ export default function AdminShippingPage() {
               costs and the threshold below are not used (the states listed still decide where you deliver).
             </p>
             <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 600, color: theme.text, marginBottom: 10 }}>
-              <input type="checkbox" checked={flat.on} onChange={(e) => setFlat((f) => ({ ...f, on: e.target.checked }))} />
+              <input type="checkbox" checked={flat.on} disabled={flatLoad !== "ok"} onChange={(e) => setFlat((f) => ({ ...f, on: e.target.checked }))} />
               Use flat shipping
             </label>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", opacity: flat.on ? 1 : 0.5 }}>
               <span style={{ fontSize: 13, color: theme.text }}>₹</span>
-              <input type="number" min={0} value={flat.rate} disabled={!flat.on} onChange={(e) => setFlat((f) => ({ ...f, rate: e.target.value }))} style={{ ...inputStyle, width: 90, flex: "0 1 90px" }} aria-label="Shipping charge per order" />
+              <input type="number" min={0} value={flat.rate} disabled={!flat.on || flatLoad !== "ok"} onChange={(e) => setFlat((f) => ({ ...f, rate: e.target.value }))} style={{ ...inputStyle, width: 90, flex: "0 1 90px" }} aria-label="Shipping charge per order" />
               <span style={{ fontSize: 13, color: theme.text }}>per order · free from</span>
-              <input type="number" min={1} value={flat.from} disabled={!flat.on} onChange={(e) => setFlat((f) => ({ ...f, from: e.target.value }))} style={{ ...inputStyle, width: 70, flex: "0 1 70px" }} aria-label="Free from this many pieces" />
+              <input type="number" min={1} value={flat.from} disabled={!flat.on || flatLoad !== "ok"} onChange={(e) => setFlat((f) => ({ ...f, from: e.target.value }))} style={{ ...inputStyle, width: 70, flex: "0 1 70px" }} aria-label="Free from this many pieces" />
               <span style={{ fontSize: 13, color: theme.text }}>pieces</span>
               <button
                 type="button"
                 onClick={saveFlat}
-                disabled={savingFlat}
-                style={{ background: `linear-gradient(135deg, ${theme.gold}, ${theme.goldBright})`, border: "none", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 700, color: theme.ink, cursor: savingFlat ? "not-allowed" : "pointer" }}
+                disabled={savingFlat || flatLoad !== "ok"}
+                style={{ background: `linear-gradient(135deg, ${theme.gold}, ${theme.goldBright})`, border: "none", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 700, color: theme.ink, cursor: savingFlat || flatLoad !== "ok" ? "not-allowed" : "pointer", opacity: flatLoad === "ok" ? 1 : 0.6 }}
               >
                 {savingFlat ? "Saving…" : "Save"}
               </button>
             </div>
+            {flatLoad === "loading" && <p style={{ margin: "8px 0 0", fontSize: 12, color: theme.textMuted }}>Loading the current settings…</p>}
+            {flatLoad === "error" && (
+              <p style={{ margin: "8px 0 0", fontSize: 12, color: theme.danger }}>
+                Couldn't load the current settings, so they can't be changed yet.{" "}
+                <button type="button" onClick={loadFlat} style={{ background: "none", border: "none", padding: 0, color: theme.gold, fontWeight: 700, cursor: "pointer", fontSize: 12, textDecoration: "underline" }}>
+                  Try again
+                </button>
+              </p>
+            )}
           </div>
           <p
             style={{

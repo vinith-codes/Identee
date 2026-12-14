@@ -94,7 +94,9 @@ export default function InvoicePreviewPage() {
         pagebreak: { mode: ["avoid-all", "css", "legacy"] },
       })
       .from(el)
-      .save();
+      .save()
+      // (14 Dec 2026) a failed PDF used to give no message at all
+      .catch(() => toast.error("Couldn't make the PDF. Please try again."));
   };
 
   const handlePrint = async () => {
@@ -122,17 +124,27 @@ export default function InvoicePreviewPage() {
       })
       .from(el);
 
-    const pdfBlob = await worker.outputPdf("blob");
+    // (14 Dec 2026) a failed PDF now says so (it used to fail silently), and the PDF's address is released
+    // afterwards — every Print used to keep a copy of the PDF in memory until the admin tab was closed.
+    let pdfBlob;
+    try {
+      pdfBlob = await worker.outputPdf("blob");
+    } catch {
+      toast.error("Couldn't make the PDF to print. Please try again.");
+      return;
+    }
     const blobUrl = URL.createObjectURL(pdfBlob);
 
     const printWindow = window.open(blobUrl);
     if (!printWindow) {
+      URL.revokeObjectURL(blobUrl);
       toast.error("Please allow pop-ups to print the invoice.");
       return;
     }
     printWindow.addEventListener("load", () => {
       printWindow.print();
     });
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
   };
 
   // The invoice PDF as base64, made here in the browser exactly like Print Invoice does (null if that fails —

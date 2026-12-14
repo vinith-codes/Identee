@@ -28,7 +28,7 @@ function imgUrl(path) {
 // "Add many designs", together with its designs — the separate "Add category" form here was taken out, 23 Oct 2026.)
 export default function ArtCategoriesPage() {
   const dispatch = useDispatch();
-  const { items, isLoading } = useSelector((s) => s.artCategory);
+  const { items, isLoading, loadError } = useSelector((s) => s.artCategory);
   const [asking, setAsking] = useState(null); // the group waiting for "Yes, delete"
   const [deleteNote, setDeleteNote] = useState({}); // group id → why it can't be deleted
   const removeGroup = async (id) => {
@@ -57,6 +57,15 @@ export default function ArtCategoriesPage() {
       </p>
 
       {isLoading && <p style={{ color: C.muted }}>Loading…</p>}
+      {/* (14 Dec 2026) a failed load used to show an empty page with no word about it */}
+      {!isLoading && loadError && (
+        <p role="alert" style={{ color: C.danger, fontSize: 13 }}>
+          Couldn't load the design groups ({loadError}).{" "}
+          <button type="button" onClick={() => dispatch(fetchArtCategories())} style={{ background: "none", border: "none", padding: 0, color: C.gold, fontWeight: 700, fontSize: 13, cursor: "pointer", textDecoration: "underline" }}>
+            Try again
+          </button>
+        </p>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 16 }}>
         {items.map((c) => (

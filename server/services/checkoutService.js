@@ -14,7 +14,7 @@ import { addressProblem } from "../utils/address.js";
 import { SIZES } from "../data/printPositions.js";
 import Setting from "../models/settingModel.js";
 import { splitGst } from "../utils/gstState.js";
-import { shopTeeAddOn } from "../utils/shopRules.js";
+import { shopTeeAddOn, shopTeeBasePrice } from "../utils/shopRules.js";
 
 // "Shop your IDENTEE" (ready-made products) can be closed as Coming soon (Admin → Settings → General). Closed —
 // also when the setting doesn't exist yet — ready-made products can't be quoted or ordered.
@@ -97,7 +97,9 @@ export const customizationLine = async (customizationId, qty, size, user) => {
   const chosen = size && size !== "Custom" ? String(size) : customization.size || null;
   if (chosen && !sizes.includes(chosen)) throw new HttpError(400, "This size isn't available for this garment");
 
-  const unitPrice = round2((garment.basePrice || 0) + addOn);
+  // a shop tee's own price, when the admin set one (14 Dec 2026), else the garment's price
+  const base = customization.fromReady ? await shopTeeBasePrice(customization.fromReady, garment) : garment.basePrice || 0;
+  const unitPrice = round2(base + addOn);
   return {
     product: null,
     customization: customization._id.toString(),
@@ -163,13 +165,16 @@ const resolveLines = async (user, body) => {
   });
   const byId = new Map(products.map((p) => [p._id.toString(), p]));
 
+  // (14 Dec 2026) each line remembers its cart line (cartLine), so placing the order takes only these lines out of the
+  // cart — it used to empty the whole cart, also removing things added in another tab while paying
   const lines = [];
   for (const item of user.cartItems) {
+    const cartLine = item._id ? String(item._id) : undefined;
     if (item.customization) {
-      lines.push(await customizationLine(item.customization.toString(), parseQty(item.qty), item.size, user));
+      lines.push({ ...(await customizationLine(item.customization.toString(), parseQty(item.qty), item.size, user)), cartLine });
       continue;
     }
-    lines.push(productCartLine(item));
+    lines.push({ ...productCartLine(item), cartLine });
   }
   return { source: "cart", lines };
 
@@ -247,6 +252,8 @@ export const validateCoupon = async (rawCode, user) => {
     code: { $regex: `^${escapeRegex(code)}$`, $options: "i" },
   });
   if (!offer) throw new HttpError(400, "Invalid coupon");
+  // (14 Dec 2026) a coupon the admin switched off used to still work here (only the coupon preview checked it)
+  if (offer.isActive === false) throw new HttpError(400, "This coupon is not active right now");
 
   const now = new Date();
   if (now < offer.startDate || now > offer.expiryDate) {

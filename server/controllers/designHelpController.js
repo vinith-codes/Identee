@@ -10,6 +10,24 @@ import { createNotification } from "./notificationController.js";
 
 const text = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
+// (14 Dec 2026) The customer's design, kept with the request when it is not too big. It used to be cut at 200,000
+// characters of its JSON text and read back — cut in the middle, the text is no longer JSON, so a big design (many
+// pictures, a team roster, long texts) made "Ask the IDENTEE team" fail with a 500 and the request was lost. Now: kept
+// whole when it fits; else kept without its very long strings (pictures pasted in as data); else left out.
+export const DESIGN_MAX = 200_000;
+export function keptDesign(design) {
+  if (!design || typeof design !== "object") return null;
+  let json;
+  try {
+    json = JSON.stringify(design);
+  } catch {
+    return null; // (not plain data)
+  }
+  if (json.length <= DESIGN_MAX) return JSON.parse(json);
+  const lighter = JSON.stringify(design, (k, v) => (typeof v === "string" && v.length > 2000 ? "" : v));
+  return lighter.length <= DESIGN_MAX ? JSON.parse(lighter) : null;
+}
+
 export const requestHelp = asyncHandler(async (req, res) => {
   const note = text(req.body?.note, 1000);
   if (note.length < 3) {
@@ -43,7 +61,7 @@ export const requestHelp = asyncHandler(async (req, res) => {
     size: text(req.body?.size, 10),
     note,
     chat,
-    design: req.body?.design && typeof req.body.design === "object" ? JSON.parse(JSON.stringify(req.body.design).slice(0, 200_000)) : null,
+    design: keptDesign(req.body?.design),
     mockupUrl,
     status: "new",
   };

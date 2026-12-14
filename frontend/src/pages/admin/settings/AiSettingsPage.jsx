@@ -60,7 +60,14 @@ export default function AiSettingsPage() {
         setForm(settings);
         setOlder([]);
       })
-      .catch((e) => setNote(e.response?.data?.message || "Could not load the AI settings."));
+      // (14 Dec 2026) the server no longer sends these to sellers (customers' prompts, phones, emails): say so plainly
+      .catch((e) =>
+        setNote(
+          [401, 403].includes(e.response?.status)
+            ? "The AI settings are for the main admin only."
+            : e.response?.data?.message || "Could not load the AI settings.",
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -84,7 +91,7 @@ export default function AiSettingsPage() {
     setLoadingOlder(true);
     setOlderNote("");
     try {
-      const rows = [...data.recent, ...older];
+      const rows = [...(data.recent || []), ...older];
       const next = await aiService.getOlderRequests(rows[rows.length - 1].when);
       setOlder([...older, ...next]);
     } catch (err) {
@@ -116,7 +123,8 @@ export default function AiSettingsPage() {
   const requestsInCap = perRequest > 0 && Number(form.monthlyCapInr) > 0 ? Math.floor(Number(form.monthlyCapInr) / perRequest) : null;
   // (16 Nov 2026: the limit counts pictures, and no picture costs more than a 4K design)
   const worstDay = Number(form.dailyPerUser || 0) * designPrice;
-  const requests = [...data.recent, ...older];
+  // (14 Dec 2026) a reply without the customers' requests (personal data left out) shows an empty list, not a crash
+  const requests = [...(data.recent || []), ...older];
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 18, maxWidth: 760 }}>

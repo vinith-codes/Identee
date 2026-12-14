@@ -54,6 +54,19 @@ function Icon({ name }) {
   );
 }
 
+// (14 Dec 2026) The owner: sellers never see customers' personal data, orders, invoices, the customer list, settings,
+// or the site-wide banners, coupons and reviews — those pages are admin-only on the server. An account ticked as both
+// admin and seller is treated as a seller there, so its menu no longer offers pages that would only answer "not
+// allowed".
+const ADMIN_ONLY_SECTIONS = new Set(["orders", "customers", "settings"]);
+const ADMIN_ONLY_PAGES = new Set(["/admin/offer-banner", "/admin/video-banner", "/admin/offers", "/admin/reviews"]);
+const menuFor = (user) =>
+  !user?.isSeller
+    ? ADMIN_MENU
+    : ADMIN_MENU.filter((s) => !ADMIN_ONLY_SECTIONS.has(s.key)).map((s) =>
+        s.children ? { ...s, children: s.children.filter((c) => !ADMIN_ONLY_PAGES.has(c.to)) } : s,
+      );
+
 function useNewOrderCount() {
   const [count, setCount] = useState(0);
   const { pathname } = useLocation();
@@ -163,7 +176,7 @@ export default function AdminSidebar({ collapsed, onToggle, onNavigate }) {
       </div>
 
       <nav className="adm-nav" style={{ flex: 1, overflowY: "auto", padding: "10px 10px" }}>
-        {ADMIN_MENU.map((section) => {
+        {menuFor(user).map((section) => {
           const isCurrent = current?.key === section.key;
           const isOpen = !collapsed && open === section.key && section.children;
           const badge = section.key === "orders" && newOrders > 0 ? newOrders : null;

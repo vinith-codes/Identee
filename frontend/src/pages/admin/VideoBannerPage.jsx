@@ -179,7 +179,7 @@ function SectionVideoCard({
 
 export default function VideoBannerPage() {
   const dispatch = useDispatch();
-  const { videoBanners, isLoading, isError, isSuccess, message } = useSelector(
+  const { videoBanners, isLoading, isError, isSuccess } = useSelector(
     (s) => s.banner,
   );
   const theme = THEME;
@@ -190,17 +190,12 @@ export default function VideoBannerPage() {
     dispatch(getVideoBanner());
   }, [dispatch]);
 
+  // (14 Dec 2026) each card already says "saved" / the error itself (and the slice puts the new video in
+  // the list). This effect used to toast a second time and load the whole list again on every upload —
+  // now it only clears the shared flags so other banner pages don't see them.
   useEffect(() => {
-    if (isSuccess) {
-      toast.success("Video banner saved");
-      dispatch(reset());
-      dispatch(getVideoBanner());
-    }
-    if (isError) {
-      toast.error(message || "Something went wrong");
-      dispatch(reset());
-    }
-  }, [isSuccess, isError, message, dispatch]);
+    if (isSuccess || isError) dispatch(reset());
+  }, [isSuccess, isError, dispatch]);
 
   const findBySection = (key) =>
     (videoBanners || []).find((v) => v.section === key) || null;

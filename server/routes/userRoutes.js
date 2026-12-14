@@ -29,7 +29,18 @@ import rateLimit from "../middleware/rateLimit.js";
 // Per-IP cap on top of the per-identifier limits in the OTP controller.
 const otpIpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30 });
 
-router.route("/").get(protect, adminOrSeller, getUsers);
+// (14 Dec 2026) the customer list (emails, phones, addresses) is for admins only — it was open to any seller, while
+// one customer's page (GET /:id) was already admin-only. The owner: sellers never see customers' personal data.
+router.route("/").get(protect, adminOnly, getUsers);
+
+// (14 Dec 2026) saving the profile (it may carry a new picture) is counted per customer before the picture is
+// stored: one login could send pictures in a loop. 30 saves in 15 minutes is far more than anyone needs.
+const profileLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  key: (req) => req.user?._id,
+  message: "You've saved your profile many times. Please wait a few minutes and try again.",
+});
 
 // Login is OTP-only (email or mobile). See userControler.js for the flow.
 router.post("/otp/request", otpIpLimiter, requestLoginOtp);
@@ -42,7 +53,7 @@ router.route("/cart").get(protect, getCart);
 router
   .route("/profile")
   .get(protect, getUserProfile)
-  .put(protect, uploadProfileImage, updateUserProfile);
+  .put(protect, profileLimit, uploadProfileImage, updateUserProfile);
 
 router.delete("/profile/picture", protect, deleteProfilePicture);
 

@@ -175,6 +175,10 @@ const orderSchema = mongoose.Schema(
     deliveredAt: { type: Date },
 
     invoiceDetails: { type: Object, default: null },
+    // (14 Dec 2026) set while one request is making this order's invoice, so two can't each take an IDT number
+    invoiceClaimedAt: { type: Date },
+    // (14 Dec 2026) the delivery person's reason for a return — it was set by the controller but not kept (no field)
+    returnReason: { type: String, maxlength: 500 },
     transaction: { type: [transactionSchema], default: [] },
   },
   { timestamps: true },

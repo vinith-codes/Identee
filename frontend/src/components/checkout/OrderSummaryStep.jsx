@@ -4,6 +4,7 @@ import { THEME, inputStyle } from "../../theme/theme";
 import checkoutService from "../../services/checkoutService";
 import { imageUrl } from "../../utils/imageUrl";
 import { shippingNote, useShippingRule, useSiteOffer } from "../../utils/sitePricing";
+import { couponOff } from "../../utils/fc2Shop";
 
 const EMPTY_CART_ITEMS = [];
 
@@ -74,7 +75,10 @@ export default function OrderSummaryStep({
     0,
   );
   const mrpDiscount = Math.max(mrpTotal - subtotal, 0);
-  const couponDiscount = coupon?.discountAmount || 0;
+  // (14 Dec 2026) The money off used to be worked out once, when the coupon was applied, and kept: after + / − or
+  // more tees in the cart the summary still showed the old discount and total (the payment step showed another).
+  // Now it is worked out from today's subtotal every time.
+  const couponDiscount = coupon?.percentage ? couponOff(subtotal, coupon) : coupon?.discountAmount || 0;
   const estimatedTotal = Math.max(subtotal - couponDiscount, 0);
   const pieces = items.reduce((n, item) => n + (Number(item.qty) || 0), 0);
   const siteOffer = useSiteOffer(); // the coupon shown on the site

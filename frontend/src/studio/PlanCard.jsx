@@ -46,7 +46,9 @@ export default function PlanCard({ plan, areas, styles, left, live, onChange, on
   const setArea = (i, areaKey) => set({ items: items.map((x, k) => (k === i ? { ...x, areaKey } : x)) });
   const drop = (i) => set({ items: items.filter((_, k) => k !== i) });
   // a picture's choices: the free print areas, and the one it has now
-  const choices = (key) => areas.filter((a) => a.free || a.key === key);
+  // (14 Dec 2026) not an area another picture of this plan is going on (as the photo plan cards): both pictures could
+  // be put on one area, then drawn, paid for and printed on top of each other
+  const choices = (key, i) => areas.filter((a) => a.key === key || (a.free && !items.some((x, k) => k !== i && x.areaKey === a.key)));
   const labelOf = (key) => areas.find((a) => a.key === key)?.label || "Choose…";
   return (
     <div className={`pc${live ? "" : " done"}`}>
@@ -58,7 +60,7 @@ export default function PlanCard({ plan, areas, styles, left, live, onChange, on
               <span className="pc-row">
                 <select aria-label={`Where to print picture ${i + 1}`} value={x.areaKey || ""} onChange={(e) => setArea(i, e.target.value)}>
                   {!x.areaKey && <option value="">Choose a print area…</option>}
-                  {choices(x.areaKey).map((a) => (
+                  {choices(x.areaKey, i).map((a) => (
                     <option key={a.key} value={a.key}>{a.label}</option>
                   ))}
                 </select>

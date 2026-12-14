@@ -17,6 +17,14 @@ export const aiTextConfigured = () => Boolean(apiKey());
 const model = () => process.env.AI_TEXT_MODEL?.trim() || "gemini-flash-lite-latest";
 // "Improve my idea" (AI_IDEA_MODEL optional): a little stronger, it follows a long list of rules
 const ideaModel = () => process.env.AI_IDEA_MODEL?.trim() || "gemini-flash-latest";
+// (14 Dec 2026) Google's answer is read inside the request's time limit. The timer used to stop as soon as the headers
+// came, so an answer that stalled half-way kept the customer waiting until the connection gave up, many minutes later.
+// A body cut short by the time limit throws (the caller's "unreachable"); any other unreadable body is null, as before.
+export const readBody = (res, ctrl) =>
+  res.json().catch((err) => {
+    if (ctrl.signal.aborted) throw err;
+    return null;
+  });
 
 /**
  * @param ask     what the customer wants a slogan about, in their own words
@@ -43,7 +51,7 @@ export async function writeSlogans({ ask, tone, avoid = [], count = 5 }) {
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  let res;
+  let res, json;
   try {
     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model()}:generateContent`, {
       method: "POST",
@@ -51,12 +59,12 @@ export async function writeSlogans({ ask, tone, avoid = [], count = 5 }) {
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 1, responseMimeType: "application/json" } }),
       signal: ctrl.signal,
     });
+    json = await readBody(res, ctrl);
   } catch {
     throw Object.assign(new Error("unreachable"), { status: 502 });
   } finally {
     clearTimeout(timer);
   }
-  const json = await res.json().catch(() => null);
   if (!res.ok) {
     console.error("[ai] slogan request failed:", res.status, json?.error?.message || "");
     throw Object.assign(new Error("failed"), { status: 502 });
@@ -90,7 +98,7 @@ export async function askJson(prompt, temperature = 0.3, modelName = model(), { 
   if (!key) throw Object.assign(new Error("not set up"), { status: 503 });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  let res;
+  let res, json;
   try {
     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`, {
       method: "POST",
@@ -99,12 +107,12 @@ export async function askJson(prompt, temperature = 0.3, modelName = model(), { 
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature, responseMimeType: "application/json", ...(thinking ? { thinkingConfig: { thinkingLevel: thinking } } : {}) } }),
       signal: ctrl.signal,
     });
+    json = await readBody(res, ctrl);
   } catch {
     throw Object.assign(new Error("unreachable"), { status: 502 });
   } finally {
     clearTimeout(timer);
   }
-  const json = await res.json().catch(() => null);
   if (!res.ok) {
     console.error("[ai] text request failed:", res.status, json?.error?.message || "");
     throw Object.assign(new Error("failed"), { status: 502 });
@@ -238,7 +246,7 @@ export async function askGrounded(prompt, temperature = 0.3, modelName = ideaMod
   if (!key) throw Object.assign(new Error("not set up"), { status: 503 });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45_000); // a search takes longer than a plain answer
-  let res;
+  let res, json;
   try {
     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`, {
       method: "POST",
@@ -246,12 +254,12 @@ export async function askGrounded(prompt, temperature = 0.3, modelName = ideaMod
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature } }),
       signal: ctrl.signal,
     });
+    json = await readBody(res, ctrl);
   } catch {
     throw Object.assign(new Error("unreachable"), { status: 502 });
   } finally {
     clearTimeout(timer);
   }
-  const json = await res.json().catch(() => null);
   if (!res.ok) {
     console.error("[ai] search request failed:", res.status, json?.error?.message || "");
     throw Object.assign(new Error("failed"), { status: 502 });
@@ -277,7 +285,7 @@ export async function askJsonWithImage(prompt, image, temperature = 0.2, modelNa
   if (!key) throw Object.assign(new Error("not set up"), { status: 503 });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  let res;
+  let res, json;
   try {
     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`, {
       method: "POST",
@@ -289,12 +297,12 @@ export async function askJsonWithImage(prompt, image, temperature = 0.2, modelNa
       }),
       signal: ctrl.signal,
     });
+    json = await readBody(res, ctrl);
   } catch {
     throw Object.assign(new Error("unreachable"), { status: 502 });
   } finally {
     clearTimeout(timer);
   }
-  const json = await res.json().catch(() => null);
   if (!res.ok) {
     console.error("[ai] photo reading failed:", res.status, json?.error?.message || "");
     throw Object.assign(new Error("failed"), { status: res.status === 402 || res.status === 403 || res.status === 429 ? 503 : 502 });

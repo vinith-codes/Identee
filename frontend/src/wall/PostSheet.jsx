@@ -14,6 +14,7 @@ import wallService, { wallError } from "../services/wallService";
 import customizationService from "../services/customizationService";
 import garmentTypeService from "../services/garmentTypeService";
 import { FOUR_K, LIMITS, MY_WALL, fourKProblem, ownSidesUsed, sizeProblem, tagsFrom, teePostProblem, wallFileProblem } from "./wallHelpers";
+import { fitSleevesToStyle } from "../utils/fc2Shop";
 import { Sheet } from "./WallBits";
 
 const SIDE_WORDS = { front: "Front", back: "Back", left: "Left sleeve", right: "Right sleeve" };
@@ -238,12 +239,20 @@ function FromOwn({ garment, setGarment, colour, setColour, sides, setSides }) {
     let alive = true;
     customizationService
       .getPrintPositions(garment)
-      .then((r) => alive && setPositions(Array.isArray(r?.positions) ? r.positions : []))
+      .then((r) => {
+        if (!alive) return;
+        const list = Array.isArray(r?.positions) ? r.positions : [];
+        setPositions(list);
+        // (14 Dec 2026) changing the tee style cleared a ticked sleeve's print place, and a sleeve with one place has
+        // no picker, so posting stopped at "Choose where the left sleeve print goes." with nothing to choose. Now the
+        // new style's only sleeve place is filled in (and a sleeve this style can't print on is unticked).
+        setSides((cur) => fitSleevesToStyle(cur, list));
+      })
       .catch(() => alive && setPositions([]));
     return () => {
       alive = false;
     };
-  }, [garment]);
+  }, [garment, setSides]); // (setSides: the sheet's own state setter, it never changes)
   const g = (garments || []).find((x) => x.key === garment);
   const colours = (g?.colors || []).filter((c) => !c.shopOnly);
   const setSide = (side, change) => setSides((cur) => ({ ...cur, [side]: { ...(cur[side] || {}), ...change } }));

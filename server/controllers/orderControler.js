@@ -16,7 +16,9 @@ import {
   returnStock,
 } from "../services/checkoutService.js";
 import { placeOrder } from "../services/orderPlacement.js";
-import { cancelOrder, requestCancel, decideCancelRequest, customerCancelMode, forCustomer, refundUpdate, refundOf } from "../services/orderCancel.js";
+import { designFingerprints, designsChanged } from "../utils/designFingerprint.js";
+import { cancelOrder, requestCancel, decideCancelRequest, customerCancelMode, forCustomer, refundUpdate, refundOf, tellShopCheckoutRefundFailed } from "../services/orderCancel.js";
+import { EARNED, liveInvoice } from "../utils/sbOrderMoney.js";
 
 /*
  * CHECKOUT FLOW (all prices are computed on the server — see checkoutService)
@@ -35,6 +37,16 @@ const isAdminUser = (user) => !!user?.isAdmin;
 // a team account shopping (Admin → Design Studio → Test as a customer): its orders are test orders
 const isTester = (user) => !!(user?.isAdmin || user?.isSeller);
 const sameId = (a, b) => !!a && !!b && a.toString() === b.toString();
+
+// (14 Dec 2026) Every change of an order's status or payment, other than the admin's status menu, forgets the menu's
+// "Undo". Assign to a delivery person, Mark paid, Mark delivered and the delivery person's steps used to leave it,
+// so Undo (within 15 minutes) could jump back to an old status — e.g. a cash-on-delivery order back to CONFIRMED
+// but still marked paid.
+const dropStatusUndo = (order) => {
+  order.statusUndo = undefined;
+};
+// a filter value from the address bar must be plain text: "?status[$ne]=x" used to arrive as a Mongo operator
+const plainQuery = (v) => (typeof v === "string" ? v : undefined);
 
 // @desc   Price preview for checkout
 // @route  POST /api/orders/quote
@@ -70,6 +82,11 @@ const addorderitems = asyncHandler(async (req, res) => {
 // @route GET /api/orders/:id
 // @access Private
 const getOrderById = asyncHandler(async (req, res) => {
+  // (14 Dec 2026) a malformed id used to crash the lookup (a 500 and an error in the log) instead of "not found"
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(404);
+    throw new Error("Order Not found");
+  }
   const order = await Order.findById(req.params.id)
     .populate("user", "name email")
     .populate({
@@ -116,6 +133,9 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
     update_time: new Date().toISOString(),
   };
   if (order.orderStatus === "CREATED") order.orderStatus = "CONFIRMED";
+  // (14 Dec 2026) the last status change can no longer be undone once the order is marked paid: Undo used to put the
+  // status back but leave the order paid (see dropStatusUndo)
+  dropStatusUndo(order);
 
   res.json(await order.save());
 });
@@ -139,6 +159,7 @@ const updateOrderToDelivered = asyncHandler(async (req, res) => {
     order.isPaid = true;
     order.paidAt = Date.now();
   }
+  dropStatusUndo(order); // (14 Dec 2026) see dropStatusUndo
   res.json(await order.save());
 });
 
@@ -157,7 +178,7 @@ const GetMyOrders = asyncHandler(async (req, res) => {
 // @route GET /api/admin/orders
 // @access Private/admin
 const GetOrders = asyncHandler(async (req, res) => {
-  const { status } = req.query;
+  const status = plainQuery(req.query.status); // (14 Dec 2026) plain text only, see plainQuery
 
   // real orders, or (?test=1) the test orders placed by the team
   let filter = req.query.test === "1" ? { isTest: true } : { ...LIVE_ORDERS };
@@ -198,6 +219,7 @@ const acceptOrder = asyncHandler(async (req, res) => {
     sameId(order.deliveryPerson, req.user._id)
   ) {
     order.orderStatus = "OUT_FOR_DELIVERY";
+    dropStatusUndo(order); // (14 Dec 2026)
     await order.save();
 
     await sendEmail({
@@ -252,6 +274,7 @@ const markOrderAsCompleted = asyncHandler(async (req, res) => {
       order.isPaid = true;
       order.paidAt = Date.now();
     }
+    dropStatusUndo(order); // (14 Dec 2026)
 
     await order.save();
 
@@ -280,7 +303,9 @@ const markOrderAsReturned = asyncHandler(async (req, res) => {
     sameId(order.deliveryPerson, req.user._id)
   ) {
     order.orderStatus = "RETURN_APPROVED";
-    order.returnReason = returnReason;
+    // (14 Dec 2026) returnReason is now in the order's schema — it used to be dropped silently on save
+    order.returnReason = typeof returnReason === "string" ? returnReason.slice(0, 500) : "";
+    dropStatusUndo(order); // (14 Dec 2026)
     await order.save();
     res.json({ message: "Order marked as returned" });
   } else {
@@ -331,6 +356,7 @@ const assignOrderToDeliveryPerson = asyncHandler(async (req, res) => {
     }
     order.deliveryPerson = deliveryPersonId;
     order.orderStatus = "PACKED";
+    dropStatusUndo(order); // (14 Dec 2026)
     await order.save();
     res.json({ message: "Order assigned to delivery person" });
   } else {
@@ -360,8 +386,10 @@ const generateInvoice = asyncHandler(async (req, res) => {
   }
 
   // ✅ Already generated — return it, never duplicate.
+  // (14 Dec 2026) with today's Paid/Unpaid/Refunded laid over it (utils/sbOrderMoney.js) — it used to stay as it was
+  // when the invoice was made, so a cash-on-delivery invoice said UNPAID after delivery.
   if (order.invoiceDetails) {
-    return res.json(order.invoiceDetails);
+    return res.json(liveInvoice(order));
   }
   // ?existing=1: only look — the admin's invoice page asks before an invoice number is assigned
   if (req.query.existing) {
@@ -369,6 +397,43 @@ const generateInvoice = asyncHandler(async (req, res) => {
     throw new Error("No invoice has been made for this order yet");
   }
 
+  // (14 Dec 2026) Only ONE request may make this order's invoice. Two "Generate" clicks at the same moment (two tabs
+  // or two admins) used to both pass the check above and each take an IDT number; the second save overwrote the
+  // first, so one number was used up and never issued — a gap in the GST invoice series. Now the order is claimed in
+  // one database step before a number is taken; a claim older than a minute (a crash) may be taken over.
+  const claimed = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      invoiceDetails: null,
+      $or: [{ invoiceClaimedAt: null }, { invoiceClaimedAt: { $lt: new Date(Date.now() - INVOICE_CLAIM_MS) } }],
+    },
+    { $set: { invoiceClaimedAt: new Date() } },
+    { new: true, projection: { _id: 1 } },
+  );
+  if (!claimed) {
+    // the other request is making it: wait a moment for it (a page opened twice gets the same invoice, not an error)
+    for (let i = 0; i < INVOICE_WAIT_TRIES; i += 1) {
+      const now = await Order.findById(order._id);
+      if (now?.invoiceDetails) return res.json(liveInvoice(now));
+      if (i < INVOICE_WAIT_TRIES - 1) await new Promise((r) => setTimeout(r, invoiceWait.ms));
+    }
+    res.status(409);
+    throw new Error("This invoice is being made right now. Please wait a moment and try again.");
+  }
+  try {
+    return res.json(await makeInvoice(order));
+  } catch (err) {
+    await Order.updateOne({ _id: order._id }, { $unset: { invoiceClaimedAt: 1 } }).catch(() => {});
+    throw err;
+  }
+});
+
+const INVOICE_CLAIM_MS = 60_000;
+const INVOICE_WAIT_TRIES = 6;
+export const invoiceWait = { ms: 500 }; // (tests shorten it)
+
+// the invoice for an order this request has claimed (generateInvoice above): takes the next IDT number and saves it
+const makeInvoice = async (order) => {
   // Separate numbering series (IDT-YYYY-NNNNNN) from order.invoiceNumber
   // (VF-YYYY-NNNN), which is already assigned automatically at order
   // creation time and used elsewhere in the admin (e.g. the Shipping
@@ -449,11 +514,13 @@ const generateInvoice = asyncHandler(async (req, res) => {
     createdAt: order.createdAt,
   };
 
-  order.invoiceDetails = invoiceDetails;
-  await order.save();
-
-  res.json(invoiceDetails);
-});
+  // saved only while the order still has no invoice; the claim is let go in the same step (14 Dec 2026)
+  await Order.updateOne(
+    { _id: order._id, invoiceDetails: null },
+    { $set: { invoiceDetails }, $unset: { invoiceClaimedAt: 1 } },
+  );
+  return invoiceDetails;
+};
 
 // @desc    List every order that has a generated invoice — powers the
 // admin "Invoices" list page.
@@ -505,6 +572,8 @@ const emailInvoiceToCustomer = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("This order has no customer email on file");
   }
+  // (14 Dec 2026) the server-made PDF and the email show today's Paid/Unpaid/Refunded, not the state when it was made
+  const invoice = liveInvoice(order);
 
   // Two steps that can fail for different reasons — the admin is told which one (it used to be one message for
   // both, so nobody knew whether to fix Chrome on the server or the email settings).
@@ -521,7 +590,7 @@ const emailInvoiceToCustomer = asyncHandler(async (req, res) => {
     pdfBuffer = sent;
   }
   try {
-    pdfBuffer ||= await generateInvoicePdfBuffer(order.invoiceDetails);
+    pdfBuffer ||= await generateInvoicePdfBuffer(invoice);
   } catch (err) {
     console.error("❌ Invoice PDF failed (Chrome for invoice PDFs on the server):", err?.message || err);
     return res.status(500).json({
@@ -535,7 +604,7 @@ const emailInvoiceToCustomer = asyncHandler(async (req, res) => {
     await sendEmail({
       email: recipientEmail,
       status: "INVOICE",
-      invoice: order.invoiceDetails,
+      invoice,
       attachments: [
         {
           filename: `${order.invoiceDetails.invoiceNumber}.pdf`,
@@ -556,7 +625,8 @@ const emailInvoiceToCustomer = asyncHandler(async (req, res) => {
 // @route GET /api/incomebycity
 // @access Private/Admin
 const incomebycity = asyncHandler(async (req, res) => {
-  const orders = await Order.find({ isPaid: true, ...LIVE_ORDERS });
+  // (14 Dec 2026) ...EARNED: cancelled/refunded and returned orders used to stay in the income (isPaid is never cleared)
+  const orders = await Order.find({ isPaid: true, ...EARNED, ...LIVE_ORDERS });
 
   const totalIncome = orders.reduce((acc, order) => acc + order.totalPrice, 0);
   const formattedTotalIncome = `Rs.${totalIncome}`;
@@ -592,15 +662,18 @@ const getTransactions = asyncHandler(async (req, res) => {
     };
   }
 
+  paymentType = plainQuery(paymentType); // (14 Dec 2026) plain text only, see plainQuery
   if (paymentType) {
     query.paymentMethod = paymentType;
   }
 
   if (status) {
+    // (14 Dec 2026) Paid / Unpaid leave out cancelled and returned orders (...EARNED): a refunded order used to be
+    // listed as paid money, a cancelled cash-on-delivery one as money still to come
     if (status === "Paid") {
-      query.isPaid = true;
+      Object.assign(query, EARNED, { isPaid: true });
     } else if (status === "Unpaid") {
-      query.isPaid = false;
+      Object.assign(query, EARNED, { isPaid: false });
     } else if (status === "Delivered") {
       query.isDelivered = true;
     }
@@ -624,12 +697,15 @@ const safeEqualHex = (a, b) => {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
+// (14 Dec 2026) a checkout that ended without an order: its money was refunded, or the refund failed (done by hand)
+const ENDED_UNPLACED = ["REFUNDED", "FAILED"];
+
 // Shared by the verify endpoint and the webhook: confirms the payment with
 // Razorpay itself (not the browser), then creates the order exactly once.
 // If stock ran out while the customer was paying, the payment is refunded.
 const completeOnlineCheckout = async (pending, paymentId) => {
   if (pending.order) return Order.findById(pending.order);
-  if (pending.status === "REFUNDED") {
+  if (ENDED_UNPLACED.includes(pending.status)) { // (14 Dec 2026) also FAILED: a refund that failed (refundCheckout)
     const err = new Error(pending.failureReason || "Payment was refunded");
     err.status = 409;
     throw err;
@@ -671,7 +747,24 @@ const completeOnlineCheckout = async (pending, paymentId) => {
     throw err;
   }
 
+  // (14 Dec 2026) only the caller that claims this checkout places the order (or refunds); any other waits for it
+  const mine = await claimCheckout(pending._id);
+  if (!mine) {
+    const done = await outcomeOf(pending._id);
+    if (done) return done;
+    const err = new Error("Your payment is still being confirmed. Please wait a minute and check again, or look in My Orders.");
+    err.status = 503;
+    throw err;
+  }
+  pending = mine;
+
   try {
+    // (14 Dec 2026) a design changed or deleted while paying: no order, the money goes back (the refund below)
+    if (await designsChanged(pending.designs, pending.quote?.lines)) {
+      const err = new Error("Your design was changed or deleted while you were paying, so this order wasn't placed");
+      err.status = 409;
+      throw err;
+    }
     const order = await placeOrder({
       userId: pending.user,
       quote: pending.quote,
@@ -685,16 +778,74 @@ const completeOnlineCheckout = async (pending, paymentId) => {
   } catch (err) {
     if (err.status === 409) {
       // Out of stock after payment — give the money back.
-      await razorpay.payments
-        .refund(payment.id, { amount: pending.amountPaise })
-        .catch((e) => console.error("[razorpay] refund failed:", e?.error || e.message));
-      pending.status = "REFUNDED";
-      pending.failureReason = `${err.message}. Your payment has been refunded.`;
-      await pending.save();
-      err.message = pending.failureReason;
+      err.message = await refundCheckout(pending, payment.id, err.message);
+    } else {
+      // something else went wrong: the claim is let go, so the next try (Check again, or Razorpay's webhook) can place it
+      pending.status = "PENDING";
+      await pending.save().catch((e) => console.error("[razorpay] checkout claim not let go:", e.message));
     }
     throw err;
   }
+};
+
+// (14 Dec 2026) Gives a paid checkout's money back when its order can't be placed; returns what the customer is told.
+// A refund Razorpay refused (or that timed out) used to be logged only: the checkout was still marked REFUNDED, the
+// customer was told "Your payment has been refunded", nobody at the shop knew, and the checkout record is deleted
+// after 7 days. Now it is marked FAILED (later tries get the same answer, nothing is placed or refunded twice), the
+// customer is told the truth, and the shop is emailed with the payment to refund by hand.
+export const refundCheckout = async (pending, paymentId, reason, { gateway = razorpay, tellShop = tellShopCheckoutRefundFailed } = {}) => {
+  let refundError = null;
+  try {
+    await gateway.payments.refund(paymentId, { amount: pending.amountPaise });
+  } catch (e) {
+    refundError = String(e?.error?.description || e?.message || "Razorpay refused the refund").slice(0, 300);
+    console.error("[razorpay] refund failed:", e?.error || e?.message);
+  }
+  pending.status = refundError ? "FAILED" : "REFUNDED";
+  pending.failureReason = refundError
+    ? `${reason}. We couldn't refund your payment automatically, so we'll refund it to you within 2 working days.`
+    : `${reason}. Your payment has been refunded.`;
+  await pending.save();
+  if (refundError) {
+    await tellShop({
+      razorpayOrderId: pending.razorpayOrderId,
+      paymentId,
+      amount: pending.amountPaise / 100,
+      user: pending.user,
+      reason,
+      error: refundError,
+    });
+  }
+  return pending.failureReason;
+};
+
+// (14 Dec 2026) One caller at a time per checkout. The browser's verify and Razorpay's two webhooks (payment.captured,
+// order.paid) can arrive at the same moment. For the last piece in stock, one used to place the order while another
+// found no stock left and refunded the money — an order sent out with its payment given back. Now each caller first
+// claims the checkout in one database step; a claim left by a server that stopped mid-way is taken over after 2 minutes
+// (placing is safe to repeat: an order already made for the payment is returned, not made twice).
+const PLACING_STALE_MS = 2 * 60 * 1000;
+export const claimCheckout = (id) =>
+  PendingCheckout.findOneAndUpdate(
+    { _id: id, order: null, $or: [{ status: "PENDING" }, { status: "PLACING", updatedAt: { $lt: new Date(Date.now() - PLACING_STALE_MS) } }] },
+    { $set: { status: "PLACING" } },
+    { new: true },
+  );
+// Another caller holds the claim: wait for its outcome — the order, or the refund (a 409) — up to about 20 seconds.
+// null = that caller let go without an outcome (the payment can be confirmed again).
+export const outcomeOf = async (id, { tries = 40, waitMs = 500 } = {}) => {
+  for (let i = 0; i < tries; i++) {
+    const p = await PendingCheckout.findById(id);
+    if (p?.order) return Order.findById(p.order);
+    if (ENDED_UNPLACED.includes(p?.status)) {
+      const err = new Error(p.failureReason || "Payment was refunded");
+      err.status = 409;
+      throw err;
+    }
+    if (!p || p.status === "PENDING") return null;
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return null;
 };
 
 // @desc   Start an online payment: price on the server, remember it, create the Razorpay order
@@ -722,6 +873,7 @@ const createRazorpayOrder = asyncHandler(async (req, res) => {
     source: quote.source,
     quote,
     amountPaise,
+    designs: await designFingerprints(quote.lines), // checked again when the payment comes back (14 Dec 2026)
   });
 
   res.json({
@@ -987,6 +1139,11 @@ const getOrderStatusCounts = asyncHandler(async (req, res) => {
 // @access Private/Admin
 const createBillingInvoice = asyncHandler(async (req, res) => {
   const { logo, from, to, date, items, notes, signature } = req.body;
+  // (14 Dec 2026) no items (or not a list) used to crash here with a 500
+  if (!Array.isArray(items) || !items.length) {
+    res.status(400);
+    throw new Error("Add at least one item to the invoice");
+  }
 
   const normalizedItems = items.map((item) => ({
     description: item.description,
@@ -1056,6 +1213,7 @@ const getIncomeByPincode = asyncHandler(async (req, res) => {
       $match: {
         "shippingAddress.pin": { $ne: null },
         isPaid: true,
+        ...EARNED, // (14 Dec 2026) cancelled/refunded and returned orders are not income
         ...LIVE_ORDERS,
       },
     },

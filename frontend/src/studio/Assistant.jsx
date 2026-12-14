@@ -51,6 +51,8 @@ function BacksGrid({ backs, fabric, off, onPick }) {
 }
 
 const PICTURE_HINT = "Usually 20–40 seconds. You can look around the room meanwhile.";
+let jobSeq = 0; // (14 Dec 2026) numbers each request's "still working" marker (run)
+const PAGE_RUN = Date.now().toString(36); // (… and this page load: a marker kept from before a reload is never "mine")
 // the acts that take a while (an AI or the server): the chat waits for them with a wait card
 const SLOW = ["generate", "slogans", "edit", "improve", "drawPlan", "photoPlace", "photoUnderstand", "photoMake", "photosMake", "smart", "assist", "help", "ideas", "trendSheet"];
 // What the wait card says for an AI job: { label, expect (usual seconds), hint }
@@ -184,10 +186,15 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // kept in this browser until they are sent: every change to the waiting photos is saved (none waiting: dropped)
+  // (14 Dec 2026) while photos are being sent the box is empty, but the kept copy stays until they arrived: it used to
+  // be dropped the moment Send was pressed, so a slow upload cut off by a reload lost the photo ("photo not sent")
+  const photoSending = useRef(false);
+  const waitingNow = useRef(0); // how many photos wait in the box now (a photo picked during a send is not dropped)
   useEffect(() => {
+    waitingNow.current = attached.length;
     if (!roomKey || !photosBack.current) return;
     if (!attached.length) {
-      dropFile(photoKey).catch(() => {});
+      if (!photoSending.current) dropFile(photoKey).catch(() => {});
       return;
     }
     Promise.all(attached.map((p) => p.file.arrayBuffer().then((buf) => ({ buf, type: p.file.type, name: p.file.name, w: p.w, h: p.h }))))
@@ -357,6 +364,10 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
     setThinking(wait);
     onWorking?.(true);
     // say(msgs): the page may show messages while the request still runs (the brain's reply before the sheet is drawn)
+    // (14 Dec 2026) each request's own marker is tagged: a stopped request that finished later used to remove the marker
+    // of the request running now (so a reload then showed no "cut off — Try again"), and its say() used that marker
+    const tag = `${PAGE_RUN}-${++jobSeq}`;
+    const mine = (x) => x.pending && x.job === tag;
     const me = {
       act,
       wait,
@@ -364,7 +375,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
       voice,
       say: (msgs) => {
         setMessages((m) => {
-          const i = m.findIndex((x) => x.pending);
+          const i = m.findIndex(mine);
           return i < 0 ? [...m, ...msgs] : [...m.slice(0, i), ...msgs, ...m.slice(i)];
         });
         if (me.voice && !me.stopped) readOut(msgs);
@@ -372,7 +383,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
     };
     job.current = me;
     // a marker kept with the chat: after a reload mid-request it becomes "cut off — Try again"
-    setMessages((m) => [...m, { pending: act, wait }]);
+    setMessages((m) => [...m, { pending: act, wait, job: tag }]);
     // the page may say what it is doing now (a chat request that turned into drawing two pictures)
     Promise.resolve()
       .then(() => onAct(act, (now) => !me.stopped && setThinking(now), me))
@@ -383,7 +394,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
           // Stopped, but a picture finished anyway: it was already counted, so it is offered (not put on the tee)
           const pics = made.filter((x) => x.designs || x.sheet); // (a concept sheet too: it was counted)
           setMessages((m) => {
-            const rest = m.filter((x) => !x.pending);
+            const rest = m.filter((x) => !mine(x)); // (only its own marker: another request may be running now)
             return pics.length ? [...rest, { from: "bot", text: pics.some((x) => x.sheet) ? "The concepts you stopped finished anyway, so they’re here if you want them." : "The picture you stopped finished anyway, so it’s here if you want it. Nothing was added to your tee." }, ...pics.map((x) => ({ ...x, again: null }))] : rest;
           });
           return;
@@ -567,6 +578,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
     if (!ready || thinking || working) return;
     const { local } = ready;
     const id = `p${Date.now()}`;
+    photoSending.current = true; // (14 Dec 2026: the kept copy stays until it is sent)
     setAttached([]);
     setDraft("");
     setMessages((m) => [...m.map((x) => (x.chips || x.retry ? { ...x, done: true } : x)), { from: "me", photo: { url: local, w: ready.w, h: ready.h }, text: words, sending: id }]);
@@ -578,6 +590,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
     } catch {
       out = [];
     }
+    photoSending.current = false;
     setThinking(false);
     onWorking?.(false);
     const sent = out.find((x) => x.photoSent)?.photoSent;
@@ -588,7 +601,8 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
     ]);
     if (sent) setTimeout(() => URL.revokeObjectURL(local), 5000);
     // (only once it is sent: a send cut off by a reload brings the photo back to the box)
-    if (sent && roomKey) dropFile(photoKey);
+    // (14 Dec 2026: and not when other photos were picked meanwhile — those are the kept ones now)
+    if (sent && roomKey && !waitingNow.current) dropFile(photoKey).catch(() => {});
     // words came with the photo: it is read with them now (no menu to pick from)
     const next = out.find((x) => x.next)?.next;
     if (sent && next) run(next, waitFor(next));
@@ -598,6 +612,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
   const sendPhotos = async (list, words) => {
     if (!list?.length || thinking) return;
     const id = `p${Date.now()}`;
+    photoSending.current = true; // (14 Dec 2026, as sendPhoto: kept until they are sent)
     setAttached([]);
     setDraft("");
     const shown = list.map((r) => ({ url: r.local, w: r.w, h: r.h }));
@@ -610,6 +625,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
     } catch {
       out = [];
     }
+    photoSending.current = false;
     setThinking(false);
     onWorking?.(false);
     const sent = out.find((x) => x.photosSent)?.photosSent || [];
@@ -619,6 +635,7 @@ export default function Assistant({ messages, setMessages, state, setState, ctx,
       ...(out.length ? out.filter((x) => !x.photosSent && !x.next) : [{ from: "bot", text: "The photos didn’t send. Check the internet connection, then tap 📎 and try again." }]),
     ]);
     if (sent.length) setTimeout(() => list.forEach((r) => URL.revokeObjectURL(r.local)), 5000);
+    if (sent.length && roomKey && !waitingNow.current) dropFile(photoKey).catch(() => {}); // (14 Dec 2026)
     const next = out.find((x) => x.next)?.next;
     if (sent.length && next) run(next, waitFor(next));
   };

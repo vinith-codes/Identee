@@ -10,7 +10,9 @@ import {
   getPendingWithdrawals,
   approveWithdrawal,
 } from "../controllers/transactionController.js";
-import { protect, adminOrSeller, isDelivery } from "../middleware/authMiddleware.js";
+import { protect, admin, isDelivery } from "../middleware/authMiddleware.js";
+// (14 Dec 2026) the admin side is ADMIN only (was admin or seller): it lists customers' names and moves the delivery
+// people's money. The owner: sellers see only their own products.
 // Delivery Person Routes
 router.route("/delivery/deposit").post(protect, isDelivery, requestDeposit);
 
@@ -23,23 +25,23 @@ router
   .get(protect, isDelivery, getMyTransactions);
 
 // Admin Routes
-router.route("/admin/pending-deposits").get(protect, adminOrSeller, getPendingDeposits);
+router.route("/admin/pending-deposits").get(protect, admin, getPendingDeposits);
 
 router
   .route("/admin/confirm-deposit/:orderId/:transactionId")
-  .put(protect, adminOrSeller, confirmDeposit);
+  .put(protect, admin, confirmDeposit);
 
 
 router
   .route("/admin/pending-withdrawals")
-  .get(protect, adminOrSeller, getPendingWithdrawals);
+  .get(protect, admin, getPendingWithdrawals);
 
 
 router
   .route("/admin/approve-withdraw/:orderId/:transactionId")
-  .put(protect, adminOrSeller, approveWithdrawal);
+  .put(protect, admin, approveWithdrawal);
 router
   .route("/admin/reject-withdraw/:orderId/:transactionId")
-  .put(protect, adminOrSeller, rejectWithdrawal);
+  .put(protect, admin, rejectWithdrawal);
 
 export default router;

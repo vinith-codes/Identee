@@ -63,14 +63,19 @@ export default function StudioPage() {
 
   const open = (garment, colourSlug, { design = null, keep = null } = {}) => {
     if (!webgl) return setError("This browser can't show the 3D tee. Open the Studio in Chrome or Edge on a laptop.");
-    setRoom({ garment, colourSlug, design, draft: keep });
+    // (14 Dec 2026) a saved tee opened from its card comes back with the changes kept when it was left unsaved
+    // (the /admin/studio/:id way already did this)
+    const kept = design ? keep || readDraft() : keep;
+    setRoom({ garment, colourSlug, design, draft: design && kept?.designId !== design._id ? null : kept });
     if (design) navigate(`/admin/studio/${design._id}`, { replace: true });
     else if (id) navigate("/admin/studio", { replace: true });
   };
-  const leave = (design) => {
+  // (14 Dec 2026) keepDraft: the admin left with changes not saved (the room asked first) — the kept copy used to be
+  // wiped here, losing them; it stays now, so opening the tee again brings them back
+  const leave = (design, { keepDraft = false } = {}) => {
     setRoom(null);
     if (design) {
-      clearDraft();
+      if (!keepDraft) clearDraft();
       setDesigns((cur) => (cur.some((d) => d._id === design._id) ? cur.map((d) => (d._id === design._id ? design : d)) : [design, ...cur]));
     }
     navigate("/admin/studio", { replace: true });
@@ -80,7 +85,12 @@ export default function StudioPage() {
     setBusyId(design._id);
     try {
       if (action === "delete") {
-        if (!window.confirm(`Delete “${design.name}”? This can't be undone.`)) return;
+        // (14 Dec 2026) a tee that was in the shop is kept on record (orders and customers' copies made from it)
+        const wasLive = Boolean(design.publishedAt);
+        const question = wasLive
+          ? `Remove “${design.name}”? It was in the shop, so it goes from the Studio and the shop, but its record is kept for the orders and customers' copies made from it.`
+          : `Delete “${design.name}”? This can't be undone.`;
+        if (!window.confirm(question)) return;
         await studioService.removeDesign(design._id);
         setDesigns((cur) => cur.filter((d) => d._id !== design._id));
       } else {

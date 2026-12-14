@@ -7,15 +7,17 @@ import Order, { LIVE_ORDERS } from "../models/orderModel.js";
 import PrintSheetDay from "../models/printSheetDayModel.js";
 import User from "../models/userModel.js";
 import { customizationLine } from "../services/checkoutService.js";
-import { uploadFile, deleteStoredFile } from "../utils/imageStorage.js";
+import { uploadFile, deleteStoredFile, isLocalUploadPath } from "../utils/imageStorage.js";
 import { fromAddress, isEmail, mailer } from "../utils/mailer.js";
 import { siteAddress } from "../utils/siteAddress.js";
 import { publicBase } from "./printFileController.js";
 import { rememberPictures } from "./myPictureController.js";
-import { readyPictures } from "../utils/shopRules.js";
+import { readyPictures, readyPrintCopies } from "../utils/shopRules.js";
 import { WALL_LOCKED, lockedView } from "../services/wall.js";
 import { tellCart } from "../services/wallSales.js";
 import WallPost from "../models/wallPostModel.js";
+import ReadyDesign from "../models/readyDesignModel.js";
+import Product from "../models/productModel.js";
 import { positionsForGarment, catalogForGarment, overlappingPairs, maxPrintBySize, CATALOG_BY_KEY, SIZES, SIZE_GROUPS } from "../data/printPositions.js";
 import { MAX_SPOTS, SPOT_SIDES, isSpotKey, overlapPair, panelKind, spotLabel, spotPosition, spotProblem } from "../data/panelModel.js";
 
@@ -28,12 +30,14 @@ const HEX = /^#[0-9a-f]{3,8}$/i;
 
 // Image sources must be files we host: our Cloudinary account or a legacy
 // local upload path — never an arbitrary external URL.
-const isOurImage = (src) => {
+// (14 Dec 2026) and never "/uploads/../…": that passed the old check, so a design could store a src pointing at any
+// path on the server, which the print job then fetched (utils/imageStorage.js isLocalUploadPath)
+export const isOurImage = (src) => {
   const s = String(src || "");
   const cloud = process.env.CLOUDINARY_NAME?.trim();
-  return (
+  return Boolean(
     (cloud && s.startsWith(`https://res.cloudinary.com/${cloud}/`)) ||
-    /^\/?uploads\/[\w\-./]+$/.test(s)
+    isLocalUploadPath(s)
   );
 };
 
@@ -159,13 +163,29 @@ export async function storeMockups(mockups) {
   return Object.keys(out).length ? out : null;
 }
 
-// Delete mockup files no other design still points at (duplicates share them).
+// Is a mockup picture still used by anything other than design `exceptId`?
+// (14 Dec 2026) Mockup pictures are shared: a customer's copy of a Shop your IDENTEE tee points at the shop tee's own
+// pictures, and the same files are on the shop's product cards, Wall posts and orders' thumbnails. This used to look
+// at other designs only, so a customer re-saving or deleting their copy of a shop tee deleted the shop tee's pictures.
+export async function mockupInUse(url, exceptId) {
+  const sides = (prefix) => MOCKUP_VIEWS.map((v) => ({ [`${prefix}${v}`]: url }));
+  const uses = await Promise.all([
+    Customization.exists({ _id: { $ne: exceptId }, $or: sides("mockups.") }),
+    ReadyDesign.exists({ $or: [...sides("mockups."), ...sides("colours.mockups.")] }),
+    Product.exists({ images: url }),
+    WallPost.exists({ $or: [{ image: url }, ...sides("mockups.")] }),
+    Order.exists({ "orderItems.image": url }),
+  ]);
+  return uses.some(Boolean);
+}
+
+// Delete mockup files nothing else still points at (duplicates and shop-tee copies share them). If a check fails,
+// nothing is deleted.
 async function dropMockups(mockups, exceptId) {
   for (const view of MOCKUP_VIEWS) {
     const url = mockups?.[view];
     if (!url) continue;
-    const shared = await Customization.exists({ _id: { $ne: exceptId }, $or: MOCKUP_VIEWS.map((v) => ({ [`mockups.${v}`]: url })) });
-    if (!shared) await deleteStoredFile(url);
+    if (!(await mockupInUse(url, exceptId))) await deleteStoredFile(url);
   }
 }
 
@@ -313,11 +333,30 @@ async function ownDesign(req) {
   return doc;
 }
 
+// (14 Dec 2026) A picture's print copy (`printSrc`: the copy the print team gets) is only ever made on the IDENTEE side
+// (the Studio's Sharpen, Prepare for print). A customer's save may keep one only when it is already known for that same
+// picture: on this design as saved before, or on the shop tee it is a copy of. Any other is dropped — a customer could
+// otherwise show a free art-library picture on the tee, have their own upload printed, and skip the picture price.
+export async function keepKnownPrintCopies(elements, { before = [], fromReady = null } = {}) {
+  const known = new Set();
+  const add = (list) => (list || []).forEach((e) => e?.printSrc && e.src && known.add(`${e.src}\n${e.printSrc}`));
+  add(before);
+  if (fromReady) add(await readyPrintCopies(fromReady));
+  for (const el of elements || []) {
+    if (el.printSrc && !known.has(`${el.src}\n${el.printSrc}`)) {
+      delete el.printSrc;
+      delete el.printW;
+    }
+  }
+  return elements;
+}
+
 // POST /api/customizations  (login required)
 // Body: { garmentType, color, size, elements, name?, mockups?: { front, back, left, right } (data URLs) }
 export const createCustomization = async (req, res) => {
   try {
     const fields = await cleanDesign(req.body);
+    await keepKnownPrintCopies(fields.elements); // a new design has no print copies of its own yet
     const mockups = await storeMockups(req.body.mockups);
     const customization = await Customization.create({ ...fields, user: req.user._id, ...(mockups ? { mockups } : {}) });
     res.status(201).json(customization);
@@ -337,6 +376,7 @@ export const updateCustomization = async (req, res) => {
       return res.status(409).json({ message: "This design has been ordered, so it can't change. Save it as a new design instead.", locked: true });
     }
     const fields = await cleanDesign(req.body);
+    await keepKnownPrintCopies(fields.elements, { before: doc.elements, fromReady: doc.fromReady });
     const mockups = await storeMockups(req.body.mockups);
     const old = doc.mockups?.toObject ? doc.mockups.toObject() : doc.mockups;
     Object.assign(doc, fields);
@@ -521,7 +561,8 @@ export const getCustomizationById = async (req, res) => {
 // Cart in the same shape GET /api/users/cart returns.
 async function cartOf(userId) {
   const user = await User.findById(userId)
-    .populate("cartItems.product", "brandname images price")
+    // (14 Dec 2026) with stock per size, as GET /api/users/cart now sends (the cart page's + cap needs it)
+    .populate("cartItems.product", "brandname images price productdetails.stockBySize")
     .populate("cartItems.customization", "name garmentType color size mockups orderedAt players fromReady fromWall");
   return user.cartItems;
 }

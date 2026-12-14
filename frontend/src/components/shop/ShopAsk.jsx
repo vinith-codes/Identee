@@ -4,7 +4,7 @@
 // here, across every collection. The wish is read by rules (utils/shopWish.js): instant, free, no sign-in.
 // The wish lives in the address (?ask=...), so Back from a tee returns to the same answers.
 // When nothing fits, the customer is pointed to Create your IDENTEE to make it themselves.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import shopService from "../../services/shopService";
 import ProductCard from "./ProductCard";
@@ -49,13 +49,33 @@ export default function ShopAsk({ facets }) {
   const [draft, setDraft] = useState({ of: ask, value: ask });
   const value = draft.of === ask ? draft.value : ask; // Back / Forward changed the wish: the box follows it
   const [found, setFound] = useState({ key: "", items: [], total: 0, note: "", said: [], vague: false, failed: false });
+  const [retry, setRetry] = useState(0); // "Try again" after a failed look-up
+  const inputRef = useRef(null);
+
+  // (14 Dec 2026) the menu's search icon comes here as /ready-made#ask: the box gets the cursor
+  useEffect(() => {
+    if (location.hash === "#ask") inputRef.current?.focus();
+  }, [location.hash, location.key]);
 
   useEffect(() => {
-    if (!ask || !facets) return undefined;
+    if (!ask) return undefined;
     let alive = true;
-    const wish = parseWish(ask, facets);
-    const tries = wishTries(wish);
     (async () => {
+      // (14 Dec 2026) The shop's colours/styles (facets) come from the page; when that first load failed they never
+      // arrived and this waited for ever on "Looking…" with Find switched off. It now fetches them itself, and a
+      // failure shows "Couldn't look that up" with Try again.
+      let known = facets;
+      if (!known) {
+        try {
+          known = (await shopService.listProducts({ limit: 1 })).facets || {};
+        } catch {
+          if (alive) setFound({ key: ask, items: [], total: 0, note: "", said: [], vague: false, failed: true });
+          return;
+        }
+        if (!alive) return;
+      }
+      const wish = parseWish(ask, known);
+      const tries = wishTries(wish);
       const answer = { key: ask, items: [], total: 0, note: "", said: wish.said, vague: !tries.length, failed: false };
       try {
         for (const t of tries) {
@@ -73,7 +93,12 @@ export default function ShopAsk({ facets }) {
     return () => {
       alive = false;
     };
-  }, [ask, facets]);
+  }, [ask, facets, retry]);
+
+  const tryAgain = () => {
+    setFound((f) => ({ ...f, key: "" })); // shows "Looking…" again
+    setRetry((n) => n + 1);
+  };
 
   const cards = useMemo(() => pairMenWomen(found.items), [found.items]);
   const examples = useMemo(() => wishExamples(facets || {}), [facets]);
@@ -103,6 +128,7 @@ export default function ShopAsk({ facets }) {
         }}
       >
         <input
+          ref={inputRef}
           type="search"
           value={value}
           maxLength={120}
@@ -150,7 +176,10 @@ export default function ShopAsk({ facets }) {
           )}
           {found.failed ? (
             <p className="sh-error" style={{ margin: 0 }}>
-              Couldn’t look that up just now. Please try again.
+              Couldn’t look that up just now.{" "}
+              <button type="button" className="sh-clear" onClick={tryAgain}>
+                Try again
+              </button>
             </p>
           ) : found.vague ? (
             <p className="sh-ask-note">Tell us a little more: a colour, a style, a theme or a price. For example “black oversized tee under ₹500”.</p>

@@ -11,7 +11,7 @@
 // A text that can't be made of shapes (a letter the font doesn't have, such as Tamil or an emoji; a font that isn't one
 // of ours; a see-through text) goes in as pixels with the pictures, so the print is still right, and is named for the
 // print team.
-import { PDFDocument, PDFName, PDFRawStream, PDFString, LineJoinStyle, appendBezierCurve, clipEvenOdd, closePath, concatTransformationMatrix, drawObject, endPath, lineTo, moveTo, popGraphicsState, pushGraphicsState, rgb, setLineJoin } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRawStream, PDFString, LineJoinStyle, appendBezierCurve, clipEvenOdd, closePath, concatTransformationMatrix, drawObject, endPath, lineTo, moveTo, popGraphicsState, pushGraphicsState, rgb, setGraphicsState, setLineJoin } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { AreaRenderer, buildNodes } from "./konvaRender";
 import { FONTS, fontsCssUrl, hasTamil } from "./fonts";
@@ -244,7 +244,11 @@ function picturePlace(el, r, W, H) {
 
 const EDGE_CHUNK = 5000; // operators per pushOperators call (well under any browser's argument limit)
 
-function drawPicture(pdf, page, pic, place, H, colourSpace = "DeviceRGB") {
+// (14 Dec 2026) how see-through a picture is drawn: the element's opacity (the admin's Studio, 25 Oct 2026), kept the
+// same way the canvas keeps it (buildNodes: 5 % to 100 %). 1 = solid.
+export const pictureAlpha = (opacity) => (opacity == null || !(opacity < 1) ? 1 : Math.max(0.05, Math.min(1, opacity)));
+
+export function drawPicture(pdf, page, pic, place, H, colourSpace = "DeviceRGB", opacity = 1) {
   const dict = pdf.context.obj({
     Type: "XObject",
     Subtype: "Image",
@@ -258,8 +262,12 @@ function drawPicture(pdf, page, pic, place, H, colourSpace = "DeviceRGB") {
   });
   const name = page.node.newXObject("Im", pdf.context.register(PDFRawStream.of(dict, pic.flate)));
   const [a, b, c, d, e, f] = place.m;
+  page.pushOperators(pushGraphicsState());
+  // (14 Dec 2026) a faded picture (opacity under 100 %) went into the .ai solid: it printed far stronger than the shop
+  // mockup, the customer's preview, the PNG and the day sheets. Now the .ai fades it by the same amount.
+  const alpha = pictureAlpha(opacity);
+  if (alpha < 1) page.pushOperators(setGraphicsState(page.node.newExtGState("GS", pdf.context.obj({ Type: "ExtGState", ca: alpha, CA: alpha }))));
   page.pushOperators(
-    pushGraphicsState(),
     concatTransformationMatrix(1, 0, 0, -1, 0, H), // the layer's y runs down
     concatTransformationMatrix(a, b, c, d, e, f), // the node's box on the layer
     concatTransformationMatrix(place.nw / pic.width, 0, 0, place.nh / pic.height, 0, 0), // picture pixels in the box
@@ -356,7 +364,7 @@ export async function buildVectorPdf(elements, W, H, title = "IDENTEE print", { 
   for (const el of sorted) {
     if (prepared(el)) {
       await flush();
-      drawPicture(pdf, page, pictures.get(String(el.id)), places.get(el), H, srgb);
+      drawPicture(pdf, page, pictures.get(String(el.id)), places.get(el), H, srgb, el.opacity);
       continue;
     }
     const made = shapes.get(el);

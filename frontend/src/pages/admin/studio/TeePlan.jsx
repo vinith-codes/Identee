@@ -65,17 +65,27 @@ export default function TeePlan({ setup, garment, colour, positions, size, onCol
           .finally(() => setRun((r) => (r ? { ...r, done: r.done + 1 } : r)));
       }),
     );
+    // (14 Dec 2026) a part whose area overlaps a print already on the tee is not placed (onAdd answers false);
+    // it used to be refused with a message the next placement's message covered at once, so a paid picture
+    // seemed lost. Now the summary names it — it waits in the AI pictures tab.
+    const notPlaced = [];
+    let placed = 0;
     for (const m of made) {
       if (!m) continue;
       const result = asResult(m.p, m.pic);
       onResult(result);
-      onAdd(result, m.p.area);
+      if (onAdd(result, m.p.area) === false) notPlaced.push(`${m.p.kind} on ${areaLabel(m.p.area)}`);
+      else placed += 1;
     }
-    for (const p of order.filter((x) => x.kind === "words")) onAddWords(p, p.area);
+    for (const p of order.filter((x) => x.kind === "words")) if (onAddWords(p, p.area) === false) notPlaced.push(`the words on ${areaLabel(p.area)}`);
     setRun(null);
     window.dispatchEvent(new Event("identee:my-pictures"));
     if (failed.length) setError(`${failed.length} picture${failed.length === 1 ? "" : "s"} didn’t come back — ${failed[0]}`);
-    say(`${made.filter(Boolean).length} picture${made.filter(Boolean).length === 1 ? "" : "s"} on the tee. Move, resize or change anything — it's yours now.`);
+    say(
+      notPlaced.length
+        ? `${placed} picture${placed === 1 ? "" : "s"} on the tee. Not placed (the area overlaps another print): ${notPlaced.join(", ")} — the pictures wait in the AI pictures list.`
+        : `${placed} picture${placed === 1 ? "" : "s"} on the tee. Move, resize or change anything — it's yours now.`,
+    );
   };
 
   return (

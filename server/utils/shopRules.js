@@ -55,6 +55,21 @@ async function ownPictures(fromReady) {
   return own;
 }
 
+// (14 Dec 2026) What a customer's copy of a shop tee costs before any picture they add: the admin's own price for that
+// tee (Manage the shop / the Studio, `priceInr`) when one is set, else the garment's price — the same rule as the shop
+// page (readyDesignController priceOf). Checkout used to charge the garment's price always, so a tee shown at ₹799
+// was sold for ₹699, and one on sale at ₹599 was charged ₹699.
+export async function shopTeeBasePrice(fromReady, garment) {
+  const ready = fromReady ? await ReadyDesign.findById(fromReady).select("priceInr").lean() : null;
+  return ready?.priceInr > 0 ? ready.priceInr : garment?.basePrice || 0;
+}
+
+// a shop tee's pictures with their print copies [{ src, printSrc }] (14 Dec 2026: what a customer's copy may keep)
+export async function readyPrintCopies(fromReady) {
+  if (!fromReady) return [];
+  return (await ReadyDesign.findById(fromReady).select("elements.src elements.printSrc").lean())?.elements || [];
+}
+
 // the picture add-on for a customer's copy of a shop tee: only a picture that isn't one of the shop tee's own
 export async function shopTeeAddOn(customization) {
   const own = await ownPictures(customization.fromReady);

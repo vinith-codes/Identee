@@ -14,6 +14,7 @@ import Product from "../models/productModel.js";
 import Order from "../models/orderModel.js";
 import Category from "../models/categoryModel.js";
 import { assertCanManage, assertCanManageGroup, manageableFilter } from "../utils/productAccess.js";
+import { mergeStockEdit, restockUpdate } from "../utils/fbStockEdit.js";
 
 const LOW_STOCK = 3; // a size with this many or fewer is "low"
 const MAX_PHOTOS = 8;
@@ -26,6 +27,15 @@ const num = (v) => {
   return Number.isFinite(n) ? n : NaN;
 };
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// (14 Dec 2026) the owner's rule: never delete a tee that is live in the shop, and a Studio tee is changed only in the
+// Studio. Why a product can't be deleted, or "" when it can.
+const STUDIO_TEE = "This tee is made in the Studio — change, unpublish or delete it there.";
+export const deleteRefusal = (docs) => {
+  if (docs.some((d) => d.readyDesign)) return STUDIO_TEE;
+  if (docs.some((d) => !d.isHidden)) return "This product is live in the shop. Hide it first — a live tee is never deleted.";
+  return "";
+};
 
 // style -> category name, from Admin → Storefront → Categories
 const categoryLookup = async () => {
@@ -246,7 +256,11 @@ const readPayload = (req, categoryOf) => {
     if (!Number.isFinite(oldPrice) || oldPrice < price) oldPrice = price; // no MRP = no discount
     const discount = oldPrice > price ? Math.round(((oldPrice - price) / oldPrice) * 100) : 0;
 
-    return { _id: c._id && mongoose.isValidObjectId(c._id) ? String(c._id) : null, color, images, sizes, stockBySize, price, oldPrice, discount };
+    // (14 Dec 2026) the stock the wizard saw when it opened, so saveGroup applies only the admin's change on top of
+    // today's stock (see mergeStockEdit); null for a new colour or an older page
+    const stockBefore = c.stockBefore && typeof c.stockBefore === "object" ? c.stockBefore : null;
+
+    return { _id: c._id && mongoose.isValidObjectId(c._id) ? String(c._id) : null, color, images, sizes, stockBySize, stockBefore, price, oldPrice, discount };
   });
 
   const sh = d.shipping || {};
@@ -335,6 +349,8 @@ export const saveGroup = asyncHandler(async (req, res) => {
   const existing = await Product.find({ productGroupId: groupId, retired: { $ne: true } });
   if (!existing.length) throw bad("Product not found", 404);
   await assertCanManageGroup(req.user, groupId);
+  // (14 Dec 2026) a Studio tee's product could be rewritten here while its design stayed as it was in the Studio
+  if (existing.some((d) => d.readyDesign)) throw bad(STUDIO_TEE, 409);
   const p = readPayload(req, await categoryLookup());
 
   const byId = new Map(existing.map((d) => [String(d._id), d]));
@@ -344,7 +360,9 @@ export const saveGroup = asyncHandler(async (req, res) => {
     const doc = c._id && byId.get(c._id);
     if (doc) {
       keep.add(c._id);
-      const fields = colourDoc(p, c);
+      // (14 Dec 2026) saving (even just a new name) used to write back every colour's stock as the wizard had loaded
+      // it, undoing sales made meanwhile (oversell). Now a size keeps today's stock plus only the admin's change.
+      const fields = colourDoc(p, { ...c, stockBySize: mergeStockEdit(doc.productdetails?.stockBySize, c.stockBySize, c.stockBefore) });
       if (!fields.sizeChart) delete fields.sizeChart;
       doc.set({ ...fields, productdetails: { ...doc.productdetails.toObject(), ...fields.productdetails } });
       doc.isHidden = p.hidden;
@@ -393,26 +411,47 @@ export const setColourStock = asyncHandler(async (req, res) => {
   const doc = await Product.findById(req.params.id);
   if (!doc) throw bad("Product not found", 404);
   assertCanManage(req.user, doc);
-  const wanted = req.body.stockBySize || {};
-  doc.productdetails.stockBySize = doc.productdetails.sizes.map((size) => {
-    const cur = doc.productdetails.stockBySize.find((s) => s.size === size)?.stock ?? 0;
-    const v = wanted[size];
-    const n = v === undefined ? cur : Math.floor(Number(v));
-    if (!Number.isFinite(n) || n < 0 || n > 100000) throw bad(`Stock for ${size} must be 0 or more`);
-    return { size, stock: n };
-  });
-  doc.markModified("productdetails.stockBySize");
-  await doc.save();
-  res.json({ _id: doc._id, stockBySize: doc.productdetails.stockBySize });
+  const wanted = req.body.stockBySize && typeof req.body.stockBySize === "object" ? req.body.stockBySize : {};
+  // (14 Dec 2026) this used to write back every size as the page had loaded it, so a sale made while Restock was open
+  // was undone (M back to 5 while 3 were left → oversold). Now only the sizes the admin changed are touched, as an
+  // $inc of the change (to − from) in one update — atomic with checkout's own $inc. An older page that sends plain
+  // numbers still sets them as typed.
+  const { inc, set, arrayFilters, missing } = restockUpdate(doc.productdetails.sizes, doc.productdetails.stockBySize, wanted);
+  if (arrayFilters.length) {
+    const update = {};
+    if (Object.keys(inc).length) update.$inc = inc;
+    if (Object.keys(set).length) update.$set = set;
+    await Product.updateOne({ _id: doc._id }, update, { arrayFilters });
+    // lowering a size while it was being bought can't leave it below 0
+    await Product.updateOne(
+      { _id: doc._id, "productdetails.stockBySize.stock": { $lt: 0 } },
+      { $set: { "productdetails.stockBySize.$[neg].stock": 0 } },
+      { arrayFilters: [{ "neg.stock": { $lt: 0 } }] },
+    );
+  }
+  if (Object.keys(missing).length) {
+    // an old product whose stock list lacks a size it is sold in: add it as typed
+    await Product.updateOne(
+      { _id: doc._id },
+      { $push: { "productdetails.stockBySize": { $each: Object.entries(missing).map(([size, stock]) => ({ size, stock })) } } },
+    );
+  }
+  const fresh = await Product.findById(doc._id).select("productdetails.stockBySize").lean();
+  res.json({ _id: doc._id, stockBySize: fresh?.productdetails?.stockBySize || [] });
 });
 
 // @desc  Delete a product that was never ordered (otherwise hide it)
 // @route DELETE /api/products/admin/groups/:groupId
 export const deleteGroup = asyncHandler(async (req, res) => {
   const { groupId } = req.params;
-  const docs = await Product.find({ productGroupId: groupId }).select("_id");
+  const docs = await Product.find({ productGroupId: groupId }).select("_id isHidden readyDesign");
   if (!docs.length) throw bad("Product not found", 404);
   await assertCanManageGroup(req.user, groupId);
+  // (14 Dec 2026) a product live in the shop (never ordered) was deleted for good, against the owner's rule never to
+  // delete live tees, and a Studio tee's product could be deleted while its design stayed "published". Now only a
+  // hidden, non-Studio product can be deleted.
+  const refusal = deleteRefusal(docs);
+  if (refusal) throw bad(refusal, 409);
   if (await Order.exists({ "orderItems.product": { $in: docs.map((d) => d._id) } })) {
     throw bad("This product has been ordered, so it can't be deleted — hide it from the shop instead.", 409);
   }

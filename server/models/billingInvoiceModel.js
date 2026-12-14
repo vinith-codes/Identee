@@ -59,18 +59,23 @@ const billingInvoiceSchema = mongoose.Schema(
 );
 
 // ── Auto-generate invoice number before saving ─────────────────────────────
-billingInvoiceSchema.pre("save", async function (next) {
+// (14 Dec 2026) Two fixes:
+// - no `next`: this Mongoose version passes the save options, not a callback, so `next()` threw "next is not a
+//   function" and a billing invoice could never be saved (the same bug settingModel.js describes);
+// - its own counter and prefix: it used the `invoice-<year>` counter of the formal IDT-YYYY-NNNNNN order invoices
+//   (orderControler.js), so every billing invoice would have used up an IDT number — a gap in the GST invoice series
+//   — and its VF-YYYY-NNNN looked like an order number.
+billingInvoiceSchema.pre("save", async function () {
   if (this.isNew && !this.invoiceNumber) {
     const year = new Date().getFullYear();
     const counter = await Counter.findByIdAndUpdate(
-      `invoice-${year}`,
+      `billing-invoice-${year}`,
       { $inc: { seq: 1 } },
       { new: true, upsert: true }
     );
-    // Format: VF-2026-0001
-    this.invoiceNumber = `VF-${year}-${String(counter.seq).padStart(4, "0")}`;
+    // Format: BILL-2026-0001
+    this.invoiceNumber = `BILL-${year}-${String(counter.seq).padStart(4, "0")}`;
   }
-  next();
 });
 
 const BillingInvoice = mongoose.model("BillingInvoice", billingInvoiceSchema);

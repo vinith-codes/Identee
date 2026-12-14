@@ -1,6 +1,6 @@
 import axios from "axios";
 import dotenv from "dotenv";
-import { getFedExToken } from "./Fedextoken.js";
+import { getFedExToken, fedexErrorCodes } from "./Fedextoken.js";
 dotenv.config();
 
 // Create Shipment through Fedex
@@ -10,18 +10,11 @@ const createfedexshipment = async (
   packageDetails,
   totalPrice
 ) => {
-  console.log("🔥 Sending Request to FedEx API...");
-  console.log("📦 Sender Address:", JSON.stringify(senderDetails, null, 2));
-  console.log(
-    "📦 Recipient Address:",
-    JSON.stringify(recipientDetails, null, 2)
-  );
-  console.log("📦 Package Details:", JSON.stringify(packageDetails, null, 2));
-  console.log("💰 Order Total Price:", totalPrice);
-
+  // (14 Dec 2026) This used to log the sender and customer addresses, the
+  // FedEx token, the full request (with the account number) and the full
+  // response. Now only a short error line is logged, with no secrets.
   try {
     const token = await getFedExToken();
-    console.log("🔑 FedEx Token Received:", token);
     const requestBody = {
       labelResponseOptions: "URL_ONLY",
       requestedShipment: {
@@ -86,8 +79,6 @@ const createfedexshipment = async (
         value: process.env.FEDEX_ACCOUNT_NUMBER,
       },
     };
-    console.log("🚀 FedEx Request Body:", JSON.stringify(requestBody, null, 2));
-
     const response = await axios.post(
       `${process.env.FEDEX_SHIP_API_URL}/ship/v1/shipments`,
       requestBody,
@@ -98,11 +89,13 @@ const createfedexshipment = async (
         },
       }
     );
-    console.log("✅ FedEx Response:", response.data);
-
     return response.data;
   } catch (error) {
-    console.error("❌ FedEx API Error:", error.response?.data || error.message);
+    console.error(
+      "FedEx API Error:",
+      error.response?.status || "",
+      fedexErrorCodes(error) || error.message
+    );
     throw new Error("Failed to create shipment from FedEx");
   }
 };

@@ -5,7 +5,9 @@ import { THEME, getInputStyle, getLabelStyle } from "../../../theme/theme";
 import { updateProfile } from "../../../redux/slices/authSlice";
 import profileService from "../../../services/profileService";
 import { imageUrl } from "../../../utils/imageUrl";
+import { useReportUnsaved } from "../../../utils/unsavedChanges";
 
+const PROFILE_FIELDS = ["name", "lastName", "email", "gender", "dateOfBirth"];
 
 export default function ProfileSettingsPage() {
   const dispatch = useDispatch();
@@ -18,25 +20,37 @@ export default function ProfileSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
+  // (14 Dec 2026) the profile as last loaded or saved: the settings tabs and the sidebar ask before leaving unsaved
+  // changes, as the other settings pages already did (the phone's tab menu used to switch pages and lose them)
+  const [savedForm, setSavedForm] = useState(null);
+  const dirty = Boolean(form && savedForm && (photoFile || PROFILE_FIELDS.some((k) => form[k] !== savedForm[k])));
+  useReportUnsaved(dirty, "Profile");
 
   useEffect(() => {
     if (!user?.token) return;
     profileService
       .getProfile(user.token)
-      .then((data) =>
-        setForm({
+      .then((data) => {
+        const loaded = {
           name: data.name || "",
           lastName: data.lastName || "",
           email: data.email || "",
           gender: data.gender || "Male",
           dateOfBirth: data.dateOfBirth ? data.dateOfBirth.slice(0, 10) : "",
           profilePicture: data.profilePicture || "",
-        }),
-      )
+          // (14 Dec 2026) the photo's "?v=" is fixed once here; it used to be Date.now() on every render, so each
+          // keystroke made a new picture address and downloaded the photo again
+          profilePictureUpdatedAt: Date.now(),
+        };
+        setForm(loaded);
+        setSavedForm(loaded);
+      })
       .catch(() => toast.error("Could not load profile"));
   }, [user?.token]);
 
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+  // (14 Dec 2026) the chosen photo's preview is freed when it is replaced or the page closes (it used to stay in memory)
+  useEffect(() => () => photoPreview && URL.revokeObjectURL(photoPreview), [photoPreview]);
 
   const handlePhotoChange = (file) => {
     if (!file) return;
@@ -59,6 +73,7 @@ export default function ProfileSettingsPage() {
 
       toast.success("Profile updated");
       setPhotoFile(null);
+      setSavedForm(form); // what was just saved is the new "unchanged"
 
       setForm((f) => ({
         ...f,
@@ -77,7 +92,7 @@ export default function ProfileSettingsPage() {
   const currentPhoto =
     photoPreview ||
     (form.profilePicture
-      ? `${imageUrl(form.profilePicture)}?v=${form.profilePictureUpdatedAt || Date.now()}`
+      ? `${imageUrl(form.profilePicture)}?v=${form.profilePictureUpdatedAt || ""}`
       : "");
 
   return (

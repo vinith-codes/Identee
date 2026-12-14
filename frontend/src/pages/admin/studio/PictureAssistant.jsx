@@ -77,7 +77,13 @@ export default function PictureAssistant({ setup, garment, colour, positions, si
     setLastActive(activeKey);
     if (activeKey) setTarget(activeKey);
   }
-  useEffect(() => () => refs.forEach((r) => URL.revokeObjectURL(r.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // (14 Dec 2026) the reference pictures as they are now, freed when the assistant closes. The clean-up used to
+  // see the first render's list (empty), so every reference picture added later stayed in memory.
+  const refsNow = useRef(refs);
+  useEffect(() => {
+    refsNow.current = refs;
+  });
+  useEffect(() => () => refsNow.current.forEach((r) => URL.revokeObjectURL(r.url)), []);
 
   const pos = positions.find((p) => p.key === target) || positions[0];
   const price = realPerson ? setup.grokPricePerImageInr : setup.pricePerImageInr;
@@ -86,7 +92,9 @@ export default function PictureAssistant({ setup, garment, colour, positions, si
   const addRefs = (e) => {
     const files = [...(e.target.files || [])].filter((f) => /^image\/(png|jpe?g|webp)$/.test(f.type) && f.size <= 10 * 1024 * 1024);
     e.target.value = "";
-    setRefs((cur) => [...cur, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, setup.maxRefs || 3));
+    // (14 Dec 2026) a blob URL only for the pictures that fit (the ones cut off by the limit used to be made and never freed)
+    const added = files.slice(0, Math.max(0, (setup.maxRefs || 3) - refs.length)).map((file) => ({ file, url: URL.createObjectURL(file) }));
+    if (added.length) setRefs((cur) => [...cur, ...added]);
   };
   const dropRef = (i) =>
     setRefs((cur) => {
@@ -142,9 +150,11 @@ export default function PictureAssistant({ setup, garment, colour, positions, si
           <button type="button" className={mode === "one" ? "on" : ""} aria-pressed={mode === "one"} onClick={() => setMode("one")}>One picture at a time</button>
           <button type="button" className={mode === "tee" ? "on" : ""} aria-pressed={mode === "tee"} onClick={() => setMode("tee")}>Whole tee from one prompt</button>
         </div>
-        {mode === "tee" && (
+        {/* (14 Dec 2026) kept mounted, only hidden: switching to "One picture at a time" while the tee was being
+            made used to unmount it — the run's state was lost and "Make the tee" could be pressed (and paid) again */}
+        <div hidden={mode !== "tee"}>
           <TeePlan setup={setup} garment={garment} colour={colour} positions={positions} size={size} onColour={onColour} onResult={onResult} onAdd={onAdd} onAddWords={onAddWords} onName={onName} say={say} />
-        )}
+        </div>
         <div className="dr-field" hidden={mode !== "one"}>
           What kind of picture?
           <div className="st-kinds" role="radiogroup" aria-label="Kind of picture">

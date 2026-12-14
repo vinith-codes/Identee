@@ -1,13 +1,12 @@
 // pages/Account.jsx
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import MyOrdersPage from "./MyOrderPage"; //
 import { validateAddress } from "../utils/address";
 import usePincodeAutofill from "../utils/usePincodeAutofill";
 import { UseLocationButton } from "../components/AddressAutofill";
 import { imageUrl } from "../utils/imageUrl";
-import { forgetDesignRoom } from "../studio/chatStore";
+import { signOutOfShop } from "../utils/signOut";
 
 const FieldError = ({ msg }) =>
   msg ? (
@@ -60,7 +59,6 @@ const emptyAddress = {
 };
 
 export default function Account() {
-  const navigate = useNavigate();
   const { user } = useSelector((s) => s.auth); // expects user.token from login/register response
   const [activeTab, setActiveTab] = useState("profile");
 
@@ -77,7 +75,9 @@ export default function Account() {
     email: "",
     phone: "",
     dateOfBirth: "",
-    gender: "Male",
+    // (14 Dec 2026) no gender until the customer picks one — it used to start as "Male", and every Update sent it,
+    // so a customer who only changed their name was saved as "Male"
+    gender: "",
   });
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(null);
@@ -154,7 +154,7 @@ export default function Account() {
           dateOfBirth: data.dateOfBirth
             ? new Date(data.dateOfBirth).toISOString().split("T")[0]
             : "",
-          gender: data.gender || "Male",
+          gender: data.gender || "",
         });
         setAddresses(Array.isArray(data.addresses) ? data.addresses : []);
         if (data.profilePicture) {
@@ -197,7 +197,9 @@ export default function Account() {
     fd.append("name", form.name);
     fd.append("lastName", form.lastName);
     if (form.dateOfBirth) fd.append("dateOfBirth", form.dateOfBirth);
-    fd.append("gender", form.gender);
+    // (14 Dec 2026) always sent: an empty value ("Prefer not to say") clears a saved gender — before, it could
+    // never be removed. Safe because nothing is saved when the details failed to load (loadFailed above).
+    fd.append("gender", form.gender || "");
     if (avatarFile) fd.append("profilePicture", avatarFile);
 
     // allow callers (address save) to override/add fields, e.g. addresses JSON
@@ -331,12 +333,8 @@ export default function Account() {
     persistAddresses(next);
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("userInfo");
-    forgetDesignRoom(); // (13 Nov 2026) the design room and chats left in this browser go too
-    window.dispatchEvent(new Event("storage"));
-    navigate("/");
-  };
+  // (14 Dec 2026) a real sign-out: the page loads afresh, so the app forgets the login too (utils/signOut.js)
+  const handleLogout = () => signOutOfShop("/");
 
   return (
     <div
@@ -431,20 +429,8 @@ export default function Account() {
               </div>
             ))}
           </div>
-          <div
-            style={{
-              marginTop: 14,
-              textAlign: "center",
-              fontSize: 12,
-              fontWeight: 600,
-              background: "#2A2620",
-              color: "#F0D585",
-              padding: "8px 6px",
-              borderRadius: 999,
-            }}
-          >
-            You are just 3 orders away from becoming <b>EXPLORER!</b>
-          </div>
+          {/* (14 Dec 2026) the "You are just 3 orders away from becoming EXPLORER!" line is gone: it was written in,
+              the same for everyone whatever they had ordered (the tier programme isn't built yet) */}
         </div>
 
         <div
@@ -655,6 +641,7 @@ export default function Account() {
                 onChange={handleChange("gender")}
                 style={inputStyle}
               >
+                <option value="">Prefer not to say</option>
                 <option>Male</option>
                 <option>Female</option>
                 <option>Other</option>

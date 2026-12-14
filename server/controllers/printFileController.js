@@ -15,12 +15,13 @@ import path from "path";
 import { fileURLToPath } from "url";
 import mongoose from "mongoose";
 import sharp from "sharp";
+import { uprightMeta } from "../utils/uprightMeta.js"; // (14 Dec 2026) a phone photo's turned size
 import zlib from "zlib";
 import Customization from "../models/customizationModel.js";
 import GarmentType from "../models/garmentTypeModel.js";
 import Order from "../models/orderModel.js";
 import AiUsage from "../models/aiUsageModel.js";
-import { fetchOurImage, isDarkHex, isOurUpload, makeAiPrintCopy, readSettings } from "./aiController.js";
+import { countTextHelper, fetchOurImage, googleCapped, isDarkHex, isOurUpload, makeAiPrintCopy, monthSpend, readSettings } from "./aiController.js";
 import { ENLARGER_MAX_PIXELS, enlargeWithReplicate, enlargeWithTopaz, replicateConfigured, replicateMock, replicateModel, topazModel } from "../services/replicateService.js";
 import { isAiDesignUrl } from "../utils/aiPricing.js";
 import { aiTextConfigured, askJsonWithImage } from "../services/aiTextService.js";
@@ -38,6 +39,7 @@ const KEEP_DAYS = 14; // how long a sent ZIP's link works
 const KEEP_ZIP_DAYS = 60; // how long a sent ZIP stays on the server, so "Send again" needs no new ZIP (8 Nov 2026)
 const REPLY_TO = "info@identee.co.in"; // where the print team's "this file has a problem" replies go
 const MAX_PIXELS = 90e6; // the biggest print-ready picture the server will hold in memory
+export const GOOD_PRINT_DPI = 250; // below this a print is soft (the print team's rule; the admin pages use the same 250)
 // The address the outside world uses for this backend, for links in emails. Behind the panel's proxy the Host header
 // is the inside one (localhost:7854 — the print team got such a link on 6 Nov 2026), so: the proxy's X-Forwarded-Host,
 // else PUBLIC_BACKEND_URL from .env, else https://backend.identee.co.in in production (the laptop keeps localhost).
@@ -54,7 +56,11 @@ export const publicBase = (req) => {
 };
 export const printTeamEmail = () => process.env.PRINT_TEAM_EMAIL?.trim() || "millionmarks16@gmail.com";
 
-const safeName = (s) => String(s || "").replace(/[^\w\-. ]+/g, "").trim().slice(0, 80) || "print-files.zip";
+// (14 Dec 2026) a name of only dots (".", "..") is not a file name: ".." pointed at the order folder's parent
+export const safeName = (s) => {
+  const name = String(s || "").replace(/[^\w\-. ]+/g, "").trim().slice(0, 80);
+  return name && !/^[. ]+$/.test(name) ? name : "print-files.zip";
+};
 const keyOf = (src, tee, keep) => crypto.createHash("sha1").update(`${src}|${tee}|${keep}`).digest("hex").slice(0, 24);
 const isKey = (k) => /^[0-9a-f]{24}$/.test(String(k || ""));
 
@@ -98,6 +104,11 @@ function startNext() {
 setInterval(() => {
   for (const [id, j] of jobs) if (j.finishedAt && Date.now() - j.finishedAt > 60 * 60 * 1000) jobs.delete(id);
 }, 10 * 60 * 1000).unref();
+// the job still waiting or running for one picture of one design, if there is one (14 Dec 2026)
+export const activeJobFor = (designId, index) =>
+  [...jobs.values()].find((j) => j.designId === String(designId) && j.index === Number(index) && (j.status === "queued" || j.status === "running")) || null;
+// for the tests: put a job in the list as if it had been started
+export const _addJobForTest = (job) => jobs.set(job.id, job);
 
 // Disk housekeeping (the account has 100 GB, 6 Nov 2026): print-ready pictures and sent ZIPs older than this are
 // deleted — both can be made again from the order. Once a day, and once soon after the server starts.
@@ -114,6 +125,14 @@ async function sweepOld() {
     }
     for (const d of dirs) {
       const p = path.join(root, d);
+      // (14 Dec 2026) print-files/tmp holds the parts of ZIPs being uploaded. It is touched by every upload, so it never
+      // got 60 days old and a part left by a failed send (hundreds of MB) stayed for ever: now each part older than a
+      // day goes on its own, and the folder itself stays.
+      if (root === FILES && d === "tmp") {
+        const parts = await sweepParts(p);
+        if (parts) console.log(`[print-files] removed ${parts} unfinished upload part${parts === 1 ? "" : "s"}`);
+        continue;
+      }
       try {
         const st = await fsp.stat(p);
         if (st.isDirectory() && st.mtimeMs < limit) {
@@ -127,6 +146,30 @@ async function sweepOld() {
   }
   if (n) console.log(`[print-files] removed ${n} folder${n === 1 ? "" : "s"} older than ${KEEP_WORK_DAYS} days`);
   await sweepExpired().catch(() => {});
+}
+// (14 Dec 2026) the upload parts in `dir` last changed more than `maxAgeMs` ago are deleted; returns how many
+export async function sweepParts(dir, maxAgeMs = 24 * 3600 * 1000, now = Date.now()) {
+  let names = [];
+  try {
+    names = await fsp.readdir(dir);
+  } catch {
+    return 0;
+  }
+  let n = 0;
+  for (const name of names) {
+    if (!name.endsWith(".part")) continue;
+    const p = path.join(dir, name);
+    try {
+      const st = await fsp.stat(p);
+      if (st.isFile() && st.mtimeMs < now - maxAgeMs) {
+        await fsp.rm(p, { force: true });
+        n++;
+      }
+    } catch {
+      /* gone already */
+    }
+  }
+  return n;
 }
 setTimeout(() => sweepOld().catch((e) => console.error("[print-files] sweep:", e.message)), 2 * 60 * 1000).unref();
 setInterval(() => sweepOld().catch((e) => console.error("[print-files] sweep:", e.message)), 24 * 3600 * 1000).unref();
@@ -175,6 +218,8 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
   const user = req.user._id;
   const designId = String(design._id);
   const index = Number(req.body.index);
+  // (14 Dec 2026) fetchOurImage no longer uses this address: our pictures are read from the disk (aiController.js), not
+  // from the Host header the request sent. ourReq is still passed along so the callers stay as they were.
   const base = `${req.protocol}://${req.get("host")}`;
 
   const id = crypto.randomBytes(8).toString("hex");
@@ -189,10 +234,10 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
     // (16 Nov 2026) the AI's 4K copy of the picture, when there is one, is what gets enlarged
     let srcUrl = el.printSrc && isOurUpload(el.printSrc) ? el.printSrc : el.src;
     let stored = await fetchOurImage(srcUrl, ourReq);
-    let meta = await sharp(stored.data, { limitInputPixels: false }).rotate().metadata();
+    let meta = await uprightMeta(stored.data, { limitInputPixels: false });
     // photo or art: judged once, on the picture fetched first (the uploaded one, unless a 4K copy was already made)
     let kind = null;
-    const kindOf = async () => (kind ??= await askPictureKind({ src: el.src, artLibrary: Boolean(el.artDesignId), data: stored.data }));
+    const kindOf = async () => (kind ??= await askPictureKind({ src: el.src, artLibrary: Boolean(el.artDesignId), data: stored.data, user, settings }));
     let aiCost = 0;
     // (16 Nov 2026) a print copy made before the shape fix (the Studio's tees, older orders) may be in Grok's own
     // picture shape: it is put back in the original's shape here, free, before Topaz (else it prints stretched)
@@ -204,7 +249,7 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
         if (fit.changed) {
           fitted = fit;
           stored = { ...stored, data: fit.buffer };
-          meta = await sharp(stored.data, { limitInputPixels: false }).rotate().metadata();
+          meta = await uprightMeta(stored.data, { limitInputPixels: false });
           log(`The print copy was ${(fit.offBy * 100).toFixed(1)}% out of the picture's shape: put back in its shape (${meta.width}×${meta.height})`);
         } else if (fit.offBy >= 0.01) log(`The print copy is ${(fit.offBy * 100).toFixed(1)}% out of the picture's shape and could not be matched to it — compare it with the original`);
       } catch (err) {
@@ -220,7 +265,7 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
           const kept = await fetchOurImage(ready, ourReq);
           srcUrl = ready;
           stored = kept;
-          meta = await sharp(stored.data, { limitInputPixels: false }).rotate().metadata();
+          meta = await uprightMeta(stored.data, { limitInputPixels: false });
           log(`A ready design: its 4K copy (${meta.width}×${meta.height}) was made for an earlier order — used again, no AI cost`);
         } catch (err) {
           log(`A ready design's saved 4K copy could not be fetched (${err.message}) — treated as a new picture`);
@@ -239,7 +284,7 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
           srcUrl = made.url;
           aiCost = made.costInr;
           stored = await fetchOurImage(srcUrl, ourReq);
-          meta = await sharp(stored.data, { limitInputPixels: false }).rotate().metadata();
+          meta = await uprightMeta(stored.data, { limitInputPixels: false });
           log(made.byGrok ? `Google refused, so Grok made the copy (${meta.width}×${meta.height}) — compare it with the original; Topaz enlarges that` : `4K copy made (${meta.width}×${meta.height}), Topaz enlarges that`);
           // a trend's ready-made back: this copy (a file of its own) takes the small picture's place in the shop, so
           // the next order of the same design needs no copy. A failure here never stops the print file.
@@ -309,15 +354,25 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
     // the design remembers it (read again: the admin may have changed something meanwhile)
     const fresh = await Customization.findById(designId);
     const target = fresh?.elements?.[index];
-    if (!fresh || !target) throw new Error("The design changed while the picture was being prepared. Try again.");
+    // (14 Dec 2026) ... and it must still be the SAME picture at that place: the job can wait minutes in the queue, and
+    // if a picture of the design was removed or moved meanwhile, the print file (made from the old picture) was saved
+    // on whatever picture sat at this index — the ZIP then printed the wrong picture there
+    if (!fresh || !target || target.src !== el.src) throw new Error("The design changed while the picture was being prepared. Try again.");
     const st = made.stats || {};
     target.printFile = { key, width: W, height: H, keep, cm: printCm, madeAt: new Date(), realDpi: dpi, ...(enlarger ? { enlarger } : {}), specks: st.specks || 0, specksDropped: st.specksDropped || 0, thinPct: st.thinPct || 0, knockout: Boolean(st.knockout), ...(srcUrl !== el.src ? { aiCopy: true } : {}) };
     await fresh.save();
     const costInr = printCost({ enlarge, enlarger, units, settings, mock: replicateMock() });
     if (enlarge) await AiUsage.create({ user, kind: "print", prompt: `Print-ready picture (design ${designId}, picture ${index + 1}) · ${keep}× · ${ENLARGER_WORDS[enlarger] || "Replicate"}`, images: 1, costInr, model: enlarger === "topaz" ? topazModel() : replicateModel() });
-    log("Done.");
+    // (14 Dec 2026) a picture that could not be enlarged enough (the 4×/6× and size limits) is said so here as well: the
+    // job ended with a plain "Done." even at 149 DPI (the order window, the Send question and the order sheet warn too)
+    log(dpi < GOOD_PRINT_DPI ? `Done — but only ${dpi} DPI at ${printCm} cm (under ${GOOD_PRINT_DPI}): it may print soft. Ask for a bigger picture or print it smaller.` : "Done.");
     return { printFile: target.printFile, costInr: Math.round((costInr + aiCost) * 100) / 100 };
   };
+  // (14 Dec 2026) this picture is already waiting or being prepared: the caller follows that job instead of starting
+  // (and paying the enlarger for) a second one. Prepare, Prepare all and Send could each start one for the same picture.
+  // (Checked right before the job is added, with no waiting in between, so two requests at once can't both pass.)
+  const busy = activeJobFor(designId, index);
+  if (busy) return res.status(202).json({ jobId: busy.id, queued: waiting.indexOf(busy) + 1, already: true });
   jobs.set(id, job);
   waiting.push(job);
   startNext();
@@ -415,6 +470,13 @@ export async function enlargeForPrint({ rgbPng, keep, useTopaz, kindOf, log = ()
       const t = await topaz(rgbPng, keep, { kind, log });
       return { big: t.png, enlarger: "topaz", units: t.units || 0 };
     } catch (err) {
+      // (14 Dec 2026) a Topaz run over its time limit is cancelled, but if Replicate finished or billed it anyway its cost
+      // left no trace (only the backup's price is recorded). Its run id is now written to the server log and the job's
+      // log, so it can be matched with Replicate's bill.
+      if (err?.topazRun) {
+        console.error(`[print-files] Topaz run ${err.topazRun} went over its time limit and was cancelled — not in the AI usage figures; check Replicate's bill for it`);
+        log(`Topaz run ${err.topazRun} took too long and was cancelled (check Replicate's bill if it was charged)`);
+      }
       // (16 Nov 2026, the user: no picture may be made smaller) the backup's graphics card takes at most about
       // 2 MP, so a bigger picture would be shrunk before enlarging: then nothing is made and the admin tries again
       const m = await sharp(rgbPng, { limitInputPixels: false }).metadata();
@@ -481,13 +543,16 @@ export async function pictureKind({ src, artLibrary = false, data }) {
 // 117 px globe logo looked like a photo (JPEG noise = many colours), and a 1199 px photo of a person looked like art.
 // The AI sees what is in it, for a fraction of a paisa. A design-maker or art-library cut-out is art without asking;
 // when the AI is not set up or doesn't answer, the pixel rule decides as before.
-export async function askPictureKind({ src, artLibrary = false, data }) {
+// (14 Dec 2026) user, settings: the question is written down (one AiChatUsage line, like the other text helpers) and
+// is not asked once Google's monthly cap is reached — it was neither counted nor capped (the pixel rule decides then)
+export async function askPictureKind({ src, artLibrary = false, data, user = null, settings = null }) {
   const made = artLibrary || isAiDesignUrl(src) || /\/ai-designs\//.test(String(src || ""));
   if (made) {
     const { isOpaque } = await sharp(data, { limitInputPixels: false }).stats();
     if (!isOpaque) return "art";
   }
-  if (aiTextConfigured()) {
+  const capped = settings ? await monthSpend().then((m) => googleCapped(settings, m)).catch(() => false) : false;
+  if (aiTextConfigured() && !capped) {
     try {
       const small = await sharp(data, { limitInputPixels: false }).rotate().flatten({ background: "#ffffff" }).resize(512, 512, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
       const out = await askJsonWithImage(
@@ -497,6 +562,7 @@ export async function askPictureKind({ src, artLibrary = false, data }) {
         undefined,
         { timeoutMs: 15_000 },
       );
+      if (settings) await countTextHelper({ user: user ? { _id: user } : null }, settings, "picture-kind");
       if (out?.kind === "photo" || out?.kind === "art") return out.kind;
     } catch {
       /* the pixel rule decides */
@@ -639,15 +705,20 @@ export const sendPrintZip = asyncHandler(async (req, res) => {
   const expiresAt = new Date(Date.now() + KEEP_DAYS * 24 * 3600 * 1000);
   const keepUntil = new Date(Date.now() + KEEP_ZIP_DAYS * 24 * 3600 * 1000);
   const link = `${publicBase(req)}/api/print-files/dl/${token}`;
-  const to = await emailLink({ req, order, link, size, expiresAt });
+  // (14 Dec 2026) the ZIP is put in its place BEFORE the email goes out. The email used to go first: when the move then
+  // failed (a full disk, a bad name) the print team already had a link that never worked, and no line was saved.
   const dir = path.join(FILES, String(order._id));
   await fsp.mkdir(dir, { recursive: true });
   await fsp.rename(tmp, path.join(dir, fileName));
+  const to = await emailLink({ req, order, link, size, expiresAt });
   order.printFiles.push({ fileName, bytes: size, token, expiresAt, keepUntil, sentTo: to, sentAt: new Date(), sentBy: req.user._id });
   await order.save();
   sweepExpired().catch((e) => console.error("[print-files] sweep:", e.message));
   res.status(201).json({ sentTo: to, link, expiresAt, fileName, bytes: size });
 });
+
+// (14 Dec 2026) marks a folder as changed now (best effort)
+export const touchFolder = async (dir, when = new Date()) => fsp.utimes(dir, when, when).catch(() => {});
 
 // POST /api/print-files/orders/:id/resend  { fileName }  -> { sentTo, link, expiresAt }   (admin only)
 // Send again (8 Nov 2026): a reprint, or the print team lost the email — the same ZIP, a new link for KEEP_DAYS.
@@ -668,6 +739,10 @@ export const resendPrintZip = asyncHandler(async (req, res) => {
   const to = await emailLink({ req, order, link, size, expiresAt, again: true });
   order.printFiles.push({ fileName, bytes: size, token, expiresAt, keepUntil, sentTo: to, sentAt: new Date(), sentBy: req.user._id });
   await order.save();
+  // (14 Dec 2026) the daily sweep deletes an order's folder 60 days after it last changed, and Send again wrote nothing
+  // into it: a ZIP sent on day 0 and sent again on day 55 (link good to day 69) was deleted on day 60. Touching the
+  // folder starts its 60 days again — never shorter than the new link (14 days) or the ZIP's keepUntil.
+  await touchFolder(path.dirname(p));
   res.status(201).json({ sentTo: to, link, expiresAt, fileName, bytes: size });
 });
 

@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import artCategoryService from "../../services/artCategoryService";
 
-const initialState = { items: [], isLoading: false };
+const initialState = { items: [], isLoading: false, loadError: "" };
 
 export const fetchArtCategories = createAsyncThunk(
   "artCategory/fetchAll",
@@ -35,10 +35,17 @@ const artCategorySlice = createSlice({
     builder
       .addCase(fetchArtCategories.pending, (state) => {
         state.isLoading = true;
+        state.loadError = "";
       })
       .addCase(fetchArtCategories.fulfilled, (state, action) => {
         state.isLoading = false;
         state.items = action.payload;
+      })
+      // (14 Dec 2026) a failed load used to leave isLoading on for ever (Design groups kept spinning); now it stops,
+      // with the reason in loadError
+      .addCase(fetchArtCategories.rejected, (state, action) => {
+        state.isLoading = false;
+        state.loadError = action.error?.message || "Couldn't load the design groups.";
       })
       .addCase(createArtCategory.fulfilled, (state, action) => {
         state.items.push(action.payload);

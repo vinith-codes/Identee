@@ -13,6 +13,7 @@ import { fetchPublicSettings } from "../redux/slices/publicSettingsSlice";
 import { TEE_MODELS } from "../studio/teeModel";
 import { POLICY_LINKS } from "../utils/policyLinks";
 import { LEGAL_ENTITY } from "../utils/legalEntity";
+import { socialUrl } from "../utils/fc2bLow";
 import { isReadyMade } from "../utils/categoryKinds";
 import { SHOPS } from "../utils/shopNames";
 
@@ -66,18 +67,8 @@ const Icon = {
 };
 
 // Only a real web address for that site counts (e.g. "identee.co.in" in the
-// Instagram box is not an Instagram link).
-const socialUrl = (v, host) => {
-  const s = String(v || "").trim();
-  if (!s) return null;
-  const url = /^https?:\/\//i.test(s) ? s : `https://${s}`;
-  try {
-    const u = new URL(url);
-    return u.hostname.replace(/^www\./, "").endsWith(host) ? u.href : null;
-  } catch {
-    return null;
-  }
-};
+// Instagram box is not an Instagram link). (14 Dec 2026) socialUrl now lives in
+// utils/fc2bLow.js: a look-alike such as "evilinstagram.com" used to pass too.
 
 export default function SiteFooter() {
   const dispatch = useDispatch();

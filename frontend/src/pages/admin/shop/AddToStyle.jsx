@@ -4,7 +4,7 @@
 // as Oversized: the same front, back and sleeve pictures in the same places (studio/shopTeeBuilder.js picturesOf), that
 // style's colours and price, the same family. They are made as drafts; Check and show puts them in the shop.
 import { Link } from "react-router-dom";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import studioService from "../../../services/studioService";
 import { picturesOf, shopStyles, styleLabel } from "../../../studio/shopTeeBuilder";
 import useTeeMaker, { why } from "./useTeeMaker";
@@ -29,10 +29,18 @@ export default function AddToStyle({ tees, picked, garments, busy, onClose }) {
   }, [tees, picked]);
   const todo = garment ? families.filter((f) => !f.has.has(garment.key)) : [];
 
+  // (14 Dec 2026) while the source tees were being read (before the run starts) Make stayed clickable: a second press
+  // started a second run, both missed each other's tees in the "already made" check (duplicates) and fought over the
+  // one camera. "starting" covers that gap (the ref stops a double click in the same moment).
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
   const make = async () => {
-    if (!garment || !todo.length || maker.state?.making) return;
+    if (!garment || !todo.length || maker.state?.making || startingRef.current) return;
     const shots = todo.length * garment.shop.colours.length;
     if (!window.confirm(`Make ${plural(todo.length, "tee")} in ${styleLabel(garment)} (up to ${shots} sets of pictures)? They are saved as drafts — nothing goes in the shop until you press Show in Check and show. Keep this page open.`)) return;
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
     setProblem("");
     try {
       const jobs = [];
@@ -68,13 +76,18 @@ export default function AddToStyle({ tees, picked, garments, busy, onClose }) {
         });
       }
       // (drafts made before and not yet shown are not in this list: the Studio's list stops them being made twice)
-      await maker.run(jobs, await studioService.listDesigns());
+      const existing = await studioService.listDesigns();
+      setStarting(false); // the run's own "Making…" takes over from here
+      await maker.run(jobs, existing);
     } catch (err) {
       setProblem(why(err));
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
     }
   };
 
-  const making = Boolean(maker.state?.making);
+  const making = Boolean(maker.state?.making) || starting;
   return (
     <div className="sm-add-style">
       <div className="sm-row">
@@ -90,9 +103,9 @@ export default function AddToStyle({ tees, picked, garments, busy, onClose }) {
           </select>
         </label>
         <button type="button" className="sm-btn sm-btn-dark" onClick={make} disabled={!todo.length || making || busy}>
-          {making ? `Making… ${maker.state.done} / ${maker.state.total}` : `Make ${plural(todo.length, "tee")}`}
+          {starting ? "Getting the tees ready…" : making ? `Making… ${maker.state.done} / ${maker.state.total}` : `Make ${plural(todo.length, "tee")}`}
         </button>
-        {making && (
+        {making && !starting && (
           <button type="button" className="sm-btn" onClick={maker.stop}>
             Stop after this one
           </button>

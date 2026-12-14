@@ -253,6 +253,7 @@ export async function generateImage({ prompt, image, images = [], ratio = "1:1",
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), size === "4K" ? TIMEOUT_4K_MS : TIMEOUT_MS);
   let res;
+  let json;
   try {
     res = await fetch(ENDPOINT, {
       method: "POST",
@@ -260,13 +261,20 @@ export async function generateImage({ prompt, image, images = [], ratio = "1:1",
       body: JSON.stringify({ model: aiImageModel(), input, response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: ratio, image_size: size === "4K" ? "4K" : size === "2K" ? "2K" : "1K" } }),
       signal: ctrl.signal,
     });
+    // (14 Dec 2026) the answer itself (a 4K picture is 10+ MB of text) is read inside the time limit too. The timer used
+    // to stop as soon as the headers came, so an answer that stalled half-way kept the customer (and the print queue,
+    // one job at a time) waiting until the connection gave up, many minutes later. A body cut short by the time limit
+    // is "took too long", never "no picture" (that would be taken for a refusal and sent to Grok).
+    json = await res.json().catch((err) => {
+      if (ctrl.signal.aborted) throw err;
+      return null;
+    });
   } catch (err) {
-    throw Object.assign(new Error(err.name === "AbortError" ? "The design maker took too long. Please try again." : "Could not reach the design maker. Please try again."), { status: 502 });
+    throw Object.assign(new Error(err.name === "AbortError" || ctrl.signal.aborted ? "The design maker took too long. Please try again." : "Could not reach the design maker. Please try again."), { status: 502 });
   } finally {
     clearTimeout(timer);
   }
 
-  const json = await res.json().catch(() => null);
   if (!res.ok) {
     // keep Google's reason in the server log only — it can mention the account or the key
     console.error("[ai] image request failed:", res.status, json?.error?.message || json?.error?.status || "");

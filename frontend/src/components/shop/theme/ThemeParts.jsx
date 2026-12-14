@@ -9,6 +9,7 @@ import { imageUrl } from "../../../utils/imageUrl";
 import { bannerOf, daysLeft, themeVars } from "../../../utils/themeLook";
 import reviewServices from "../../../services/reviewServices";
 import { SHOPS } from "../../../utils/shopNames";
+import { starCount } from "../../../utils/fc2bLow";
 import { THEME_CSS } from "./themeCss";
 
 export function ThemeCss() {
@@ -169,7 +170,8 @@ function Reviews() {
       <h3>What buyers say</h3>
       {list.map((r) => (
         <div className="th-review" key={r._id}>
-          <b aria-label={`${r.rating} out of 5`}>{"★".repeat(r.rating)}</b>
+          {/* (14 Dec 2026) kept 0-5: a rating outside that used to throw and break the page */}
+          <b aria-label={`${starCount(r.rating)} out of 5`}>{"★".repeat(starCount(r.rating))}</b>
           <span>{r.comment}</span>
           {r.user?.name && <small>{r.user.name}</small>}
         </div>

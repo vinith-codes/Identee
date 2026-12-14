@@ -386,7 +386,11 @@ export const saveThemeTemplate = asyncHandler(async (req, res) => {
 });
 export const deleteThemeTemplate = asyncHandler(async (req, res) => {
   const list = await readTemplates();
-  list.splice(Number(req.params.i), 1);
+  // (14 Dec 2026) a wrong number (not a whole number, below 0, past the end) used to delete the FIRST saved look:
+  // splice(NaN, 1) removes item 0
+  const i = Number(req.params.i);
+  if (!Number.isInteger(i) || i < 0 || i >= list.length) refuse(res, 404, "That saved look isn't there any more.");
+  list.splice(i, 1);
   await writeTemplates(list, req.user._id);
   res.json({ templates: list });
 });

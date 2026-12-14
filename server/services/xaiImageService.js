@@ -76,7 +76,7 @@ async function askGrok(endpoint, what, body) {
   if (!key()) throw Object.assign(new Error("The second picture service is not set up."), { status: 503 });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  let res;
+  let res, raw;
   try {
     res = await fetch(endpoint, {
       method: "POST",
@@ -84,13 +84,18 @@ async function askGrok(endpoint, what, body) {
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
+    // (a malformed request gets a plain-text answer, not JSON)
+    // (14 Dec 2026) the answer is read inside the time limit too: the timer used to stop at the headers, so a stalled
+    // answer (a base64 picture is several MB) kept the customer waiting until the connection gave up
+    raw = await res.text().catch((err) => {
+      if (ctrl.signal.aborted) throw err;
+      return "";
+    });
   } catch (err) {
     throw Object.assign(new Error("The design maker had a problem. Please try again."), { status: 502, cause: err });
   } finally {
     clearTimeout(timer);
   }
-  // (a malformed request gets a plain-text answer, not JSON)
-  const raw = await res.text().catch(() => "");
   let json = null;
   try {
     json = JSON.parse(raw);
@@ -112,9 +117,15 @@ async function askGrok(endpoint, what, body) {
   if (b64) return { buffer: Buffer.from(b64, "base64"), mime: "image/png" };
   const url = item?.url || item?.image?.url;
   if (url) {
-    const img = await fetch(url);
+    // (14 Dec 2026) with a time limit (download and body): it had none
+    const img = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch((err) => {
+      throw Object.assign(new Error("The design maker had a problem. Please try again."), { status: 502, cause: err });
+    });
     if (!img.ok) throw Object.assign(new Error("The design maker had a problem. Please try again."), { status: 502 });
-    return { buffer: Buffer.from(await img.arrayBuffer()), mime: img.headers.get("content-type") || "image/png" };
+    const data = await img.arrayBuffer().catch((err) => {
+      throw Object.assign(new Error("The design maker had a problem. Please try again."), { status: 502, cause: err });
+    });
+    return { buffer: Buffer.from(data), mime: img.headers.get("content-type") || "image/png" };
   }
   console.error("[ai:xai] no picture in the reply:", JSON.stringify(json || "").slice(0, 300));
   throw Object.assign(new Error("The design maker had a problem. Please try again."), { status: 502 });

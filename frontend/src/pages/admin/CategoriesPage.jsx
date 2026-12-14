@@ -3,7 +3,7 @@
 // "Coming soon", "Hidden", how many products), and a category is edited in four short parts —
 // 1. Name, 2. What goes in it (ticked from the styles your products / garments really have), 3. Picture,
 // 4. On the website? — with the rest under "More options".
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
 import { toast } from "react-toastify";
 import { THEME, labelStyle, inputStyle } from "../../theme/theme";
@@ -90,8 +90,17 @@ function Part({ n, title, help, children }) {
   );
 }
 
+// (14 Dec 2026) one preview address per chosen picture, released when the picture changes or the form closes. A new
+// address used to be made on every render (every key typed while a picture was chosen) and none was ever released.
+function useFilePreview(file) {
+  const url = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
+  useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
+  return url;
+}
+
 function ImagePicker({ label, hint, current, file, onFile, removed, onRemove, ratio }) {
-  const preview = file ? URL.createObjectURL(file) : !removed && current ? imageUrl(current, 400) : "";
+  const filePreview = useFilePreview(file);
+  const preview = file ? filePreview : !removed && current ? imageUrl(current, 400) : "";
   return (
     <div>
       {label && <label style={labelStyle}>{label}</label>}
@@ -223,7 +232,8 @@ function CategoryForm({ initial, tab, available, onCancel, onSaved }) {
   const [removed, setRemoved] = useState({ image: false, bannerImage: false });
   const [saving, setSaving] = useState(false);
   const isEdit = Boolean(initial?._id);
-  const tilePicture = files.image ? URL.createObjectURL(files.image) : !removed.image && initial?.image?.url ? imageUrl(initial.image.url, 300) : "";
+  const tilePreview = useFilePreview(files.image);
+  const tilePicture = files.image ? tilePreview : !removed.image && initial?.image?.url ? imageUrl(initial.image.url, 300) : "";
 
   const save = async () => {
     if (form.name.trim().length < 2) {

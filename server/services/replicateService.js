@@ -34,10 +34,33 @@ export function fitForEnlarger(W0, H0, scale) {
 
 const headers = () => ({ Authorization: `Bearer ${token()}`, "Content-Type": "application/json" });
 
+// (14 Dec 2026) Time limits on every call to Replicate, the answer's body included. There were none: a call that
+// stalled (or an answer that stopped half-way) kept the print job — and every job queued behind it, as they run one at
+// a time — waiting until the connection gave up. API_MS: longer than a Topaz start's "Prefer: wait=60"; FILE_MS: a big
+// picture going up or coming back.
+const API_MS = 2 * 60 * 1000;
+const FILE_MS = 5 * 60 * 1000;
+const tooSlow = (err, what) => Object.assign(new Error(err?.name === "TimeoutError" || err?.name === "AbortError" ? `${what} did not answer in time.` : `${what} could not be reached (${err?.message || err}).`), { status: 504, cause: err });
+// a picture Replicate made, fetched with a time limit (download and body)
+async function fetchOutput(url, what) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(FILE_MS) });
+    if (!r.ok) return { ok: false };
+    return { ok: true, data: Buffer.from(await r.arrayBuffer()) };
+  } catch (err) {
+    throw tooSlow(err, what);
+  }
+}
+
 // path: "/predictions" (under the API), or a whole Replicate address (a run's own urls.get, 15 Nov 2026)
 async function api(path, init = {}) {
-  const r = await fetch(/^https:\/\//.test(path) ? path : `${API}${path}`, { ...init, headers: { ...headers(), ...(init.headers || {}) } });
-  const text = await r.text();
+  let r, text;
+  try {
+    r = await fetch(/^https:\/\//.test(path) ? path : `${API}${path}`, { ...init, headers: { ...headers(), ...(init.headers || {}) }, signal: AbortSignal.timeout(API_MS) });
+    text = await r.text();
+  } catch (err) {
+    throw tooSlow(err, "Replicate");
+  }
   let body;
   try {
     body = text ? JSON.parse(text) : {};
@@ -143,10 +166,9 @@ export async function enlargeWithReplicate(rgbPng, scale, log = () => {}) {
   }
   if (p.status !== "succeeded") throw Object.assign(new Error(`The enlarger failed: ${p.error || p.status}`), { status: 502 });
   const url = Array.isArray(p.output) ? p.output[0] : p.output;
-  const r = await fetch(url);
+  const r = await fetchOutput(url, "The enlarged picture");
   if (!r.ok) throw Object.assign(new Error("The enlarged picture could not be fetched from Replicate."), { status: 502 });
-  const out = Buffer.from(await r.arrayBuffer());
-  return sharp(out, { limitInputPixels: false }).png({ compressionLevel: 3 }).toBuffer();
+  return sharp(r.data, { limitInputPixels: false }).png({ compressionLevel: 3 }).toBuffer();
 }
 
 /* ---------- Topaz (15 Nov 2026) ---------- */
@@ -189,8 +211,16 @@ export function topazUnits(prediction, outWidth, outHeight) {
 async function uploadToReplicate(png) {
   const form = new FormData();
   form.append("content", new Blob([png], { type: "image/png" }), "picture.png");
-  const r = await fetch(`${API}/files`, { method: "POST", headers: { Authorization: `Bearer ${token()}` }, body: form });
-  const body = await r.json().catch(() => ({}));
+  let r, body;
+  try {
+    r = await fetch(`${API}/files`, { method: "POST", headers: { Authorization: `Bearer ${token()}` }, body: form, signal: AbortSignal.timeout(FILE_MS) });
+    body = await r.json().catch((err) => {
+      if (err?.name === "TimeoutError" || err?.name === "AbortError") throw err;
+      return {};
+    });
+  } catch (err) {
+    throw tooSlow(err, "Replicate's file store");
+  }
   if (!r.ok || !body?.urls?.get) throw Object.assign(new Error(body?.detail || `Replicate's file store answered ${r.status}`), { status: r.status === 402 ? 402 : 502 });
   return body;
 }
@@ -220,8 +250,11 @@ export async function enlargeWithTopaz(rgbPng, scale, { kind = "art", log = () =
     let p = await createPrediction({ input }, log, sleep, { path: `/models/${TOPAZ_MODEL}/predictions`, headers: { Prefer: "wait=60" } });
     while (p.status === "starting" || p.status === "processing") {
       if (Date.now() - started > timeoutMs) {
-        if (p.urls?.cancel) api(p.urls.cancel, { method: "POST" }).catch(() => {}); // (not billed for what it didn't make)
-        throw Object.assign(new Error(`Topaz took more than ${Math.round(timeoutMs / 60000)} minutes.`), { status: 504 });
+        // (14 Dec 2026) the cancel is waited for now (it has a time limit), and the run's id goes with the error: the
+        // caller logs it, so if Replicate finished or billed the run anyway it can be found on Replicate's bill — the
+        // cost of a run over time used to leave no trace at all
+        if (p.urls?.cancel) await api(p.urls.cancel, { method: "POST" }).catch(() => {}); // (not billed for what it didn't make)
+        throw Object.assign(new Error(`Topaz took more than ${Math.round(timeoutMs / 60000)} minutes.`), { status: 504, topazRun: p.id || null });
       }
       await sleep(pollMs);
       p = await api(p.urls?.get || `/predictions/${p.id}`);
@@ -230,9 +263,9 @@ export async function enlargeWithTopaz(rgbPng, scale, { kind = "art", log = () =
     if (p.status !== "succeeded") throw Object.assign(new Error(`Topaz failed: ${p.error || p.status}`), { status: 502 });
     const url = Array.isArray(p.output) ? p.output[0] : p.output;
     if (!url) throw Object.assign(new Error("Topaz finished without a picture."), { status: 502 });
-    const r = await fetch(url);
+    const r = await fetchOutput(url, "Topaz's picture");
     if (!r.ok) throw Object.assign(new Error("Topaz's picture could not be fetched from Replicate."), { status: 502 });
-    const out = Buffer.from(await r.arrayBuffer());
+    const out = r.data;
     const m1 = await sharp(out, { limitInputPixels: false }).metadata();
     return { png: out, units: topazUnits(p, m1.width, m1.height) };
   } finally {

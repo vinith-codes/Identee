@@ -52,6 +52,8 @@ export async function pictureSize(url) {
 }
 
 /* ---------- a file for a tee ---------- */
+// (14 Dec 2026) the picture kinds a Wall file may be (as the picture reader names them) and the type it is kept as
+export const WALL_FORMATS = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 // @desc   Send one file for a Wall tee: a 4K print file (kind=print, kept private) or a picture of the tee (kind=mockup)
 // @route  POST /api/wall/files?kind=print|mockup   multipart: file
 // @access Private
@@ -64,13 +66,18 @@ export const uploadWallFile = asyncHandler(async (req, res) => {
   } catch {
     fail(res, 400, "This file can't be opened. Please choose a PNG, JPG or WebP picture.");
   }
+  // (14 Dec 2026) only a real PNG, JPG or WebP picture is kept, stored with the ending of what it really is. The
+  // picture reader also opens SVG drawings (which can carry scripts) and other kinds, and the file was stored under
+  // the type the browser claimed — an SVG or a "video" could be kept in the customer's Wall folder.
+  const mimetype = WALL_FORMATS[meta.format];
+  if (!mimetype) fail(res, 400, "Please choose a PNG, JPG or WebP picture.");
   const turned = (meta.orientation || 1) >= 5;
   const width = turned ? meta.height : meta.width;
   const height = turned ? meta.width : meta.height;
   const check = kind === "print" ? fourKCheck(width, height) : sizeCheck(width, height);
   if (!check.ok) fail(res, 400, check.why);
   const folder = `${kind === "print" ? "wall-print" : "wall"}/${req.user._id}`;
-  const { url } = await uploadFile(req.file.buffer, req.file.mimetype, folder, req.file.originalname);
+  const { url } = await uploadFile(req.file.buffer, mimetype, folder);
   req.file.buffer = undefined;
   res.status(201).json({ url, width, height, kind, alpha: Boolean(meta.hasAlpha) });
 });

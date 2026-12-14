@@ -11,6 +11,7 @@ import productAdminService from "../../../services/productAdminService";
 import studioService from "../../../services/studioService";
 import { shopHref } from "../../../utils/siteUrls";
 import { imageUrl } from "../../../utils/imageUrl";
+import { latestOnly } from "../../../utils/fbAdminLow";
 import { AW } from "../garmentSetup/wizardStyles";
 import { colourHex, RM_CSS } from "./readymadeUi";
 
@@ -80,17 +81,21 @@ export default function ProductsPage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const load = useCallback(
-    () =>
-      productAdminService
-        .listGroups({ status, category: category || undefined, search: query || undefined })
-        .then((d) => {
-          setData(d);
-          setError("");
-        })
-        .catch((err) => setError(err.response?.data?.message || "Couldn't load the products.")),
-    [status, category, query],
-  );
+  // (14 Dec 2026) only the newest list request may show its answer. Switching "All" → "Low stock" quickly (or
+  // typing then clearing) used to let the older, slower answer land last: the list belonged to the old filter
+  // while the chip showed the new one.
+  const [startLoad] = useState(latestOnly);
+  const load = useCallback(() => {
+    const current = startLoad();
+    return productAdminService
+      .listGroups({ status, category: category || undefined, search: query || undefined })
+      .then((d) => {
+        if (!current()) return;
+        setData(d);
+        setError("");
+      })
+      .catch((err) => current() && setError(err.response?.data?.message || "Couldn't load the products."));
+  }, [status, category, query, startLoad]);
 
   useEffect(() => {
     load();
@@ -109,9 +114,10 @@ export default function ProductsPage() {
     if (status === "live" && d.status !== "published") return false;
     if (status === "hidden" && d.status === "published") return false;
     if (status === "low") return false;
+    // (14 Dec 2026) the search is checked first: with "Not in any category" the Studio cards used to skip it
+    if (query && !String(d.name || "").toLowerCase().includes(query.toLowerCase())) return false;
     if (category === "none") return !d.category;
     if (category && categories.find((c) => c.name === category)?.slug !== d.category) return false;
-    if (query && !d.name.toLowerCase().includes(query.toLowerCase())) return false;
     return true;
   });
   const designAct = async (d, action) => {
@@ -334,7 +340,9 @@ export default function ProductsPage() {
               <button type="button" className="aw-btn light" disabled={busy === g.groupId} onClick={() => toggleHidden(g)}>
                 {g.readyDesign ? (g.hidden ? "Publish" : "Unpublish") : g.hidden ? "Show in shop" : "Hide"}
               </button>
-              {g.readyDesign ? null : confirmDelete === g.groupId ? (
+              {/* (14 Dec 2026) Delete was offered for live products too and deleted them for good — the owner's rule is
+                  never to delete a live tee. Now a live one only has Hide; Delete shows once it is hidden. */}
+              {g.readyDesign || !g.hidden ? null : confirmDelete === g.groupId ? (
                 <span className="rm-confirm">
                   Delete for good?
                   <button type="button" className="aw-btn light" style={{ color: "#A3341F" }} disabled={busy === g.groupId} onClick={() => remove(g)}>Delete</button>
@@ -367,8 +375,12 @@ function Restock({ group, lowAt, onSaved }) {
       for (const c of group.colours) {
         const before = Object.fromEntries(c.stockBySize.map((s) => [s.size, s.stock]));
         const now = values[c._id];
-        if (Object.keys(now).some((k) => Number(now[k]) !== before[k])) {
-          await productAdminService.setStock(c._id, Object.fromEntries(Object.entries(now).map(([k, v]) => [k, Number(v) || 0])));
+        // (14 Dec 2026) every size used to be sent as it was when Restock opened, so a sale made meanwhile was undone
+        // (M set back to 5 while 3 were left → oversold). Now only the sizes changed here are sent, with the number
+        // seen ("from"): the server adds just the change to today's stock.
+        const changed = Object.keys(now).filter((k) => (Number(now[k]) || 0) !== before[k]);
+        if (changed.length) {
+          await productAdminService.setStock(c._id, Object.fromEntries(changed.map((k) => [k, { to: Number(now[k]) || 0, from: before[k] }])));
         }
       }
       setState("saved");

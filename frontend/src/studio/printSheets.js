@@ -80,12 +80,15 @@ export async function collectPieces(packs, onStep = () => {}) {
           const [w, h] = f.cm;
           const drawn = f.player ? playerElements(els, f.player, cmToPx(w), cmToPx(h)) : els;
           const frame = artworkBox(drawn, f.cm);
-          const box = frame && inkBoxOf(drawn, f.cm); // TOP and SIDE measured on the ink, like the job card (9 Nov 2026)
           done += 1;
-          if (!box) continue; // nothing printed in this area
+          if (!frame) continue; // nothing printed in this area
           // a print-ready picture (Prepare for print) is drawn as in the .ai — its enlarged copy with the vector edge (8 Nov 2026)
           const swap = await withReadyPictures(drawn, cmToPx(w));
           if (swap.missed) warnings.push(`Order ${no}, ${area.label} (${f.sizes.join(", ")}): ${swap.missed === 1 ? "a print-ready picture" : `${swap.missed} print-ready pictures`} couldn't be fetched, so the sheet has the plain picture.`);
+          // TOP and SIDE measured on the ink, like the job card (9 Nov 2026). (14 Dec 2026) on the print-ready copy that is
+          // on the sheet, not the original: a knocked-out top part used to give a TOP centimetres above the first ink.
+          const box = inkBoxOf(swap.elements, f.cm);
+          if (!box) continue;
           const art = { canvas: await cutOut(swap.elements, f.cm, frame), order: no, design: d, title, area, n, file: f, spot: {} };
           art.wCm = art.canvas.width / (PRINT_DPI / 2.54);
           art.hCm = art.canvas.height / (PRINT_DPI / 2.54);

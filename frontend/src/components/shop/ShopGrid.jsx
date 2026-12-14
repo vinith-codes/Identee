@@ -8,7 +8,7 @@
 // opens that style's tees (the client, 28 Oct 2026). A collection (SCENE Movie
 // Products, 30 Oct 2026) works the same, with Unisex / Men / Women to filter by. A design sold
 // for men and for women is one card with Men / Women buttons (31 Oct 2026).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import shopService from "../../services/shopService";
 import { colourHex, isLight } from "../../utils/colours";
@@ -40,6 +40,11 @@ function useProductPages(query) {
   const [data, setData] = useState({ key: "", items: [], total: 0, page: 0, pages: 0, facets: null });
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
+  // (14 Dec 2026) "loading" was only "the answer for this list isn't here", so a first page that failed showed grey
+  // boxes and "Loading…" next to the error for ever, with no way to ask again. The list that failed is remembered: it
+  // stops counting as loading, and retry() asks again.
+  const [firstFailed, setFirstFailed] = useState("");
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -49,35 +54,67 @@ function useProductPages(query) {
         if (!alive) return;
         setData({ key, ...d });
         setError("");
+        setFirstFailed("");
       })
-      .catch(() => alive && setError("Couldn't load the products. Please try again."));
+      .catch(() => {
+        if (!alive) return;
+        setError("Couldn't load the products.");
+        setFirstFailed(key);
+      });
     return () => {
       alive = false;
     };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  const retry = () => {
+    setFirstFailed("");
+    setError("");
+    setReload((n) => n + 1);
+  };
+  const failed = data.key !== key && firstFailed === key;
 
+  // (14 Dec 2026) A "Show more" / auto-load answer used to be added to whatever list was showing when it came back, so
+  // after a quick tab or filter tap the old filter's tees appeared under the new one (with its counts). Now the answer
+  // is dropped unless it is for the list still showing. And a page that failed used to be asked for again at once, over
+  // and over, by the "load every page" of a collection's tabs; now it waits for the customer's "Show more" tap.
+  const [failedPage, setFailed] = useState(""); // `${key}:${page}` of the last page that couldn't be loaded
   const loadMore = async () => {
+    if (data.key !== key) return; // the new list's first page isn't here yet
+    const startKey = key;
+    const page = data.page + 1;
     setMore(true);
     try {
-      const d = await shopService.listProducts({ ...query, page: data.page + 1 });
-      setData((cur) => ({ ...d, key: cur.key, items: [...cur.items, ...d.items] }));
+      const d = await shopService.listProducts({ ...query, page });
+      setData((cur) => (cur.key !== startKey || cur.page !== page - 1 ? cur : { ...d, key: cur.key, items: [...cur.items, ...d.items] }));
+      setFailed("");
+      setError("");
     } catch {
+      setFailed(`${startKey}:${page}`);
       setError("Couldn't load more products.");
     } finally {
       setMore(false);
     }
   };
 
-  return { data, loading: data.key !== key, error, more, loadMore };
+  return {
+    data,
+    loading: data.key !== key && !failed,
+    failed,
+    retry,
+    error,
+    more,
+    loadMore,
+    moreFailed: failedPage === `${data.key}:${data.page + 1}`,
+  };
 }
 
 // a collection's "Make your own" tee (GTA · Make your own): the plain tee a customer puts their own photo on
 const isOwnTee = (p) => /·\s*make your own\s*$/i.test(p.brandname || "");
 
 function ProductGrid({ list, skeletons = 8, from = null, hideOwn = false }) {
-  const { data, loading, more, loadMore } = list;
+  const { data, loading, more, loadMore, failed } = list;
   // a design sold as Men's and as Women's is one card with Men / Women on it (utils/shopPairs.js)
   const cards = useMemo(() => pairMenWomen(hideOwn ? data.items.filter((p) => !isOwnTee(p)) : data.items), [data.items, hideOwn]);
+  if (failed) return null; // (14 Dec 2026) the error + Try again show above; not the last list's tees
   return (
     <>
       <div className={`sh-grid${loading ? " is-loading" : ""}`}>
@@ -141,7 +178,11 @@ export default function ShopGrid({ category = null, collection = null, collectio
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const f = Object.fromEntries(KEYS.map((k) => [k, params.get(k) || ""]));
-  const [search, setSearch] = useState(f.q);
+  // (14 Dec 2026) The box was filled from ?q= only once, so Back / Forward left old words in it. Now what the customer
+  // typed is kept for the q it was typed against; when the address's q changes some other way the box follows it.
+  const [draft, setDraft] = useState({ of: f.q, value: f.q });
+  const search = draft.of === f.q ? draft.value : f.q;
+  const setSearch = (value) => setDraft({ of: f.q, value });
   const [open, setOpen] = useState(false); // filters drawer on phones
 
   const query = useMemo(
@@ -161,7 +202,20 @@ export default function ShopGrid({ category = null, collection = null, collectio
     [category, collection, defaultStyle, f.cat, f.style, f.gender, f.size, f.color, f.maxPrice, f.q, f.sort, defaultSort, pin],
   );
   const list = useProductPages(query);
-  const { data, loading, error } = list;
+  const { data, loading, error, failed } = list;
+  // (14 Dec 2026) the error line, with Try again when the list itself couldn't be loaded
+  const errorLine = error && (
+    <p className="sh-error">
+      {error}{" "}
+      {failed ? (
+        <button type="button" className="sh-clear" onClick={list.retry}>
+          Try again
+        </button>
+      ) : (
+        "Please try again."
+      )}
+    </p>
+  );
   const style = f.style || defaultStyle;
   const tabs = Boolean(defaultStyle);
   // a Men's + Women's pair is one card, so it counts once (and the "Make your own" tees left out are not counted)
@@ -169,16 +223,27 @@ export default function ShopGrid({ category = null, collection = null, collectio
   const shownTotal = data.total - ownShown - (data.items.length - ownShown - pairMenWomen(hideOwn ? data.items.filter((p) => !isOwnTee(p)) : data.items).length);
   // tabs: load every page (54 Round Neck tees = 27 Men's + Women's pairs, more than one page of 48)
   useEffect(() => {
-    if (defaultStyle && !loading && !list.more && data.page > 0 && data.page < data.pages) list.loadMore();
+    // (14 Dec 2026, not again after a page failed — see useProductPages)
+    if (defaultStyle && !loading && !list.more && !list.moreFailed && data.page > 0 && data.page < data.pages) list.loadMore();
   }, [defaultStyle, loading, list, data.page, data.pages]);
 
   // search box → address, after a short pause
+  // (14 Dec 2026) The pause used to end by writing q with the filters from 350 ms earlier, so a chip tapped while
+  // typing ("black", then Men) was undone. It now uses this moment's address (latest, kept fresh after each render).
+  const latest = useRef(null);
+  useEffect(() => {
+    latest.current = { set, q: f.q };
+  });
   useEffect(() => {
     const t = setTimeout(() => {
-      if (search.trim() !== f.q) set("q", search.trim());
+      const q = search.trim();
+      const now = latest.current;
+      if (!now || q === now.q) return;
+      setDraft({ of: q, value: search }); // the box keeps exactly what was typed
+      now.set("q", q);
     }, 350);
     return () => clearTimeout(t);
-  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search]);
 
   function set(k, v) {
     const next = new URLSearchParams(params);
@@ -240,7 +305,7 @@ export default function ShopGrid({ category = null, collection = null, collectio
     return (
       <section id={id} className="sh-wrap" aria-label="Styles">
         <style>{SHOP_CSS}</style>
-        {error && <p className="sh-error">{error}</p>}
+        {errorLine}
         <div className="sh-styles">
           {styles.map((s) => (
             <StyleCard key={s} style={s} query={query} onOpen={pickStyle} />
@@ -255,7 +320,7 @@ export default function ShopGrid({ category = null, collection = null, collectio
             ))}
           </div>
         )}
-        {!loading && data.total === 0 && (
+        {!loading && !failed && data.total === 0 && (
           <div className="sh-empty">
             <b>No products match.</b>
             <button type="button" className="sh-clear" onClick={clearAll}>
@@ -387,7 +452,7 @@ export default function ShopGrid({ category = null, collection = null, collectio
       )}
 
       <div className="sh-meta" aria-live="polite">
-        <span>{loading ? "Loading…" : `${shownTotal} product${shownTotal === 1 ? "" : "s"}`}</span>
+        {!failed && <span>{loading ? "Loading…" : `${shownTotal} product${shownTotal === 1 ? "" : "s"}`}</span>}
         {active.map(([k, label]) => (
           <button key={k} type="button" className="sh-pill" onClick={() => (k === "q" ? (setSearch(""), set("q", "")) : set(k, ""))} aria-label={`Remove filter ${label}`}>
             {label} ×
@@ -400,11 +465,11 @@ export default function ShopGrid({ category = null, collection = null, collectio
         )}
       </div>
 
-      {error && <p className="sh-error">{error}</p>}
+      {errorLine}
 
       <ProductGrid list={list} from={from} hideOwn={hideOwn} />
 
-      {!loading && data.total === 0 && (
+      {!loading && !failed && data.total === 0 && (
         <div className="sh-empty">
           <b>No products match.</b>
           {active.length ? (

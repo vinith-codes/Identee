@@ -41,6 +41,7 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
 import groupPollRoutes from "./routes/groupPollRoutes.js";
 import shareRoutes from "./routes/shareRoutes.js";
+import { shareDailyCap } from "./utils/scShareCap.js";
 import wallRoutes from "./routes/wallRoutes.js";
 import { prepareBackgroundRemoval } from "./services/backgroundService.js";
 import categoryRoutes from "./routes/categoryRoutes.js";
@@ -151,7 +152,9 @@ app.use("/api/art-designs", artDesignRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/groups", groupPollRoutes); // one link for a team: friends vote and fill in name + size
-app.use("/api/share", shareRoutes); // "Share my tee" → a WhatsApp link with the tee as its preview (17 Nov 2026)
+// "Share my tee" → a WhatsApp link with the tee as its preview (17 Nov 2026). (14 Dec 2026) Making a share is capped per
+// day (utils/scShareCap.js): with no login and nothing ever removed, a script could fill the server's disk with shares.
+app.use("/api/share", shareDailyCap(), shareRoutes);
 app.use("/api/wall", wallRoutes); // IDENTEE Wall: customers post designs, everyone browses, likes, saves (4 Dec 2026)
 app.get("/api/config/paypal", (req, res) =>
   res.send(process.env.PAYPAL_CLIENT_ID),
@@ -174,6 +177,12 @@ app.use("/uploads", uploadsRouter());
 // }
 app.use(notFound);
 app.use(errorHandler);
+// (14 Dec 2026) Safety net: a promise that fails with nothing to catch it (e.g. a route handler not wrapped in
+// asyncHandler) used to stop the whole server — one customer request could take the site down. Now it is written
+// to the log with its line and the server keeps running.
+process.on("unhandledRejection", (reason) => {
+  console.error("💥 UNHANDLED REJECTION (server kept running):", reason?.stack || reason);
+});
 const PORT = process.env.PORT;
 app.listen(
   PORT,

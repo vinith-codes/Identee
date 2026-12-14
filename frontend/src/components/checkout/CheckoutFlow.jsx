@@ -8,16 +8,20 @@ import CheckoutStepper from "./CheckoutStepper";
 import AddressStep from "./AddressStep";
 import OrderSummaryStep from "./OrderSummaryStep";
 import PaymentStep from "./PaymentStep";
+import { checkoutSavedFor } from "../../utils/fc2Shop";
 
 // items/buyNow are optional overrides for the "Buy Now" flow.
 // Leave both undefined for normal cart checkout (falls back to redux cart).
 // The address and coupon survive a reload (this browser tab only); the step lives in the URL (?step=2), so the
 // browser's Back button goes to the previous step instead of leaving checkout. Buy Now isn't kept: its items
 // come with the page and are gone after a reload anyway.
+// (14 Dec 2026) They are kept with the id of the account that chose them, and only that account gets them back. They
+// used to come back for whoever logged in next in this tab (a login that ran out, or a sign-out in another tab, left
+// them behind), so the next customer saw the last one's address and coupon — and could ship an order to it.
 const SAVE_KEY = "identee:checkout:v1";
-const readSaved = () => {
+const readSaved = (userId) => {
   try {
-    return JSON.parse(sessionStorage.getItem(SAVE_KEY) || "null") || {};
+    return checkoutSavedFor(JSON.parse(sessionStorage.getItem(SAVE_KEY) || "null"), userId);
   } catch {
     return {};
   }
@@ -26,7 +30,8 @@ const readSaved = () => {
 export default function CheckoutFlow({ items: itemsProp, buyNow: buyNowProp }) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const [saved] = useState(() => (itemsProp ? {} : readSaved()));
+  const userId = useSelector((s) => s.auth?.user?._id || null);
+  const [saved] = useState(() => (itemsProp ? {} : readSaved(userId)));
   const [shippingAddress, setShippingAddress] = useState(saved.shippingAddress || null);
   const [coupon, setCoupon] = useState(saved.coupon || null);
   const wanted = Math.min(3, Math.max(1, Number(params.get("step")) || 1));
@@ -43,13 +48,13 @@ export default function CheckoutFlow({ items: itemsProp, buyNow: buyNowProp }) {
       { state: location.state },
     );
   useEffect(() => {
-    if (itemsProp) return;
+    if (itemsProp || !userId) return;
     try {
-      sessionStorage.setItem(SAVE_KEY, JSON.stringify({ shippingAddress, coupon }));
+      sessionStorage.setItem(SAVE_KEY, JSON.stringify({ owner: userId, shippingAddress, coupon }));
     } catch {
       /* storage blocked: the form just starts over after a reload */
     }
-  }, [itemsProp, shippingAddress, coupon]);
+  }, [itemsProp, userId, shippingAddress, coupon]);
 
   // Local, editable copy of the Buy Now items — this is what lets the +/−
   // quantity controls in OrderSummaryStep actually change something. Cart

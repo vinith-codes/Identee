@@ -83,6 +83,7 @@ const fromGroup = (g) => {
       price: String(c.price),
       oldPrice: c.oldPrice > c.price ? String(c.oldPrice) : "",
       stockBySize: c.stockBySize || {},
+      stockBefore: c.stockBySize || {}, // (14 Dec 2026) what was in stock on opening: Save sends only the change
       ordered: c.ordered,
     })),
     sku: g.sku || "",
@@ -178,6 +179,17 @@ export default function ProductWizard() {
     };
   }, [editing, groupId]);
 
+  // (14 Dec 2026) the Categories link opens in a new tab: coming back here picks up a category added there
+  useEffect(() => {
+    const again = () =>
+      productAdminService
+        .options()
+        .then((o) => setCategories(o.categories))
+        .catch(() => {});
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, []);
+
   // leaving with unsaved changes: the sidebar, the settings tabs and the Back link ask first
   useReportUnsaved(dirty, "this product");
   const { confirmLeave } = useUnsavedChanges();
@@ -231,6 +243,9 @@ export default function ProductWizard() {
         }),
         sizes: form.sizes,
         stockBySize: Object.fromEntries(form.sizes.map((s) => [s, Number(c.stockBySize[s] || 0)])),
+        // (14 Dec 2026) Save used to write every colour's stock back as loaded, undoing sales made while the page was
+        // open (oversell). With what was seen on opening, the server applies only the change made here.
+        ...(c._id && c.stockBefore ? { stockBefore: c.stockBefore } : {}),
         price: Number(price),
         oldPrice: oldPrice === "" ? null : Number(oldPrice),
       };
@@ -285,7 +300,8 @@ export default function ProductWizard() {
   return (
     <div style={AW.page}>
       <style>{AW.css + RM_CSS}</style>
-      <Link to="/admin/products" className="aw-link">← All products</Link>
+      {/* (14 Dec 2026) this link left at once, losing everything typed and every photo picked: it asks first now */}
+      <Link to="/admin/products" className="aw-link" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); }}>← All products</Link>
       <h1 style={{ ...AW.h1, marginTop: 10 }}>{editing ? `Edit: ${form.name || "product"}` : "Add a ready-made product"}</h1>
       <p style={AW.lead}>
         {editing
@@ -379,7 +395,8 @@ function BasicsStep({ form, set, issues, categories }) {
         <p className="aw-help">
           The product is listed under this category on the Ready-made page.{" "}
           {active.length === 0 ? "No categories with styles yet — " : "Missing one? "}
-          <Link to="/admin/categories">add it in Storefront → Categories</Link>.
+          {/* (14 Dec 2026) opens in a new tab: leaving here lost the unsaved product */}
+          <Link to="/admin/categories" target="_blank" rel="noopener noreferrer">add it in Storefront → Categories</Link> (opens in a new tab).
         </p>
       </label>
       <label>

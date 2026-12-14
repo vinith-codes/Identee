@@ -5,6 +5,7 @@ import authService from "../services/authService";
 import { setCredentials } from "../redux/slices/authSlice";
 import { APP, adminHref } from "../utils/siteUrls";
 import { isTeamAccount } from "../utils/teamAccount";
+import { safeNextPath } from "../utils/fc2aPageHelpers";
 
 const gold = "#C9A24B";
 const goldBright = "#F0D585";
@@ -112,7 +113,9 @@ export default function LoginPage() {
   const params = new URLSearchParams(location.search);
   const expired = params.get("expired") === "1";
   const nextRaw = params.get("next") || "";
-  const next = /^\/(?!\/)/.test(nextRaw) && !nextRaw.startsWith("/login") ? nextRaw : ""; // (only a page of this site)
+  // (only a page of this site) (14 Dec 2026) a backslash is refused too: browsers read "/\host" as "//host" (another
+  // site), so such a link used to pass the check and the login then stuck on this page with an error after "Welcome"
+  const next = safeNextPath(nextRaw);
   const nameRef = useRef(null);
 
   useEffect(() => {
@@ -307,10 +310,12 @@ export default function LoginPage() {
         </div>
 
         <div className="flex gap-10 z-10">
+          {/* (14 Dec 2026) the shop's real rules here — this used to show made-up numbers ("24k+ Orders · 1.2k
+              Sellers · 98% Uptime") that a new shop can't claim */}
           {[
-            ["24k+", "Orders"],
-            ["1.2k", "Sellers"],
-            ["98%", "Uptime"],
+            ["GST", "Included"],
+            ["3+ tees", "Free delivery"],
+            ["XS–5XL", "Sizes"],
           ].map(([val, label]) => (
             <div key={label}>
               <p className="text-xl font-semibold" style={{ color: "#F3EFE6" }}>

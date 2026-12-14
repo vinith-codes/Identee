@@ -4,6 +4,7 @@
 import { useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { imageUrl } from "../utils/imageUrl";
+import { useLockBodyScroll } from "../utils/lockScroll";
 import { WALL } from "./wallHelpers";
 import "./wall.css";
 
@@ -71,17 +72,21 @@ export function useNeedLogin() {
 /** A pop-up: in the middle on a laptop, from the bottom on a phone. Esc and a tap outside close it. */
 export function Sheet({ title, onClose, wide = false, children }) {
   const box = useRef(null);
+  // (14 Dec 2026) Callers pass a new onClose on every render, and this effect re-ran each time: focus jumped from the
+  // "New board" box (or the files list) back to the pop-up after every save. The latest onClose is kept in a ref and
+  // the pop-up takes focus once, when it opens. The page lock is now the shared counted one (utils/lockScroll), so a
+  // pop-up over another pop-up no longer unfreezes the page early.
+  const closeRef = useRef(onClose);
   useEffect(() => {
-    const key = (e) => e.key === "Escape" && onClose();
-    const was = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    closeRef.current = onClose;
+  });
+  useLockBodyScroll(true);
+  useEffect(() => {
+    const key = (e) => e.key === "Escape" && closeRef.current?.();
     window.addEventListener("keydown", key);
     box.current?.focus();
-    return () => {
-      document.body.style.overflow = was;
-      window.removeEventListener("keydown", key);
-    };
-  }, [onClose]);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   return (
     <div className="wl-shade" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`wl-sheet${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box}>

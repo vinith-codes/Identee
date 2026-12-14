@@ -28,7 +28,8 @@ import { conceptSummary, unfinishedDesigns } from "../services/conceptSheets.js"
 import Order from "../models/orderModel.js";
 import Customization from "../models/customizationModel.js";
 import GarmentType from "../models/garmentTypeModel.js";
-import { uploadFile, deleteStoredFile } from "../utils/imageStorage.js";
+import { uploadFile, deleteStoredFile, isLocalUploadPath, readLocalUpload } from "../utils/imageStorage.js";
+import { STILL_MAKING, holdPictures, withPictureHolds } from "../utils/sa-pictureHolds.js";
 import { SPLIT_GAP_CM, splitParts } from "../services/splitParts.js";
 import { measureParts, placeFromLayout } from "../services/photoMeasure.js";
 import { clearKeyColour, cutOutPlainBackground, KEY_BACKGROUND, onPlainBackground } from "../services/cutoutService.js";
@@ -38,6 +39,7 @@ import { removePhotoBackground } from "../services/backgroundService.js";
 import MyPicture from "../models/myPictureModel.js";
 import { rememberPictures } from "./myPictureController.js";
 import sharp from "sharp";
+import { uprightMeta } from "../utils/uprightMeta.js";
 import { artFilters, FILTER_STYLE } from "../services/artFilterService.js";
 import { GROK_BEST, xaiConfigured, xaiEditImage, xaiModel, xaiNewImage } from "../services/xaiImageService.js";
 import { replicateConfigured, replicateModel, topazModel } from "../services/replicateService.js";
@@ -211,9 +213,14 @@ export async function whyOff(settings) {
 // (16 Nov 2026, the owner: "10 pictures a day", not 10 requests) the PICTURES a customer made today: each row counts
 // its pictures; a developed concept's automatic redraws (spelling put right) are free, so its row says what is
 // counted. Rows from before have no `counted`: their pictures (at least 1) count.
+// (14 Dec 2026) Only the pictures a person makes as a customer count. The team's own work (print copies and Topaz runs
+// for orders, the Studio, the Collection maker, collection themes, "AI: suggest places") is written under the admin's
+// name too, so a big "Prepare all" used up the admin's own day and the Design Room then said "You've made today's
+// pictures". (Those rows still count in the monthly figures and caps.)
+export const TEAM_KINDS = ["print", "studio", "collection", "theme", "placement"];
 export const usedToday = async (userId) => {
   const [row] = await AiUsage.aggregate([
-    { $match: { user: mongoose.isValidObjectId(userId) ? new mongoose.Types.ObjectId(String(userId)) : userId, createdAt: { $gte: startOfDay() } } },
+    { $match: { user: mongoose.isValidObjectId(userId) ? new mongoose.Types.ObjectId(String(userId)) : userId, createdAt: { $gte: startOfDay() }, kind: { $nin: TEAM_KINDS } } },
     { $group: { _id: null, n: { $sum: { $ifNull: ["$counted", { $max: ["$images", 1] }] } } } },
   ]);
   return row?.n || 0;
@@ -293,16 +300,34 @@ export const makeChat = asyncHandler(async (req, res) => {
 // Only pictures this feature made may be sent back to be changed.
 const isAiDesign = isAiDesignUrl;
 // A picture the customer uploaded in the Design Room (for photo to art).
-export const isOurUpload = (url) => {
+// (14 Dec 2026) "uploads/../…" is no longer one of ours (utils/imageStorage.js isLocalUploadPath)
+const ourCloudinary = (s) => {
   const cloud = process.env.CLOUDINARY_NAME?.trim();
-  const s = String(url || "");
-  return (cloud && s.startsWith(`https://res.cloudinary.com/${cloud}/`) && s.includes("/identee/")) || /^\/?uploads\/[\w\-./]+$/.test(s);
+  return Boolean(cloud && s.startsWith(`https://res.cloudinary.com/${cloud}/`) && s.includes("/identee/"));
 };
-export async function fetchOurImage(url, req) {
-  const path = url.startsWith("uploads/") ? `/${url}` : url;
-  const full = path.startsWith("/") ? `${req.protocol}://${req.get("host")}${path}` : path;
-  const r = await fetch(full);
-  if (!r.ok) throw Object.assign(new Error("That design could not be found. Make a new one."), { status: 404 });
+export const isOurUpload = (url) => {
+  const s = String(url || "");
+  return ourCloudinary(s) || isLocalUploadPath(s);
+};
+// (14 Dec 2026) Our own pictures are read from this server's disk. They used to be fetched from
+// `${req.protocol}://${req.get("host")}/uploads/…` — the Host header is whatever the visitor sends, so a customer could
+// make the server fetch from their own server or an inside address (and "uploads/../" reached any path). A picture
+// that is not on the disk is asked of this server itself on its fixed inside address, never of a host the request
+// names; old Cloudinary pictures come from our own Cloudinary account only. `req` is no longer used (kept so callers
+// don't change).
+const FETCH_MS = 60_000;
+export async function fetchOurImage(url, req) { // eslint-disable-line no-unused-vars
+  const s = String(url || "");
+  const notFound = () => Object.assign(new Error("That design could not be found. Make a new one."), { status: 404 });
+  let r;
+  if (ourCloudinary(s)) r = await fetch(s, { signal: AbortSignal.timeout(FETCH_MS) }).catch(() => null);
+  else if (isLocalUploadPath(s)) {
+    const local = await readLocalUpload(s);
+    if (local) return local;
+    const own = `http://127.0.0.1:${Number(process.env.PORT) || 5000}${s.startsWith("/") ? s : `/${s}`}`;
+    r = await fetch(own, { signal: AbortSignal.timeout(FETCH_MS) }).catch(() => null);
+  }
+  if (!r?.ok) throw notFound();
   return { data: Buffer.from(await r.arrayBuffer()), mime: r.headers.get("content-type") || "image/png" };
 }
 
@@ -333,7 +358,8 @@ async function sendFilterArt(req, res, { refused = false, left = null } = {}) {
 // -> { images: [{ url, width, height }], left }   (each picture already cut out of its background)
 // Since 15 Nov 2026 Google draws these at 4K (DESIGN_SIZE: about 3,600 × 4,800 for 3:4), so the print is sharp; the
 // one-line banner lettering stays 1K and Grok's stand-in keeps its own size. The page shows a smaller copy (?w=).
-export const makeAiDesign = asyncHandler(async (req, res) => {
+// (14 Dec 2026) wrapped in withPictureHolds: the pictures a request may make are held while it works (see below)
+export const makeAiDesign = withPictureHolds(asyncHandler(async (req, res) => {
   // the free filters work whether the AI is on or not
   if (req.body.photoUrl && !req.body.baseUrl && req.body.artStyle === FILTER_STYLE) return sendFilterArt(req, res);
   const settings = await readSettings();
@@ -343,11 +369,6 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     throw new Error(reason === "cap" ? "The design maker is taking a break until next month. You can still use the art library or upload your own picture." : "The design maker is not available right now.");
   }
   const used = await usedToday(req.user._id);
-  const left = settings.dailyPerUser - used;
-  if (left <= 0) {
-    res.status(429);
-    throw new Error(noPicturesLeft(settings.dailyPerUser, left));
-  }
 
   // a photo sent in the chat: its print copied, or used as a reference for a new design
   const copying = Boolean(req.body.copyUrl);
@@ -356,6 +377,18 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
   const fromPhoto = !copying && !inspired && !changing && Boolean(req.body.photoUrl);
   // fixing a picture that is on the tee: make it sharper, or recolour it for this tee
   const fixing = !copying && !inspired && !changing && !fromPhoto && Boolean(req.body.fixUrl) && FIX_KINDS.includes(req.body.fixKind);
+  // count: fewer options than usual (used when one message asks for pictures on several areas)
+  const wanted = Number(req.body.count) > 0 ? Math.min(Number(req.body.count), settings.imagesPerRequest) : settings.imagesPerRequest;
+  // (14 Dec 2026) The pictures this request may make are held NOW, before the AI is asked (utils/sa-pictureHolds.js).
+  // The day's count used to be read here and written only when the pictures were done, so 6 requests sent at once
+  // with 1 picture left all went ahead and 6 were drawn. `left` is now what this request holds — no await between
+  // usedToday and the hold, so two requests can't both pass.
+  const hold = holdPictures(req, { user: req.user._id, used, daily: settings.dailyPerUser, want: fromPhoto ? Math.min(2, Math.max(1, settings.imagesPerRequest)) : copying || inspired || changing || fixing ? 1 : Math.min(4, Math.max(1, wanted)) });
+  const left = hold.held;
+  if (left <= 0) {
+    res.status(429);
+    throw new Error(hold.busy ? STILL_MAKING : noPicturesLeft(settings.dailyPerUser, hold.left));
+  }
   const text = copying
     ? `Copy a design from a photo${req.body.change ? `: ${String(req.body.change).replace(/\s+/g, " ").trim().slice(0, PROMPT_MAX)}` : ""}`
     : fixing
@@ -439,7 +472,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     const photo = await fetchOurImage(req.body.photoUrl, req);
     const small = await sharp(photo.data).rotate().resize(1536, 1536, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer();
     const style = PHOTO_STYLES[req.body.artStyle] ? req.body.artStyle : "Cartoon";
-    const of = Math.min(2, Math.max(1, settings.imagesPerRequest));
+    const of = Math.min(2, Math.max(1, settings.imagesPerRequest), left); // (never more than this request holds)
     const promptFor = (i) => photoArtPrompt({ style, teeColour: teeName, teeIsDark: Boolean(req.body.teeIsDark), variation: i + 1, of });
     photoJob = { of, promptFor, image: { data: small, mime: "image/jpeg" } };
     jobs = Array.from({ length: of }, (_, i) => generateImage({ prompt: promptFor(i), image: photoJob.image, ratio: nearestRatio(req.body.ratio), size: DESIGN_SIZE }));
@@ -461,9 +494,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     const style = halftone ? HALFTONE_STYLE : AI_STYLES[req.body.style] ? req.body.style : "Bold mascot";
     const teeColour = teeName;
     const subject = halftone ? withoutHalftoneWords(text) : text;
-    // count: fewer options than usual (used when one message asks for pictures on several areas)
-    const wanted = Number(req.body.count) > 0 ? Math.min(Number(req.body.count), settings.imagesPerRequest) : settings.imagesPerRequest;
-    // (never more than the pictures left today)
+    // (never more than the pictures left today — `left` is what this request holds; `wanted` is worked out above)
     const of = Math.min(4, Math.max(1, wanted), left);
     // lettering for a tall, thin area: one long line on the widest picture (21:9; 16:9 if the model won't do 21:9)
     banner = Boolean(req.body.banner) && style === "Hand lettering";
@@ -472,7 +503,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     jobs = Array.from({ length: of }, (_, i) => {
       const prompt = newDesignPrompt({ subject, style, teeColour, teeIsDark: Boolean(req.body.teeIsDark), variation: i + 1, of, oneLine: banner });
       if (!banner) return generateImage({ prompt, ratio: nearestRatio(req.body.ratio), size: DESIGN_SIZE });
-      return generateImage({ prompt, ratio: "21:9" }).catch((err) => (err?.status === 400 ? generateImage({ prompt, ratio: "16:9" }) : Promise.reject(err)));
+      return generateImage({ prompt, ratio: "21:9" }).catch((err) => (bannerRetry(err) ? generateImage({ prompt, ratio: "16:9" }) : Promise.reject(err)));
     });
   }
 
@@ -510,16 +541,42 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     res.status(err?.status || 502);
     throw new Error(err?.message || "The design maker had a problem. Please try again.");
   }
+  // (14 Dec 2026) The pictures are made (and paid to Google or Grok) by now. The usage row used to be written only at the
+  // very end, after the cut-out, the halftone dots and saving the files: when one of those failed (a full disk, a
+  // damaged answer) the request ended with an error and NO row — the month's figures and cap missed the paid pictures
+  // and the customer's day was not charged, so they could try again and again while the failure lasted. Now a failure
+  // in those steps writes the row before the error goes back (saveUsage writes it once; the normal end writes it too).
+  let usageSaved = false;
+  const saveUsage = async ({ measuredNow = 0, stored = [] } = {}) => {
+    if (usageSaved) return;
+    usageSaved = true;
+    await AiUsage.create({
+      user: req.user._id,
+      kind: copying ? "copy" : inspired ? "inspired" : fixing ? "fix" : fromPhoto ? "photo" : changing ? "change" : "new",
+      prompt: text.slice(0, PROMPT_MAX),
+      style: halftone ? HALFTONE_STYLE : fromPhoto ? req.body.artStyle : changing || copying ? undefined : req.body.style,
+      images: made.length,
+      // (Google's 4K pictures at the 4K price, 15 Nov 2026; the one-line banner lettering is still drawn at 1K)
+      costInr: Math.round((made.length * (byGrok ? settings.grokPricePerImageInr : banner ? settings.pricePerImageInr : designPictureCost(settings)) + measuredNow * (settings.chatPricePerMessageInr || 0)) * 100) / 100,
+      model: byGrok ? xaiModel() : aiImageModel(),
+      ...(byGrok ? { grokUrls: stored.map((s) => s.url) } : {}),
+    });
+  };
+  const orCharge = (step) =>
+    step.catch(async (err) => {
+      await saveUsage().catch((e) => console.error("[ai] usage row not saved:", e?.message || e));
+      throw err;
+    });
   // cut each design out of its plain background here, so "Add to tee" is instant in the Design Room
   // (an enhanced photo is not cut: it is a photograph, its light parts are not a background)
   const keepPhoto = fixing && req.body.fixKind === "photo";
-  let cut = await Promise.all(
+  let cut = await orCharge(Promise.all(
     made.map((m) =>
       keepPhoto
         ? sharp(m.buffer).metadata().then((md) => ({ buffer: m.buffer, mime: m.mime, width: md.width || 1024, height: md.height || 1024, cut: false }))
         : cutOutPlainBackground(m.buffer).catch(() => ({ buffer: m.buffer, mime: m.mime, width: 1024, height: 1024, cut: false })),
     ),
-  );
+  ));
   // a one-line banner: drop the empty space around the words, so it runs the full length of the strip
   if (banner) {
     cut = await Promise.all(
@@ -550,9 +607,9 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
           : c,
       ),
     );
-    sources = await Promise.all(smooth.map((c, i) => (cut[i] !== c ? uploadFile(c.buffer, c.mime, "ai-designs").then((u) => u.url) : null)));
+    sources = await orCharge(Promise.all(smooth.map((c, i) => (cut[i] !== c ? uploadFile(c.buffer, c.mime, "ai-designs").then((u) => u.url) : null))));
   }
-  const stored = await Promise.all(cut.map((c) => uploadFile(c.buffer, c.mime, "ai-designs")));
+  const stored = await orCharge(Promise.all(cut.map((c) => uploadFile(c.buffer, c.mime, "ai-designs"))));
   // (4 Dec 2026) A copy of a whole side of a tee ("Copy the design" on a photo of a tee: a chest logo and a scene along
   // the hem) used to go on the print area as one picture, its parts wherever the picture AI drew them in the frame:
   // the chest logo landed at the stomach, the hem scene above the hem — the mistake the concept sheets had on 21 Nov.
@@ -597,17 +654,7 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
     return st === HALFTONE_STYLE ? "" : st;
   };
 
-  await AiUsage.create({
-    user: req.user._id,
-    kind: copying ? "copy" : inspired ? "inspired" : fixing ? "fix" : fromPhoto ? "photo" : changing ? "change" : "new",
-    prompt: text.slice(0, PROMPT_MAX),
-    style: halftone ? HALFTONE_STYLE : fromPhoto ? req.body.artStyle : changing || copying ? undefined : req.body.style,
-    images: made.length,
-    // (Google's 4K pictures at the 4K price, 15 Nov 2026; the one-line banner lettering is still drawn at 1K)
-    costInr: Math.round((made.length * (byGrok ? settings.grokPricePerImageInr : banner ? settings.pricePerImageInr : designPictureCost(settings)) + measured * (settings.chatPricePerMessageInr || 0)) * 100) / 100,
-    model: byGrok ? xaiModel() : aiImageModel(),
-    ...(byGrok ? { grokUrls: stored.map((s) => s.url) } : {}),
-  });
+  await saveUsage({ measuredNow: measured, stored });
   // My pictures: what the picture shows, in the customer's words — a changed or fixed picture keeps the words of
   // the one it was made from ("a lion with a crown, make it blue")
   const wasAbout = async (url) => (url ? (await MyPicture.findOne({ user: req.user._id, url: String(url) }).lean())?.about || "" : "");
@@ -622,14 +669,35 @@ export const makeAiDesign = asyncHandler(async (req, res) => {
           : text;
   await rememberPictures(req.user._id, stored.map((s, i) => ({ url: s.url, kind: "ai", about, style: madeStyle(i), source: sources[i] || "", width: cut[i].width, height: cut[i].height })));
   res.status(201).json({ images: stored.map((s, i) => ({ url: s.url, width: cut[i].width, height: cut[i].height, ...(parts[i] ? { parts: parts[i] } : {}) })), left: Math.max(0, settings.dailyPerUser - used - made.length) });
-});
+}));
+
+// (14 Dec 2026) Banner lettering: when the 21:9 picture fails, it is asked again at 16:9. The retry waited for a 400,
+// but generateImage (services/aiImageService.js) turns Google's 400 "this shape isn't offered" into a 502 — so it never
+// ran and the customer got "The design maker had a problem". Now any failure but a refusal (422) or an answer without a
+// picture is tried once more at 16:9.
+export const bannerRetry = (err) => !err?.noImage && (err?.status === 400 || err?.badRequest === true || err?.status === 502);
+
+// (14 Dec 2026) The small text helpers (slogans, "Improve my idea", edit by chat, reading a photo, photo-or-art for
+// print) called Google's text AI without the monthly cap and without writing it down, so their cost never showed in
+// the admin's figures and the cap never stopped them. Now each one stops at Google's monthly cap like the Assistant,
+// and each answer is one AiChatUsage line (counted with the chat, not as a picture). Slogans, improve and edit stay
+// open to visitors (the page sends no login with them, and "Improve my idea" is free for everyone); the route adds a
+// per-address and an all-visitors daily ceiling so a script can't run them all day (routes/aiRoutes.js).
+// Their cost: about ₹0.03 each — written down at a quarter of an Assistant message's price (₹0.05 by default), so
+// the figures are on the safe side without letting a flood of free calls use up the month's cap at once.
+export const textHelperCost = (settings) => Math.round(((Number(settings?.chatPricePerMessageInr) || 0) / 4) * 1000) / 1000;
+async function textHelperCapped(settings) {
+  return googleCapped(settings, await monthSpend());
+}
+export const countTextHelper = (req, settings, what, costInr = textHelperCost(settings)) =>
+  AiChatUsage.create({ user: req?.user?._id || null, costInr, model: `text:${what}` }).catch(() => {});
 
 // POST /api/ai/slogans  (no login needed; limited per address in the route)
 // { ask, tone?, avoid?: [lines already shown] } -> { slogans: [..] }
 // Costs a fraction of a paisa, so it is not counted against the picture limits.
 export const makeSlogans = asyncHandler(async (req, res) => {
   const settings = await readSettings();
-  if (!settings.enabled || !aiTextConfigured()) {
+  if (!settings.enabled || !aiTextConfigured() || (await textHelperCapped(settings))) {
     res.status(503);
     throw new Error("Slogans to order are not available right now.");
   }
@@ -641,7 +709,9 @@ export const makeSlogans = asyncHandler(async (req, res) => {
   const tone = ["Funny", "Bold", "Emotional", "Simple"].includes(req.body.tone) ? req.body.tone : undefined;
   const avoid = Array.isArray(req.body.avoid) ? req.body.avoid.map((x) => String(x).slice(0, 80)).slice(-20) : [];
   try {
-    res.json({ slogans: await writeSlogans({ ask, tone, avoid }) });
+    const slogans = await writeSlogans({ ask, tone, avoid });
+    await countTextHelper(req, settings, "slogans");
+    res.json({ slogans });
   } catch {
     res.status(502);
     throw new Error("I couldn’t think of any just now. Please try again.");
@@ -655,7 +725,7 @@ export const makeSlogans = asyncHandler(async (req, res) => {
 // Text only — costs a fraction of a paisa, so it is not counted against the picture limits.
 export const makeImprovedIdea = asyncHandler(async (req, res) => {
   const settings = await readSettings();
-  if (!settings.enabled || !aiTextConfigured()) {
+  if (!settings.enabled || !aiTextConfigured() || (await textHelperCapped(settings))) {
     res.status(503);
     throw new Error("Improving ideas isn’t available right now — your own words work fine too.");
   }
@@ -674,7 +744,9 @@ export const makeImprovedIdea = asyncHandler(async (req, res) => {
   }));
   const styles = Object.entries(AI_STYLES).map(([name, about]) => ({ name, about: String(about).slice(0, 120) }));
   try {
-    res.json(await improveIdea({ idea, teeColour: str(req.body.teeColour || "white", 30), teeIsDark: Boolean(req.body.teeIsDark), styles, areas }));
+    const improved = await improveIdea({ idea, teeColour: str(req.body.teeColour || "white", 30), teeIsDark: Boolean(req.body.teeIsDark), styles, areas });
+    await countTextHelper(req, settings, "improve");
+    res.json(improved);
   } catch {
     res.status(502);
     throw new Error("I couldn’t improve that just now. Try again, or draw it with your own words.");
@@ -685,7 +757,7 @@ export const makeImprovedIdea = asyncHandler(async (req, res) => {
 // { message, design } -> { reply, ops }   — "edit the tee by chat" (see services/aiTextService.js planEdit)
 export const makeEdit = asyncHandler(async (req, res) => {
   const settings = await readSettings();
-  if (!settings.enabled || !aiTextConfigured()) {
+  if (!settings.enabled || !aiTextConfigured() || (await textHelperCapped(settings))) {
     res.status(503);
     throw new Error("I can’t do that right now.");
   }
@@ -714,7 +786,9 @@ export const makeEdit = asyncHandler(async (req, res) => {
     })),
   };
   try {
-    res.json(await planEdit({ message, design }));
+    const plan = await planEdit({ message, design });
+    await countTextHelper(req, settings, "edit");
+    res.json(plan);
   } catch {
     res.status(502);
     throw new Error("I couldn’t work that out just now. Please try again.");
@@ -724,7 +798,8 @@ export const makeEdit = asyncHandler(async (req, res) => {
 // one row of the admin's list of requests
 const requestRow = (r) => ({ when: r.createdAt, who: r.user?.name || r.user?.email || "Customer", kind: r.kind, prompt: r.prompt, images: r.images, costInr: r.costInr, ai: /^grok/.test(r.model || "") ? "Grok" : "Google" });
 
-// GET /api/ai/admin  (admin or seller): the settings, this month's use and the use since the start
+// GET /api/ai/admin  (admins only — 14 Dec 2026: it was open to sellers too, and it holds customers' names, emails,
+// phone numbers and prompts; routes/aiRoutes.js): the settings, this month's use and the use since the start
 export const getAiAdmin = asyncHandler(async (req, res) => {
   const settings = await readSettings();
   const month = await monthSpend();
@@ -759,7 +834,7 @@ export const getAiAdmin = asyncHandler(async (req, res) => {
   });
 });
 
-// GET /api/ai/admin/requests?before=<date>  (admin or seller): the next 50 requests older than that date
+// GET /api/ai/admin/requests?before=<date>  (admins only, 14 Dec 2026): the next 50 requests older than that date
 export const getAiRequests = asyncHandler(async (req, res) => {
   const before = new Date(String(req.query.before));
   if (Number.isNaN(before.getTime())) {
@@ -798,6 +873,10 @@ export const saveAiAdmin = asyncHandler(async (req, res) => {
     "ai.topazPricePerUnitInr": req.body.topazPricePerUnitInr,
     "ai.price4kPerImageInr": req.body.price4kPerImageInr,
   };
+  // (14 Dec 2026) Every value is checked first, and only then is anything saved. Each key used to be saved as soon as it
+  // was checked, so a wrong value half-way down the list stopped the save AFTER the keys above it were written (the
+  // monthly cap changed) while the page said the save had failed — the admin thought nothing had changed.
+  const toSave = [];
   for (const [key, raw] of Object.entries(incoming)) {
     if (raw === undefined) continue;
     let value = raw;
@@ -815,6 +894,9 @@ export const saveAiAdmin = asyncHandler(async (req, res) => {
         throw new Error(`${DEFAULTS[key].description}: enter a number from ${min} to ${max}.`);
       }
     }
+    toSave.push([key, value]);
+  }
+  for (const [key, value] of toSave) {
     await Setting.findOneAndUpdate(
       { key },
       { $set: { value, updatedBy: req.user._id }, $setOnInsert: { type: DEFAULTS[key].type, category: CATEGORY, description: DEFAULTS[key].description, isPublic: false } },
@@ -890,7 +972,7 @@ export async function makeAiPrintCopy({ designId, index, user, req, settings, al
   const garment = await GarmentType.findOne({ key: design.garmentType }).lean();
   const dark = isDarkHex(garment?.colors?.find((c) => c.slug === design.color)?.hex);
   const stored = await fetchOurImage(el.src, req);
-  const meta = await sharp(stored.data).rotate().metadata();
+  const meta = await uprightMeta(stored.data); // the turned size (utils/uprightMeta.js, 14 Dec 2026)
   // (16 Nov 2026, "no photo will get shrinked") the AI gives about 4,096 px: a picture already 4K or bigger would come
   // back SMALLER, so it is never copied (Prepare for print only copies under 3,840 px; this guards the admin's button)
   if (Math.max(meta.width, meta.height) >= 3840) throw fail(400, `This picture is already 4K (${meta.width} × ${meta.height} px): an AI copy would be smaller, so it prints from the picture itself.`);
@@ -1036,7 +1118,7 @@ export const dropPrintPicture = asyncHandler(async (req, res) => {
 // daily picture requests. When it can't be read (AI off, out of credit), the chat uses its own rules instead.
 export const makePhotoPlan = asyncHandler(async (req, res) => {
   const settings = await readSettings();
-  if (!settings.enabled || !aiTextConfigured()) {
+  if (!settings.enabled || !aiTextConfigured() || (await textHelperCapped(settings))) {
     res.status(503);
     throw new Error("Reading photos isn't available right now.");
   }
@@ -1049,6 +1131,8 @@ export const makePhotoPlan = asyncHandler(async (req, res) => {
   const areas = (Array.isArray(req.body.areas) ? req.body.areas : []).slice(0, AI_AREAS_MAX).map((a) => ({ key: String(a?.key || "").slice(0, 40), label: String(a?.label || "").slice(0, 60), ...spotWhereOf(a) }));
   try {
     const plan = await readPhotoRequest({ image: { data: small, mime: "image/jpeg" }, message: String(req.body.message || "").slice(0, PROMPT_MAX), styles: Object.keys(AI_STYLES), photoStyles: Object.keys(PHOTO_STYLES), areas });
+    // (14 Dec 2026) counted — a photo read by the larger text model: an Assistant message's price
+    await countTextHelper(req, settings, "photo-plan", settings.chatPricePerMessageInr);
     res.json(plan);
   } catch (err) {
     res.status(err?.status === 503 ? 503 : 502);

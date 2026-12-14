@@ -128,18 +128,36 @@ function Editor({ colKey, list, onBack }) {
   }, [colKey]);
 
   // the draft saves itself a moment after each change
+  // (14 Dec 2026) one save at a time: a save asked for while one is on its way runs right after it, with the
+  // newest draft. Two saves used to go out together, and if the older one reached the server last, the
+  // draft went back to the older state.
+  const inFlight = useRef(null);
+  const again = useRef(false);
   const saveNow = useCallback(async () => {
     clearTimeout(saveTimer.current);
     saveTimer.current = 0;
     if (!latest.current) return;
-    setSaveState("saving");
-    try {
-      await studioService.saveTheme(colKey, latest.current);
-      setSaveState("saved");
-    } catch (err) {
-      setSaveState("failed");
-      toast.error(`The draft didn't save: ${apiError(err)}`);
+    if (inFlight.current) {
+      again.current = true;
+      return inFlight.current;
     }
+    setSaveState("saving");
+    const job = (async () => {
+      try {
+        do {
+          again.current = false;
+          await studioService.saveTheme(colKey, latest.current);
+        } while (again.current);
+        setSaveState(saveTimer.current ? "waiting" : "saved");
+      } catch (err) {
+        setSaveState("failed");
+        toast.error(`The draft didn't save: ${apiError(err)}`);
+      } finally {
+        inFlight.current = null;
+      }
+    })();
+    inFlight.current = job;
+    return job;
   }, [colKey]);
   const saveSoon = useCallback(() => {
     clearTimeout(saveTimer.current);
@@ -262,7 +280,9 @@ function Editor({ colKey, list, onBack }) {
 
   const ai = (body) =>
     run(body.mode === "three" ? "The AI is making 3 choices…" : body.mode === "all" || body.mode === "banner" ? "The AI is looking at the tees and drawing a banner (up to a minute)…" : "The AI is working…", async () => {
-      clearTimeout(saveTimer.current);
+      // (14 Dec 2026) a change still waiting is saved first. The timer used to be only cleared, so when the AI
+      // then failed, that change was never saved ("Changes…" until the next edit or leaving the page).
+      if (saveTimer.current) await saveNow();
       const r = await studioService.aiTheme(colKey, { ...body, theme: latest.current });
       if (r.choices) {
         setChoices(r.choices);

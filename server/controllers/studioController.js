@@ -461,6 +461,14 @@ export const deleteStudioDesign = asyncHandler(async (req, res) => {
     throw new Error("Unpublish the tee before deleting it.");
   }
   await removeStudioProduct(design._id);
+  // (14 Dec 2026) a tee that was ever in the shop is never deleted for good (the owner's rule: keep the old live tees).
+  // It goes from the Studio and the shop like Manage the shop's Delete: the record stays, marked "removed", so an
+  // order or a customer's copy made from it still works. Only a tee that never went live is deleted outright.
+  // (marked in one direct step, so an older record missing a field it now needs is still marked, never left half-done)
+  if (design.publishedAt) {
+    await ReadyDesign.updateOne({ _id: design._id }, { $set: { status: "removed", removedAt: new Date() } });
+    return res.json({ ok: true, kept: true });
+  }
   await design.deleteOne();
   res.json({ ok: true });
 });

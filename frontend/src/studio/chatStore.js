@@ -5,7 +5,7 @@
 //   logged in  → saved to the customer's account (server: /api/chats), so it opens on any device
 //   visitor    → saved in this browser; moved to the account when they log in
 // A chat: { id, type, title, colour, designId, updatedAt, at, owner, body: { chat, chatState, aiPlaced, memory, design } }
-// with design = { elements, colour, size, designId, name, locked, players }.
+// with design = { elements, colour, size, designId, name, locked, players, team, rows } (team + rows: 14 Dec 2026).
 // 13 Nov 2026 (feedback 9): the whole chat is kept (no more "last 80 messages"); a long one stays under the server's
 // limit by dropping old version pictures and old idea cards, never messages. Each copy carries a stamp (`at`, only
 // goes up) so an older copy can't be saved over a newer one, and an owner, so a chat left in a shared browser never
@@ -62,9 +62,15 @@ export const worthKeeping = (body) => Boolean(body?.chat?.some((m) => m?.from ==
 
 export const SAVE_MAX = 900_000; // characters of a saved chat (the server refuses over 1,000,000)
 export const PICTURED = 40; // the newest version cards keep their picture and tee copy ("Go back to this")
-const blobPhoto = (m) => Boolean(m?.photo && /^blob:/.test(String(m.photo.url || "")));
+// (14 Dec 2026) also a message of several photos (m.photos): those came back after a reload as broken pictures shown
+// as sent, with no "not sent"
+const onDevice = (p) => /^blob:/.test(String(p?.url || ""));
+const blobPhoto = (m) => Boolean((m?.photo && onDevice(m.photo)) || (Array.isArray(m?.photos) && m.photos.some(onDevice)));
 // a photo still on this device's own link when the page closed (it was being sent): gone after a reload, so a line
-const notSent = (m) => ({ from: "me", text: [m.text, "(photo not sent)"].filter(Boolean).join(" ") });
+const notSent = (m) => {
+  const n = Array.isArray(m.photos) ? m.photos.length : 1;
+  return { from: "me", text: [m.text, n > 1 ? `(${n} photos not sent)` : "(photo not sent)"].filter(Boolean).join(" ") };
+};
 const pictured = (m) => Boolean(m?.version && (m.version.thumb || Array.isArray(m.version.elements)));
 // an old version card keeps its number and words only
 const thinVersion = (m) => ({ ...m, version: { n: m.version.n, label: m.version.label, colour: m.version.colour || null } });

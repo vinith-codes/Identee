@@ -45,6 +45,18 @@ export const customerCancelMode = (order) => {
 export const forCustomer = (order) => {
   const o = typeof order?.toObject === "function" ? order.toObject() : { ...order };
   delete o.printFiles;
+  // (14 Dec 2026) the shop's own notes stay with the shop: the print team's note (e.g. "photo is blurry, print
+  // anyway"), the admin's status undo, the delivery wallet entries, who delivers it, the invoice claim, and
+  // Razorpay's refund error text used to be sent to the customer too (My Orders and the order page)
+  delete o.printNote;
+  delete o.statusUndo;
+  delete o.transaction;
+  delete o.deliveryPerson;
+  delete o.invoiceClaimedAt;
+  if (o.refund && typeof o.refund === "object") {
+    o.refund = { ...o.refund };
+    delete o.refund.error;
+  }
   o.cancelMode = customerCancelMode(order);
   return o;
 };
@@ -111,6 +123,18 @@ const tellShop = (subject, html) =>
   shopInbox()
     .then((to) => to && mailer().sendMail({ from: fromAddress(), to, subject, html: `<div style="font-family:Arial, sans-serif">${html}</div>` }))
     .catch((e) => console.error("[cancel] shop email failed:", e.message));
+
+// (14 Dec 2026) A customer paid online, the order couldn't be placed (out of stock, or the design changed while
+// paying), and the automatic refund FAILED. This used to be a log line only — the money stayed with the shop and
+// nobody knew. The email is the lasting record: the checkout itself is deleted after 7 days.
+export const tellShopCheckoutRefundFailed = ({ razorpayOrderId, paymentId, amount, user, reason, error }) =>
+  tellShop(
+    `REFUND NEEDED — a paid checkout wasn't placed and its refund failed (₹${amount})`,
+    `<p>A customer paid <b>₹${amount}</b> online, but the order wasn't placed: ${plain(reason)}.</p>` +
+      `<p><b>The automatic refund FAILED — refund it from the Razorpay dashboard.</b> Reason: ${plain(error)}</p>` +
+      `<p>Razorpay payment: <b>${plain(paymentId)}</b><br>Razorpay order: ${plain(razorpayOrderId)}<br>Customer id: ${plain(user)}</p>` +
+      `<p>The customer was told we'll refund it within 2 working days.</p>`,
+  );
 
 const tellPrintTeam = (order) =>
   shopInbox()

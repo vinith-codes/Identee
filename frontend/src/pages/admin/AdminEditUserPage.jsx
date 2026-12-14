@@ -20,9 +20,11 @@ const ADMIN = {
 };
 
 // What each tick box gives the person, in plain words.
+// (14 Dec 2026) Admin and Seller are one or the other: an admin who was also ticked as a seller was quietly shut out
+// of the admin-only pages (the server treats them as a seller). Ticking one now unticks the other.
 const ROLES = [
   ["isAdmin", "Admin", "Full access to this admin panel: orders, customers, products, prices and other admins."],
-  ["isSeller", "Seller", "Can add and manage their own products."],
+  ["isSeller", "Seller", "Can add and manage their own products only. Not for admins — an admin can already do this."],
   ["isDelivery", "Delivery person", "Can see and update the orders given to them for delivery."],
   ["hideUserManagement", "Hide the customers list", "This person will not see the Customers page."],
 ];
@@ -67,6 +69,9 @@ const AdminEditUserPage = () => {
     setForm((prev) => ({
       ...prev,
       [name]: type === "checkbox" ? checked : value,
+      // (14 Dec 2026) admin or seller, not both
+      ...(name === "isAdmin" && checked ? { isSeller: false } : {}),
+      ...(name === "isSeller" && checked ? { isAdmin: false } : {}),
     }));
   };
 
@@ -203,6 +208,12 @@ They will be able to see every order and customer, change products and prices, a
                 </span>
               </label>
             ))}
+            {form.isAdmin && form.isSeller && (
+              <p role="alert" style={{ margin: "6px 0 0", fontSize: 12.5, lineHeight: 1.4, color: "#B4232C" }}>
+                This person is ticked as both an admin and a seller, so the admin pages treat them as a seller. Untick
+                one of them.
+              </p>
+            )}
           </div>
 
           <button

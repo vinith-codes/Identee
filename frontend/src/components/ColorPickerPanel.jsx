@@ -14,6 +14,7 @@
 // Drop-in replacement anywhere you currently have <input type="color">.
 
 import { useRef, useEffect, useState, useCallback } from "react";
+import { hexToRgb } from "../utils/fc2bLow";
 
 const C = {
   ink: "#1C1A14",
@@ -51,15 +52,10 @@ function hslToHex(h, s, l) {
   return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
 }
 
-function hexToRgb(hex) {
-  const h = hex.replace("#", "");
-  if (h.length !== 6) return { r: 0, g: 0, b: 0 };
-  return {
-    r: parseInt(h.slice(0, 2), 16),
-    g: parseInt(h.slice(2, 4), 16),
-    b: parseInt(h.slice(4, 6), 16),
-  };
-}
+// (14 Dec 2026) hexToRgb now lives in utils/fc2bLow.js: a short "#fff" used
+// to come back as black; it is now read as white. Anything that isn't a hex
+// colour (like the "__premium_gold" marker) still gives black there, but the
+// panel no longer sends that black back on open (see the colour effect below).
 
 function rgbToHex(r, g, b) {
   const clamp = (n) => Math.max(0, Math.min(255, Math.round(n)));
@@ -127,6 +123,7 @@ export default function ColorPickerPanel({
   });
 
   const squareRef = useRef(null);
+  const hueRef = useRef(null);
   const draggingSquare = useRef(false);
   const draggingHue = useRef(false);
 
@@ -135,10 +132,18 @@ export default function ColorPickerPanel({
     return rgbToHex(r, g, b);
   })();
 
+  // (14 Dec 2026) This used to send a colour back the moment the panel
+  // opened. For Gold/Silver (or any value it can't read) that colour was
+  // black, so reopening the picker quietly turned Gold text black. Now only
+  // a colour the customer actually changes here is sent back.
+  const lastSent = useRef(currentHex);
   useEffect(() => {
     const { r, g, b } = hsvToRgb(hue, sat, val);
     setRgbText({ r: Math.round(r), g: Math.round(g), b: Math.round(b) });
-    onChange?.(rgbToHex(r, g, b));
+    const hex = rgbToHex(r, g, b);
+    if (hex === lastSent.current) return;
+    lastSent.current = hex;
+    onChange?.(hex);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hue, sat, val]);
 
@@ -152,21 +157,36 @@ export default function ColorPickerPanel({
     setVal(1 - y / rect.height);
   }, []);
 
+  const updateFromHuePos = useCallback((clientX) => {
+    const el = hueRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = Math.max(0, Math.min(clientX - rect.left, rect.width));
+    setHue((x / rect.width) * 360);
+  }, []);
+
+  // (14 Dec 2026) Only mouse events were handled, so on phones a finger
+  // could tap the square or the hue bar but not slide along them. Pointer
+  // events cover mouse, finger and pen alike (with touch-action: none on
+  // both so the page doesn't scroll instead).
   useEffect(() => {
     const handleMove = (e) => {
       if (draggingSquare.current) updateFromSquarePos(e.clientX, e.clientY);
+      if (draggingHue.current) updateFromHuePos(e.clientX);
     };
     const handleUp = () => {
       draggingSquare.current = false;
       draggingHue.current = false;
     };
-    window.addEventListener("mousemove", handleMove);
-    window.addEventListener("mouseup", handleUp);
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
     return () => {
-      window.removeEventListener("mousemove", handleMove);
-      window.removeEventListener("mouseup", handleUp);
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
     };
-  }, [updateFromSquarePos]);
+  }, [updateFromSquarePos, updateFromHuePos]);
 
   const handleRgbInput = (channel, raw) => {
     const n = Math.max(0, Math.min(255, Number(raw) || 0));
@@ -401,7 +421,8 @@ export default function ColorPickerPanel({
       {/* Saturation/Value square */}
       <div
         ref={squareRef}
-        onMouseDown={(e) => {
+        onPointerDown={(e) => {
+          e.preventDefault();
           draggingSquare.current = true;
           updateFromSquarePos(e.clientX, e.clientY);
         }}
@@ -412,6 +433,7 @@ export default function ColorPickerPanel({
           borderRadius: 12,
           overflow: "hidden",
           cursor: "crosshair",
+          touchAction: "none",
           background: `hsl(${hue}, 100%, 50%)`,
         }}
       >
@@ -446,6 +468,7 @@ export default function ColorPickerPanel({
 
       {/* Hue slider */}
       <div
+        ref={hueRef}
         style={{
           position: "relative",
           height: 14,
@@ -454,18 +477,12 @@ export default function ColorPickerPanel({
           background:
             "linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red)",
           cursor: "pointer",
+          touchAction: "none",
         }}
-        onMouseDown={(e) => {
+        onPointerDown={(e) => {
+          e.preventDefault();
           draggingHue.current = true;
-          const rect = e.currentTarget.getBoundingClientRect();
-          const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-          setHue((x / rect.width) * 360);
-        }}
-        onMouseMove={(e) => {
-          if (!draggingHue.current) return;
-          const rect = e.currentTarget.getBoundingClientRect();
-          const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-          setHue((x / rect.width) * 360);
+          updateFromHuePos(e.clientX);
         }}
       >
         <div

@@ -162,9 +162,36 @@ export const getReadyDesign = asyncHandler(async (req, res) => {
   });
 });
 
+// (14 Dec 2026) Is the customer's copy still exactly the shop tee (nothing changed in the Design Room)? Both sides are
+// read through the copy's own shape (defaults added, extra keys dropped), then compared with the keys sorted.
+const sortedJson = (v) =>
+  Array.isArray(v)
+    ? `[${v.map(sortedJson).join(",")}]`
+    : v && typeof v === "object"
+      ? `{${Object.keys(v)
+          .filter((k) => v[k] !== undefined)
+          .sort()
+          .map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`)
+          .join(",")}}`
+      : JSON.stringify(v ?? null);
+const plainElements = (els) => new Customization({ elements: Array.isArray(els) ? els : [] }).toObject().elements || [];
+export function sameAsShopTee(copy, design) {
+  if (!copy || !design) return false;
+  if (copy.garmentType && design.garmentType && copy.garmentType !== design.garmentType) return false;
+  return sortedJson(plainElements(copy.elements)) === sortedJson(plainElements(design.elements));
+}
+// which earlier copy to use again (newest first): to order as shown, only an unchanged one; to change it, the one they
+// were changing (else any)
+export function pickReadyCopy(copies, design, forChange = false) {
+  const list = Array.isArray(copies) ? copies : [];
+  if (forChange) return list.find((c) => !sameAsShopTee(c, design)) || list[0] || null;
+  return list.find((c) => sameAsShopTee(c, design)) || null;
+}
+
 // POST /api/ready-designs/:slug/copy  (login) -> { customizationId }
 // The customer's own copy of the design, to put in the cart / buy now (the existing design checkout). A copy made
-// earlier and not ordered yet is used again, so pressing Buy twice doesn't fill My designs with copies.
+// earlier and not ordered yet is used again, so pressing Buy twice doesn't fill My designs with copies (only one still
+// exactly as shown, for the cart and Buy now — see pickReadyCopy).
 export const copyReadyDesign = asyncHandler(async (req, res) => {
   const slug = String(req.params.slug || "");
   if (!(await shopOpen())) {
@@ -184,7 +211,14 @@ export const copyReadyDesign = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("This design isn't in the shop.");
   }
-  const mine = await Customization.findOne({ user: req.user._id, fromReady: design._id, color: chosen.slug, orderedAt: null, hiddenAt: null }).sort({ updatedAt: -1 });
+  // (14 Dec 2026) Any earlier un-ordered copy used to be handed back, so after "Customize this tee" (their photo, new
+  // words) the ready-made page's "Add to cart" / "Buy now" ordered that changed copy, not the tee shown, at a
+  // different price. Now "Add to cart" / "Buy now" get a copy that is still exactly the tee shown (or a new one), and
+  // "Customize this tee" ({ forChange: true }) goes back to the copy they were changing, as before.
+  const copies = await Customization.find({ user: req.user._id, fromReady: design._id, color: chosen.slug, orderedAt: null, hiddenAt: null })
+    .sort({ updatedAt: -1 })
+    .limit(30);
+  const mine = pickReadyCopy(copies, design, req.body?.forChange === true);
   if (mine) return res.json({ customizationId: mine._id, garmentType: mine.garmentType });
   const copy = await Customization.create({
     garmentType: design.garmentType,

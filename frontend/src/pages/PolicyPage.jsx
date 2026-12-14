@@ -14,7 +14,9 @@ import { fetchPublicSettings } from "../redux/slices/publicSettingsSlice";
 import { POLICY_LINKS } from "../utils/policyLinks";
 import { LEGAL_ENTITY } from "../utils/legalEntity";
 
-const UPDATED = "18 October 2026";
+// (14 Dec 2026) updated to match the live shop: flat delivery charge, self-serve cancel in My orders, pictures kept
+// on our own server (not Cloudinary), and the Google Analytics / Meta Pixel cookies said in the Privacy policy.
+const UPDATED = "14 December 2026";
 
 // The rules in one place, so a change is made once.
 const RULES = {
@@ -124,6 +126,7 @@ const PAGES = {
           <li><strong>Your designs:</strong> the text, pictures and logos you upload or create, and preview pictures of your design.</li>
           <li><strong>Messages:</strong> what you send us through the contact form, email or WhatsApp.</li>
           <li><strong>On your device:</strong> the site saves your sign-in and your unfinished design in your browser’s storage, so they are still there when you come back.</li>
+          <li><strong>How the shop is used:</strong> the pages you visit, your device and browser, and your rough location — see “Analytics and advertising cookies” below.</li>
         </ul>
       </>],
       ["How we use it", <>
@@ -141,11 +144,16 @@ const PAGES = {
         <ul>
           <li><strong>Razorpay</strong> — to take online payments;</li>
           <li><strong>courier partners</strong> — your name, phone and address, to deliver your order;</li>
-          <li><strong>Cloudinary</strong> — stores the pictures you upload and your design previews;</li>
+          <li><strong>our hosting provider</strong> — the pictures you upload and your design previews are stored on our own server;</li>
           <li><strong>Google</strong> — when you use the AI design assistant, your request (and any photo you give it) is sent to Google’s AI service to make the picture, and to xAI (Grok) when Google can’t make it;</li>
           <li><strong>our email provider</strong> — to send sign-in codes and order emails;</li>
+          <li><strong>Google Analytics and Meta (Facebook)</strong> — see “Analytics and advertising cookies” below;</li>
           <li>government authorities, when the law requires it.</li>
         </ul>
+      </>],
+      ["Analytics and advertising cookies", <>
+        <p>The shop uses <strong>Google Analytics</strong> and the <strong>Meta Pixel</strong>. They set cookies in your browser and tell Google and Meta which pages you visit, along with your device, browser and rough location, so we can see how the shop is used and how our ads are doing. We do not give them your name, email, phone, address or designs.</p>
+        <p>You can block or delete these cookies in your browser’s settings, or with a tracker blocker — the shop works the same without them.</p>
       </>],
       ["How long we keep it", <>
         <p>We keep your account and order details while your account is open, and invoices for as long as tax law requires. Your saved designs stay in your account until you delete them or ask us to.</p>
@@ -174,7 +182,7 @@ const PAGES = {
           <li><strong>Custom (design-your-own) orders</strong> can be cancelled for a full refund until we start printing — usually within 24 hours of placing the order. Once printing has started, the order can’t be cancelled.</li>
           <li><strong>Ready-made products</strong> can be cancelled any time before they are dispatched.</li>
         </ul>
-        <p>To cancel, contact us at {contactLine(b)}{b.phone ? <> or call {b.phone}</> : null} with your order number as soon as possible.</p>
+        <p>To cancel, open <Link to="/orders">My orders</Link> and tap <strong>Cancel order</strong>. While the order hasn’t been packed or sent for printing, it is cancelled straight away and an online payment is refunded automatically. After that, the button becomes <strong>Ask to cancel</strong>: we look at your request and email you our answer. You can also contact us at {contactLine(b)}{b.phone ? <> or call {b.phone}</> : null} with your order number.</p>
       </>],
       ["If something is wrong with your order", <>
         <p>We check every print, but if you receive an item that is <strong>misprinted, damaged, a different size from what you ordered, or the wrong item</strong>, we will reprint it or refund it at no cost to you. Please:</p>
@@ -224,7 +232,7 @@ const PAGES = {
         <p className="pol-note">Working days are Monday to Saturday, excluding public holidays. These times are estimates; we will keep you updated if there is a delay.</p>
       </>],
       ["Delivery charges", <>
-        <p>Delivery charges depend on your state and are shown at checkout before you pay. Orders above a certain amount may ship free — the checkout shows it when your order qualifies.</p>
+        <p>Delivery is a flat <strong>₹100 per order</strong>, and <strong>free when your order has 3 or more pieces</strong>. Orders made only of tees from <strong>Shop your IDENTEE</strong> always ship free. The checkout shows the delivery charge before you pay.</p>
       </>],
       ["Tracking your order", <>
         <p>You can follow your order’s status under <Link to="/orders">My orders</Link>. When it is dispatched, we share the courier details so you can track the parcel.</p>

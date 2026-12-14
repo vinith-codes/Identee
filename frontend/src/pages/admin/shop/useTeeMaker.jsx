@@ -49,11 +49,20 @@ export default function useTeeMaker() {
   const stop = useRef(false);
   const uploads = useRef(new Map());
 
-  const shoot = (j) =>
+  // (14 Dec 2026) there is one camera: a second shoot() while the first was still drawing replaced its resolver, so
+  // the first caller (the AI suggestions, a layout card, a Make run) waited for ever — "Drawing…" with no way out.
+  // Now each shoot waits its turn: the calls are chained, one picture set at a time.
+  const queue = useRef(Promise.resolve());
+  const shootNow = (j) =>
     new Promise((resolve) => {
       shotDone.current = resolve;
       setJob({ ...j, id: `make${Date.now()}${Math.random()}` });
     });
+  const shoot = (j) => {
+    const turn = queue.current.then(() => shootNow(j));
+    queue.current = turn.catch(() => null);
+    return turn;
+  };
   const onShots = (pictures) => {
     setJob(null);
     const done = shotDone.current;

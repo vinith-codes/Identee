@@ -38,15 +38,32 @@ export const safeRel = (urlPath) => {
 
 const making = new Map(); // copy path -> promise, so two requests at once make one copy
 
-async function sizedCopy(rel, width) {
+// (14 Dec 2026) The small copy is made with a pixel limit, and a picture that failed is not tried again. Both were
+// missing: a small PNG that SAYS it is 60,000 × 60,000 passes the upload check (which only reads the header), and each
+// ?w= request then decoded billions of pixels again — a few requests in a loop maxed the CPU and memory until the
+// server restarted. MAX_COPY_PIXELS is sharp's own default (about 16,384 × 16,384): far above any real upload (a 4K
+// design is about 17 million pixels, a 200 MP phone photo fits); a bigger one is refused at once and sent whole.
+export const MAX_COPY_PIXELS = 268_402_689;
+const failed = new Set(); // copy paths that could not be made (cleared when it grows large)
+export const copyFailed = (out) => failed.has(out);
+
+export async function sizedCopy(rel, width) {
   const src = path.join(UPLOADS_DIR, rel);
   const out = path.join(UPLOADS_DIR, ".sizes", `${rel}.w${width}.webp`);
   if (fs.existsSync(out)) return out;
+  if (failed.has(out)) throw new Error("this picture's small copy could not be made before");
   if (making.has(out)) return making.get(out);
   const job = (async () => {
     await fs.promises.mkdir(path.dirname(out), { recursive: true });
     const tmp = `${out}.${process.pid}.tmp`;
-    await sharp(src, { limitInputPixels: false }).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(tmp);
+    try {
+      await sharp(src, { limitInputPixels: MAX_COPY_PIXELS }).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(tmp);
+    } catch (err) {
+      if (failed.size > 5000) failed.clear();
+      failed.add(out);
+      await fs.promises.rm(tmp, { force: true }).catch(() => {});
+      throw err;
+    }
     await fs.promises.rename(tmp, out);
     return out;
   })().finally(() => making.delete(out));
@@ -79,6 +96,7 @@ export function uploadsRouter() {
       next(); // the full file, then
     }
   });
-  router.use(express.static(UPLOADS_DIR, { maxAge: "30d", immutable: true, index: false, dotfiles: "ignore" }));
+  // (14 Dec 2026) nosniff: a browser opens each file only as the type its ending says — it never guesses a web page
+  router.use(express.static(UPLOADS_DIR, { maxAge: "30d", immutable: true, index: false, dotfiles: "ignore", setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff") }));
   return router;
 }

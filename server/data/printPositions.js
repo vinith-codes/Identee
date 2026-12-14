@@ -302,10 +302,12 @@ export const catalogForGarment = (garment) => {
       place: area.place,
       collarCm: collarWithChart(area, garment), // the print pack reads the start line from here
       cm: sized ? groupsOf(sized.cmBySize) : null,
-      // the print pack reads the page size from here. A new (opt-in) place gets the chart sizes too (kids, 4XL / 5XL),
-      // so its page is the size the customer designed on; the older places keep the page they always printed with
-      // (old orders print exactly as before)
-      cmBySize: sized ? (area.optIn ? withChartSizes(sized.cmBySize, garment) : sized.cmBySize) : null,
+      // the print pack reads the page size from here. Every place gets the chart sizes too (kids, 4XL / 5XL), so the
+      // page is the size the customer designed on (positionsForGarment gives the design room the same sizes).
+      // (14 Dec 2026) Only the new (opt-in) places had them: a 4XL / 5XL / kids' print on Centre Front, Full Front,
+      // Full Back, a chest or a sleeve fell back to the L page — printed smaller than designed (a kids' one bigger
+      // than the child's tee). XS–3XL pages are unchanged, so those orders print exactly as before.
+      cmBySize: sized ? withChartSizes(sized.cmBySize, garment) : null,
       exact: sized ? sized.exact : false,
       guideCm: area.cm,
       guideBySize: area.bySize || null,

@@ -1,4 +1,4 @@
-import Product from "../models/productModel.js";
+import Product, { LIVE } from "../models/productModel.js";
 import OfferBanner from "../models/offerBannerModel.js";
 // (the exact file name: Linux servers only find exact names — "videoBannerModel.js" worked on Windows only)
 import VideoBanner from "../models/Videobannermodel.js";
@@ -111,8 +111,11 @@ const deleteBanner = asyncHandler(async (req, res) => {
 const getBanners = asyncHandler(async (req, res) => {
   try {
     const { gender } = req.query;
+    // (14 Dec 2026) only banners of tees on sale: a hidden product's banner still showed, and tapping through led to a
+    // tee that couldn't be added to the cart.
     const productsWithBanners = await Product.find({
       "banners.0": { $exists: true },
+      ...LIVE,
     }).select("banners");
 
     const banners = productsWithBanners.flatMap((product) =>

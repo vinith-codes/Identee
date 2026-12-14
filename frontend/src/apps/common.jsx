@@ -80,6 +80,8 @@ export const PrivateRoute = ({ children }) => {
   const user = getUserInfo();
   const location = useLocation();
   // Remember where they were going; LoginPage sends them back after OTP.
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  // (14 Dec 2026) with its ?query too: it used to keep only the path, so the Wall email's "send your 4K files" link
+  // (/wall/me?files=…) lost which tee after the login and the sheet never opened.
+  if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
   return children;
 };

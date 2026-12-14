@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import waitlistService from "../../services/waitlistService";
+import { csvText } from "../../utils/loCsv";
 import { THEME as theme, getInputStyle, getLabelStyle } from "../../theme/theme";
 
 const DEFAULT_SUBJECT = "It's here: new IDENTEE designs are live";
@@ -92,7 +93,7 @@ export default function WaitlistPage() {
 
   const downloadCsv = () => {
     const rows = [["Email", "Name", "Joined", "Told"], ...data.entries.map((e) => [e.email, e.name, fmt(e.createdAt), e.notifiedAt ? fmt(e.notifiedAt) : ""])];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const csv = csvText(rows); // (14 Dec 2026) cells starting with = + - @ are kept as text, not run as formulas
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const a = document.createElement("a");
     a.href = url;

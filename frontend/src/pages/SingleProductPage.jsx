@@ -15,11 +15,13 @@ import { SHOP_CSS } from "../components/shop/shopStyles";
 import { money } from "../utils/money";
 import shopService from "../services/shopService";
 import { fetchCart } from "../redux/slices/cartWishlistSlice";
+import { cartLineFor } from "../utils/fc2Shop";
 import { imageUrl } from "../utils/imageUrl";
 import { colourHex, isLight } from "../utils/colours";
 import { useShopOpen } from "../utils/shopOpen";
 import { useBackClose } from "../utils/backClose";
 import ShopComingSoon from "../components/ShopComingSoon";
+import { starCount } from "../utils/fc2bLow"; // (14 Dec 2026) a rating outside 0-5 used to break the page ("★".repeat(-1))
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const LOW_LEFT = 5; // "Only N left" at or below this
@@ -140,9 +142,22 @@ export default function SingleProductPage() {
     setBusy(true);
     setMsg(null);
     try {
-      await axios.post(`${BACKEND_URL}/api/products/${v._id}/addtocart`, { qty, size, action: "add" }, { headers: { Authorization: `Bearer ${token}` } });
+      // (14 Dec 2026) When this size was already in the cart, the server's "add" put in just 1 more, whatever quantity
+      // was chosen, while this page said "Added 3 × size M". Now the page looks at the cart first and asks for the
+      // new total (old + chosen) on that line, and says what the cart really holds afterwards.
+      const config = { headers: { Authorization: `Bearer ${token}` } };
+      const cart = await dispatch(fetchCart(token)).unwrap().catch(() => null);
+      const line = cartLineFor(cart, v._id, size);
+      const body = line ? { cartItemId: line._id, qty: Number(line.qty || 0) + qty, size, action: "set" } : { qty, size, action: "add" };
+      const { data: res } = await axios.post(`${BACKEND_URL}/api/products/${v._id}/addtocart`, body, config);
       dispatch(fetchCart(token));
-      setMsg({ ok: true, cart: true, text: `Added ${qty} × size ${size} to your cart.` });
+      const now = Number(cartLineFor(res?.cartItems, v._id, size)?.qty) || 0;
+      const text = !now
+        ? "Added to your cart."
+        : now === qty
+          ? `Added ${qty} × size ${size} to your cart.`
+          : `Added to your cart. You now have ${now} × size ${size} in it.`;
+      setMsg({ ok: true, cart: true, text });
     } catch (err) {
       setMsg({ text: err.response?.data?.message || "Couldn't add it to your cart. Please try again." });
     } finally {
@@ -229,7 +244,7 @@ export default function SingleProductPage() {
           <p className="pp-sub">{[style, pd.fabric, pd.gender && pd.gender !== "Unisex" ? `For ${pd.gender.toLowerCase()}` : null].filter(Boolean).join(" · ")}</p>
           {v.numReviews > 0 && (
             <a href="#reviews" className="pp-rating">
-              <span aria-hidden="true">{"★".repeat(Math.round(v.rating))}{"☆".repeat(5 - Math.round(v.rating))}</span> {Number(v.rating).toFixed(1)} · {v.numReviews} review{v.numReviews === 1 ? "" : "s"}
+              <span aria-hidden="true">{"★".repeat(starCount(v.rating))}{"☆".repeat(5 - starCount(v.rating))}</span> {Number(v.rating).toFixed(1)} · {v.numReviews} review{v.numReviews === 1 ? "" : "s"}
             </a>
           )}
 

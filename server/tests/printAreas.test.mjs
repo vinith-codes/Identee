@@ -210,16 +210,21 @@ test("kids' sizes and 4XL / 5XL get sizes for the new places the same way as for
   assert.equal(catalogForGarment(garment).find((x) => x.key === "lower-back").collarCm["7-8"], low.collarCm["7-8"]);
   assert.equal(positions.find((x) => x.key === "full-front").collarCm["7-8"], undefined);
   assert.equal(positions.find((x) => x.key === "full-front").collarCm, CATALOG_BY_KEY["full-front"].collarCm);
-  // the print pack's page (catalogForGarment) is the size the customer designed on, for the new places; the older
-  // places keep the page they always printed with (L for a size the print team's sheet lacks), so old orders print
-  // exactly as before
+  // the print pack's page (catalogForGarment) is the size the customer designed on — for EVERY place (14 Dec 2026:
+  // the older places used to have no 4XL / 5XL / kids page, so those prints fell back to the L page, smaller than
+  // designed). XS–3XL pages are unchanged, so those orders print exactly as before.
   const pack = catalogForGarment(garment);
-  for (const key of NEW_KEYS) {
-    const page = pack.find((x) => x.key === key).cmBySize;
-    const room = positions.find((x) => x.key === key).cmBySize;
-    for (const size of ["4XL", "5XL", "7-8"]) assert.deepEqual(page[size], room[size], `${key} ${size}`);
+  const before = { "full-front": { M: [35, 52], "3XL": [37, 54] }, "centre-front": { M: [28, 32], "3XL": [32, 36] } };
+  for (const area of pack.filter((a) => a.cmBySize)) {
+    const room = positions.find((x) => x.key === area.key)?.cmBySize;
+    if (!room) continue; // (a place this garment doesn't offer)
+    for (const size of ["4XL", "5XL", "7-8"]) assert.deepEqual(area.cmBySize[size], room[size], `${area.key} ${size}`);
   }
-  assert.equal(pack.find((x) => x.key === "full-front").cmBySize["4XL"], undefined);
+  for (const [key, sizes] of Object.entries(before)) {
+    const page = pack.find((x) => x.key === key).cmBySize;
+    for (const [size, cm] of Object.entries(sizes)) assert.deepEqual(page[size], cm, `${key} ${size} unchanged`);
+    assert.deepEqual(page["5XL"], page["3XL"], `${key} 5XL prints at the 3XL page, as designed`);
+  }
 });
 
 test("the AI area lists keep 40 areas (none of the places is cut off) and carry where each one is", () => {
