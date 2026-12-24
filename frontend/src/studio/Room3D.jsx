@@ -3,12 +3,12 @@
 // The 3D "Design Room": a warm studio with the chosen tee floating in the
 // centre. Each print area is a decal (DecalGeometry) pressed onto the tee at
 // its true physical size; its picture comes from the area's Konva render.
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, forwardRef } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, forwardRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, OrbitControls, PerformanceMonitor, Sparkles, useGLTF } from "@react-three/drei";
 import { GatedReflectorMaterial } from "./GatedReflectorMaterial";
 import * as THREE from "three";
-import { DecalGeometry } from "three/examples/jsm/geometries/DecalGeometry.js";
+import { decalNear, hitAlong } from "./decalNear";
 import { areaCentreRaw, fitDistance, sideAtPoint, unwidenX, widenDepth, widenX } from "./teeModel";
 import { dipFrontNeck } from "./neckDip";
 import { LABEL_VIEW, labelCloser, labelSpot, pressLabel } from "./neckLabel";
@@ -726,19 +726,27 @@ function widenGeometry(geo, k, half) {
     const kz = widenDepth(x, k, half);
     pos.setXYZ(i, widenX(x, k, half), pos.getY(i), mid + (pos.getZ(i) - mid) * kz);
     // a stretched surface turns its normals the other way (divided by the stretch), its tangents with it
-    if (nor) nor.setXYZ(i, ...v.set(nor.getX(i) / kx, nor.getY(i), nor.getZ(i) / kz).normalize().toArray());
-    if (tan) tan.setXYZ(i, ...v.set(tan.getX(i) * kx, tan.getY(i), tan.getZ(i) * kz).normalize().toArray(), tan.getW(i));
+    // (14 Dec 2026: set straight from the vector — no new list per corner, about 70,000 per size tap)
+    if (nor) {
+      v.set(nor.getX(i) / kx, nor.getY(i), nor.getZ(i) / kz).normalize();
+      nor.setXYZ(i, v.x, v.y, v.z);
+    }
+    if (tan) {
+      v.set(tan.getX(i) * kx, tan.getY(i), tan.getZ(i) * kz).normalize();
+      tan.setXYZ(i, v.x, v.y, v.z);
+    }
   }
   pos.needsUpdate = true;
 }
 
-function useTeeGeometry(model, widen = 1) {
-  const gltf = useGLTF(model.url);
-  const hang = model.hangHalfHeight;
-  const dip = model.neckDip;
-  const half = model.bodyHalf;
-  const k = half && widen > 0 ? widen : 1;
-  const built = useMemo(() => {
+// (14 Dec 2026, phone smoothness) The model copied to floats, placed and given its collar dip — the same for every
+// size, so it is made once per model and each size tap only widens a copy of it (the copy and dip took about half of
+// a size tap's freeze). Never drawn itself, so it holds nothing on the graphics card.
+const teeBases = new WeakMap(); // gltf.scene → Map(neckDip → { geo, src })
+function teeBase(gltf, dip) {
+  let byDip = teeBases.get(gltf.scene);
+  if (!byDip) teeBases.set(gltf.scene, (byDip = new Map()));
+  if (!byDip.has(dip)) {
     gltf.scene.updateMatrixWorld(true);
     let src = null;
     gltf.scene.traverse((o) => {
@@ -749,6 +757,21 @@ function useTeeGeometry(model, widen = 1) {
     // centring: the heights are still the anchors' own. The tee's size and middle stay the same, so the Review,
     // cart and order pictures keep their framing.
     if (dip) dipFrontNeck(geo, dip);
+    byDip.set(dip, { geo, src });
+  }
+  return byDip.get(dip);
+}
+
+function useTeeGeometry(model, widen = 1) {
+  const gltf = useGLTF(model.url);
+  const hang = model.hangHalfHeight;
+  const dip = model.neckDip;
+  const half = model.bodyHalf;
+  const k = half && widen > 0 ? widen : 1;
+  const built = useMemo(() => {
+    const base = teeBase(gltf, dip);
+    const src = base.src;
+    const geo = base.geo.clone(); // this size's own copy (freed below when the size changes)
     if (k !== 1) widenGeometry(geo, k, half);
     geo.computeBoundingBox();
     const c = new THREE.Vector3();
@@ -781,12 +804,10 @@ const SLEEVE_DEPTH = 0.09; // metres: enough for the sleeve's curve, not enough 
 // own direction can sit on a fold and tilt the whole print.)
 function sleeveNormal(probe, r, p, geometry, firstHit) {
   const sum = new THREE.Vector3();
-  const ray = new THREE.Raycaster();
   for (let i = -2; i <= 2; i++) {
     for (let j = -2; j <= 2; j++) {
       const q = new THREE.Vector3(p.x, p.y + (j / 2) * geometry.h * 0.35, p.z + (i / 2) * geometry.w * 0.35);
-      ray.set(r.origin(q), r.dir);
-      const hit = ray.intersectObject(probe, false)[0];
+      const hit = hitAlong(probe, r.origin(q), r.dir); // (14 Dec 2026: the same hit, only the triangles in line tested)
       // only the sleeve's outer face (a ray past the sleeve's edge would hit the body)
       if (hit && Math.abs(hit.distance - firstHit.distance) < 0.06) sum.add(hit.face.normal);
     }
@@ -822,7 +843,9 @@ function keepFacing(geo, n, min) {
 function landOn(probe, spot) {
   const p = new THREE.Vector3(...areaCentreRaw(spot)).applyMatrix4(probe.userData.toModel);
   const r = RAY[spot.side];
-  const hit = new THREE.Raycaster(r.origin(p), r.dir).intersectObject(probe, false)[0];
+  // (14 Dec 2026, phone smoothness) only the tee's triangles across the ray's line are tested — the same hit; stepping
+  // into the room tested ~20 print areas against all ~60,000 triangles (about 200 ms on a laptop, ~1 s on a phone)
+  const hit = hitAlong(probe, r.origin(p), r.dir);
   return hit ? { p, r, hit } : null;
 }
 
@@ -843,7 +866,8 @@ function pressOn(probe, geometry) {
     const xAxis = up.clone().cross(n).normalize();
     const yAxis = n.clone().cross(xAxis);
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, n));
-    const geo = new DecalGeometry(probe, hit.point.clone(), new THREE.Euler().setFromQuaternion(q), new THREE.Vector3(geometry.w, geometry.h, flat ? 0.18 : SLEEVE_DEPTH));
+    // (14 Dec 2026) decalNear: the same shape as DecalGeometry, only the tee's triangles near the print looked at
+    const geo = decalNear(probe, hit.point.clone(), new THREE.Euler().setFromQuaternion(q), new THREE.Vector3(geometry.w, geometry.h, flat ? 0.18 : SLEEVE_DEPTH));
     // a sleeve print must stay on the sleeve's outer face: drop the bits that
     // landed on folds turned away from it, the hem's inside or the body behind
     if (!flat) keepFacing(geo, n, 0.3);
@@ -944,13 +968,29 @@ function Decal({ probe, spot, canvas, version, areaKey, onPick, interactive, ord
 // print area: it can't be tapped (taps go through to the tee as before), it never fades with the prints, and the
 // print files never see it. It shows through the neck opening from the front, and close up in the "label" view.
 const noHit = () => {};
+// (14 Dec 2026, phone smoothness) The label's woven picture for a size, drawn once per size and kept: weaving it pixel by
+// pixel was most of a size tap's freeze (about 35 ms on a laptop, several times that on a phone). A new size's picture
+// is drawn just after the tap has been shown, not inside it. (A failed one — its font didn't load — is not kept.)
+const labelArts = new Map();
+function labelArt(size) {
+  if (!labelArts.has(size)) {
+    const art = new Promise((ok) => setTimeout(ok, 0))
+      .then(() => neckLabelCanvas({ size }))
+      .catch((err) => {
+        labelArts.delete(size);
+        throw err;
+      });
+    labelArts.set(size, art);
+  }
+  return labelArts.get(size);
+}
 function NeckLabel({ probe, model, label }) {
   const built = useMemo(() => pressLabel(probe, labelSpot(model, label.lengthCm)), [probe, model, label.lengthCm]);
   const [tex, setTex] = useState(null);
   useEffect(() => {
     let alive = true;
     // the same woven tag on every colour (14 Nov 2026): only the size on its tab changes
-    neckLabelCanvas({ size: label.size })
+    labelArt(label.size)
       .then((canvas) => {
         if (!alive) return;
         const t = new THREE.CanvasTexture(canvas);
@@ -986,10 +1026,18 @@ function landOnce(probe, spot) {
   return seen.get(k);
 }
 
-function useTargets(hotspots, probe) {
-  return useMemo(
-    () =>
-      (hotspots || [])
+// (14 Dec 2026, phone smoothness) Returns a getter: the places are only needed when the tee is pointed at or tapped, so
+// they are worked out in a quiet moment after the tee is drawn (or at the first tap, if that comes sooner) — no longer
+// inside the tap that stepped into the room or changed the size (about 40–200 ms on a laptop, several times on a phone).
+const NO_HOTSPOTS = [];
+const placesMade = new WeakMap(); // probe → WeakMap(hotspots → places)
+function placesOf(hotspots, probe) {
+  let byList = placesMade.get(probe);
+  if (!byList) placesMade.set(probe, (byList = new WeakMap()));
+  if (!byList.has(hotspots)) {
+    byList.set(
+      hotspots,
+      hotspots
         .map(({ key, spot, main }) => {
           const landed = landOnce(probe, spot);
           // rank: the smaller area wins where areas overlap, but a side's main area is favoured
@@ -998,8 +1046,20 @@ function useTargets(hotspots, probe) {
           return landed ? { key, side: spot.side, at: landed.hit.point, w: spot.w, h: spot.h, rank } : null;
         })
         .filter(Boolean),
-    [hotspots, probe],
-  );
+    );
+  }
+  return byList.get(hotspots);
+}
+function useTargets(hotspots, probe) {
+  const list = hotspots || NO_HOTSPOTS;
+  useEffect(() => {
+    if (!list.length) return undefined;
+    const later = window.requestIdleCallback ? (fn) => window.requestIdleCallback(fn, { timeout: 1500 }) : (fn) => setTimeout(fn, 200);
+    const stop = window.cancelIdleCallback || clearTimeout;
+    const id = later(() => placesOf(list, probe));
+    return () => stop(id);
+  }, [list, probe]);
+  return useCallback(() => placesOf(list, probe), [list, probe]);
 }
 
 // The print area under the pointer on a piece: of those that contain the point, the one with the lowest rank
@@ -1039,7 +1099,7 @@ function Bottoms({ part, teeCentre, colour, areas, hotspots, glowKey, glowSpot, 
   // the two models' own placement against each other, then the offset
   const [ox, oy, oz] = part.offset || [0, 0, 0];
   const at = [centre.x - teeCentre.x + ox, centre.y - teeCentre.y + oy, centre.z - teeCentre.z + oz];
-  const areaAt = (e) => areaUnder(e, mesh.current, targets, activeKey);
+  const areaAt = (e) => areaUnder(e, mesh.current, targets(), activeKey);
   return (
     <mesh
       ref={mesh}
@@ -1157,7 +1217,7 @@ function Tee({ model, colour, areas, onPickArea, interactive, still, spotsRef, t
   const teeHotspots = useMemo(() => (model.bottom ? (hotspots || []).filter((h) => !onBottoms(h.spot)) : hotspots), [hotspots, model.bottom]);
   const bottomHotspots = useMemo(() => (hotspots || []).filter((h) => onBottoms(h.spot)), [hotspots]);
   const targets = useTargets(teeHotspots, probe);
-  const areaAt = (e) => areaUnder(e, mesh.current, targets, activeKey);
+  const areaAt = (e) => areaUnder(e, mesh.current, targets(), activeKey);
   const baseScale = TEE_SCALE * (model.outfit?.scale || 1);
   const hovered = useRef(null);
   const hover = (key) => {

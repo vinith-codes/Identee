@@ -6,6 +6,7 @@
 // sits (y, % down the area). The customer then changes the words.
 // role: this text is the player's name / number on a team order (studio/teamOrder.js).
 // link: texts with the same link always say the same thing — change one and the others follow.
+// sample: (24 Dec 2026) only an example, to be changed: Review and Add to cart ask when it is still there (sampleWords.js).
 
 const YEAR = new Date().getFullYear();
 
@@ -18,10 +19,10 @@ export const TEMPLATES = [
     label: "Team jersey",
     says: "A small team name on the chest, and the team name, player name and number on the back. Ordering for a team? In Review every player gets their own name and number.",
     items: [
-      { areas: ["left-chest"], text: "TEAM NAME", cm: 1.6, y: 50, link: "team" },
-      { areas: ["full-back", "centre-back"], text: "TEAM NAME", cm: 4, y: 12, link: "team" },
-      { areas: ["full-back", "centre-back"], text: "PLAYER", cm: 5, y: 31, role: "name" },
-      { areas: ["full-back", "centre-back"], text: "07", cm: 20, y: 68, role: "number" },
+      { areas: ["left-chest"], text: "TEAM NAME", sample: true, cm: 1.6, y: 50, link: "team" },
+      { areas: ["full-back", "centre-back"], text: "TEAM NAME", sample: true, cm: 4, y: 12, link: "team" },
+      { areas: ["full-back", "centre-back"], text: "PLAYER", sample: true, cm: 5, y: 31, role: "name" },
+      { areas: ["full-back", "centre-back"], text: "07", sample: true, cm: 20, y: 68, role: "number" },
     ],
   },
   {
@@ -30,8 +31,8 @@ export const TEMPLATES = [
     label: "Name & number",
     says: "Each person's name and a big number on the back; the front stays free for anything you like.",
     items: [
-      { areas: ["full-back", "centre-back"], text: "PLAYER", cm: 5, y: 22, role: "name" },
-      { areas: ["full-back", "centre-back"], text: "10", cm: 22, y: 60, role: "number" },
+      { areas: ["full-back", "centre-back"], text: "PLAYER", sample: true, cm: 5, y: 22, role: "name" },
+      { areas: ["full-back", "centre-back"], text: "10", sample: true, cm: 22, y: 60, role: "number" },
     ],
   },
   {
@@ -40,8 +41,8 @@ export const TEMPLATES = [
     label: "Office & company",
     says: "Your company name on the chest, and each person's name across the top of the back.",
     items: [
-      { areas: ["left-chest"], text: "COMPANY", cm: 1.6, y: 50, link: "company" },
-      { areas: ["top-back", "full-back"], text: "YOUR NAME", cm: 3, y: 50, role: "name" },
+      { areas: ["left-chest"], text: "COMPANY", sample: true, cm: 1.6, y: 50, link: "company" },
+      { areas: ["top-back", "full-back"], text: "YOUR NAME", sample: true, cm: 3, y: 50, role: "name" },
     ],
   },
   {
@@ -50,9 +51,9 @@ export const TEMPLATES = [
     label: "Event & group",
     says: "The event or group name big on the front with the year, and each person's name across the top of the back.",
     items: [
-      { areas: ["centre-front", "full-front"], text: "EVENT NAME", cm: 4, y: 32 },
+      { areas: ["centre-front", "full-front"], text: "EVENT NAME", sample: true, cm: 4, y: 32 },
       { areas: ["centre-front", "full-front"], text: String(YEAR), cm: 9, y: 62 },
-      { areas: ["top-back", "full-back"], text: "YOUR NAME", cm: 3, y: 50, role: "name" },
+      { areas: ["top-back", "full-back"], text: "YOUR NAME", sample: true, cm: 3, y: 50, role: "name" },
     ],
   },
   {
@@ -90,7 +91,7 @@ export const TEMPLATES = [
     label: "Trip tee",
     says: "The place and year on the front, with a small line under it.",
     items: [
-      { areas: ["centre-front", "full-front"], text: `GOA ${YEAR}`, cm: 7, y: 40 },
+      { areas: ["centre-front", "full-front"], text: `GOA ${YEAR}`, sample: true, cm: 7, y: 40 },
       { areas: ["centre-front", "full-front"], text: "same gang, new memories", cm: 1.8, y: 66, font: "Montserrat" },
     ],
   },
@@ -99,7 +100,7 @@ export const TEMPLATES = [
     label: "Minimal brand",
     says: "A small name on the chest and a small line across the top of the back.",
     items: [
-      { areas: ["left-chest"], text: "your brand", cm: 1.5, y: 50, font: "Montserrat" },
+      { areas: ["left-chest"], text: "your brand", sample: true, cm: 1.5, y: 50, font: "Montserrat" },
       { areas: ["top-back", "full-back"], text: `EST. ${YEAR}`, cm: 2, y: 50, font: "Montserrat" },
     ],
   },

@@ -6,10 +6,10 @@ import { readFileSync } from "node:fs";
 import { POLICY_RULES, siteGuide } from "../data/siteKnowledge.js";
 import { buildPrompt } from "../services/assistantBrain.js";
 
-test("the guide's policy numbers are the policy pages' own (PolicyPage.jsx RULES)", () => {
-  const page = readFileSync(new URL("../../frontend/src/pages/PolicyPage.jsx", import.meta.url), "utf8");
+test("the guide's policy numbers are the policy pages' own (policyRules.js RULES)", () => {
+  const page = readFileSync(new URL("../../frontend/src/utils/policyRules.js", import.meta.url), "utf8");
   const block = page.match(/const RULES = \{([\s\S]*?)\};/)?.[1];
-  assert.ok(block, "RULES found in PolicyPage.jsx");
+  assert.ok(block, "RULES found in policyRules.js");
   const onPage = Object.fromEntries([...block.matchAll(/(\w+):\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
   assert.deepEqual(onPage, POLICY_RULES);
 });
@@ -30,8 +30,9 @@ test("closed Shop / Wall: never sent there; open: explained; contact details as 
   assert.match(closed, /CONTACT US \(\/contact-us\): the Contact us page\./);
   const open = siteGuide({ shopOpen: true, wallOpen: true, email: "hello@identee.co.in", phone: "+91 90000 00000", whatsapp: "+91 90000 00001" });
   assert.match(open, /SHOP YOUR IDENTEE[^.]*is OPEN/);
-  // Shop tees are made to order: never the ready-made 1–2 day dispatch or a promised exchange
-  assert.match(open, /Shop tees are printed when ordered[^.]*not the ready-made 1–2 days[^.]*don't promise a size exchange/);
+  // Shop tees are made to order: never the 1–2 day dispatch of stocked products, and no size exchange (the owner's answer, 24 Dec 2026)
+  assert.match(open, /Shop tees are printed when ordered[^.]*not the 1–2 days of stocked products\. A Shop tee can't be exchanged for another size/);
+  assert.match(open, /PRODUCTS KEPT IN STOCK \(not Shop your IDENTEE tees\): exchanged/);
   assert.match(open, /THE WALL \(\/wall\) is OPEN/);
   assert.match(open, /email hello@identee\.co\.in, phone \+91 90000 00000, WhatsApp \+91 90000 00001/);
 });

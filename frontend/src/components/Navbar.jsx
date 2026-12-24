@@ -1148,6 +1148,17 @@ export default function Navbar() {
           .navbar-icon svg { width: 20px !important; height: 20px !important; }
           .navbar-logo { height: 54px !important; }
         }
+
+        /* (14 Dec 2026, phone check) Signed in, the logo and the 7 icons were 9 px wider than a 375 px phone (24 px on a
+           360 px one), so every page could be pushed sideways a little. Up to 400 px: a little less padding, icons 38 px
+           wide (still 42 px tall), and the logo may shrink if it is ever wider than the room left — the bar always fits. */
+        @media (max-width: 400px) {
+          .navbar-row1 { padding: 10px 10px !important; gap: 6px !important; }
+          .navbar-row1 > a { min-width: 0; flex: 0 1 auto; }
+          .navbar-logo { max-width: 100%; }
+          .navbar-right { flex-shrink: 0; }
+          .navbar-icon, .navbar-burger { min-width: 38px !important; }
+        }
       `}</style>
     </>
   );

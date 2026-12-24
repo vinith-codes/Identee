@@ -24,6 +24,12 @@ export function couponOff(subtotal, coupon) {
   return Math.round((sub * pct) / 100);
 }
 
+// (24 Dec 2026) "Add 2 more pieces for free delivery", under a delivery charge ("" when there is nothing to add)
+export const moreForFree = (rule, pieces) => {
+  const more = rule && pieces ? rule.freeFrom - pieces : 0;
+  return more > 0 ? `Add ${more} more piece${more === 1 ? "" : "s"} for free delivery` : "";
+};
+
 // Checkout's remembered address + coupon belong to one login: someone else (or nobody) gets nothing back.
 export function checkoutSavedFor(saved, userId) {
   if (!saved || typeof saved !== "object") return {};

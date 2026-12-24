@@ -6,6 +6,7 @@ import { setCredentials } from "../redux/slices/authSlice";
 import { APP, adminHref } from "../utils/siteUrls";
 import { isTeamAccount } from "../utils/teamAccount";
 import { safeNextPath } from "../utils/fc2aPageHelpers";
+import { loginWhy } from "../utils/loginWhy";
 
 const gold = "#C9A24B";
 const goldBright = "#F0D585";
@@ -117,6 +118,9 @@ export default function LoginPage() {
   // site), so such a link used to pass the check and the login then stuck on this page with an error after "Welcome"
   const next = safeNextPath(nextRaw);
   const nameRef = useRef(null);
+  // (24 Dec 2026) why the login is asked for, and the way back to the page it was asked on
+  const why = loginWhy(location.state);
+  const goBack = () => (why.reason && window.history.state?.idx > 0 ? navigate(-1) : navigate(why.back.to, { replace: true }));
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -353,6 +357,12 @@ export default function LoginPage() {
             </span>
           </div>
 
+          {APP !== "admin" && step !== "team" && (
+            <button type="button" onClick={goBack} className="text-sm mb-4 hover:underline" style={{ background: "none", border: 0, padding: "10px 0", color: goldBright, cursor: "pointer" }}>
+              ← {why.back.label}
+            </button>
+          )}
+
           {/* the site's heading font (Cormorant Garamond is never loaded, so it showed as Times) */}
           <h2
             className="text-2xl font-bold mb-1"
@@ -367,6 +377,11 @@ export default function LoginPage() {
           <p className="text-sm mb-8" style={{ color: "#8A877F" }}>
             {headings[step][1]}
           </p>
+          {APP !== "admin" && why.reason && step !== "team" && (
+            <p role="status" className="text-sm mb-6" style={{ color: "#F3EFE6", background: "#C9A24B1A", border: "1px solid #C9A24B55", borderRadius: 10, padding: "10px 12px", lineHeight: 1.5 }}>
+              <strong style={{ color: "#F0D585" }}>{why.reason}</strong> {why.then}
+            </p>
+          )}
           {expired && step === "identifier" && (
             <p role="status" className="text-sm mb-6" style={{ color: "#F0D585", background: "#C9A24B1A", border: "1px solid #C9A24B55", borderRadius: 10, padding: "10px 12px", lineHeight: 1.5 }}>
               {APP === "admin" ? "Your login has expired — please log in again." : "Your login has expired — please log in again. Anything you were designing is still here."}
@@ -401,7 +416,7 @@ export default function LoginPage() {
               </PrimaryButton>
               <p
                 className="text-xs text-center mt-6 leading-relaxed"
-                style={{ color: "#5A5852" }}
+                style={{ color: "#B9B4A8" }} // (24 Dec 2026) was #5A5852, 2.8 : 1 on this black: hard to read
               >
                 {APP === "admin"
                   ? "Not on the team list yet? Ask an IDENTEE admin to add your email."

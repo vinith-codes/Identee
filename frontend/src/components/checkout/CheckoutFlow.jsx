@@ -126,6 +126,7 @@ export default function CheckoutFlow({ items: itemsProp, buyNow: buyNowProp }) {
         {step === 2 && (
           <OrderSummaryStep
             items={items}
+            buyNow={buyNow}
             onItemsChange={setItems}
             shippingAddress={shippingAddress}
             onChangeAddress={() => setStep(1)}

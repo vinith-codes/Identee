@@ -10,7 +10,7 @@
 //
 // This file: what it says, its look and where it sits on the 3D model (no drawing — that is neckLabelArt.js).
 import * as THREE from "three";
-import { DecalGeometry } from "three/examples/jsm/geometries/DecalGeometry.js";
+import { decalNear, trianglesNear } from "./decalNear.js";
 
 // The tag at its real size (mm) and colours: the owner's own label picture (14 Nov 2026, "keep this label for all") —
 // a black woven tag with cream words and a black size tab — on every garment and every shop colour. All the sizes and
@@ -110,8 +110,10 @@ const FORWARDS = new THREE.Vector3(0, 0, 1);
  */
 export function pressLabel(probe, spot) {
   const p = new THREE.Vector3(0, 0, spot.mid).applyMatrix4(probe.userData.toModel);
-  // both sides of every piece of fabric count here (the probe itself only sees fronts)
-  const both = new THREE.Mesh(probe.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  // both sides of every piece of fabric count here (the probe itself only sees fronts). (14 Dec 2026) Only the
+  // triangles around the line the rays run along are tested — any other can't be hit, so the hits are the same.
+  const column = new THREE.Box3(new THREE.Vector3(p.x - 0.001, p.y - 0.001, -Infinity), new THREE.Vector3(p.x + 0.001, p.y + 0.001, Infinity));
+  const both = new THREE.Mesh(trianglesNear(probe.geometry, column) || probe.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   const ray = new THREE.Raycaster(new THREE.Vector3(p.x, p.y, 5), BACKWARDS);
   const through = ray.intersectObject(both, false);
   if (!through.length) return null;
@@ -123,7 +125,8 @@ export function pressLabel(probe, spot) {
   const xAxis = new THREE.Vector3(1, 0, 0);
   const yAxis = new THREE.Vector3(0, 1, 0);
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, FORWARDS));
-  const geo = new DecalGeometry(probe, inside.point.clone(), new THREE.Euler().setFromQuaternion(q), new THREE.Vector3(spot.w, spot.h, 0.03));
+  // (14 Dec 2026) the same shape as DecalGeometry, only the tee's triangles near the label looked at (decalNear.js)
+  const geo = decalNear(probe, inside.point.clone(), new THREE.Euler().setFromQuaternion(q), new THREE.Vector3(spot.w, spot.h, 0.03));
   if (!keepFront(geo)) {
     geo.dispose();
     return null; // (a model without an inner layer: nothing to print on from inside)

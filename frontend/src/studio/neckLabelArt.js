@@ -115,19 +115,31 @@ function randoms(seed) {
 // The woven look on a flat canvas: every pixel of the cloth and the words gets the weft (rows ~0.22 mm) and warp
 // (~0.16 mm) of a damask label, a little light and shade along each thread, and a fine grain — shading the cream
 // words and lighting the black cloth alike.
-function weave(img, W, H, rnd) {
+// (14 Dec 2026, phone smoothness) The same picture, quicker: each column's warp is worked out once, not for every one of
+// the ~660,000 pixels, and the picture's own 0–255 limit (its pixels are a Uint8ClampedArray) does what Math.max/min did.
+// The sums are added up in the same order, so every pixel comes out the same (tests/decalNear.test.mjs checks).
+export function weave(img, W, H, rnd) {
   const d = img.data;
   const WEFT = 0.22 * PX;
   const WARP = 0.16 * PX;
+  const kWarp = new Float64Array(W); // 0.02 × warp
+  const addWarp = new Float64Array(W); // (warp − 0.5) × 3
+  for (let x = 0; x < W; x++) {
+    const warp = 0.5 + 0.5 * Math.cos(2 * Math.PI * ((x / WARP) % 1));
+    kWarp[x] = 0.02 * warp;
+    addWarp[x] = (warp - 0.5) * 3;
+  }
   for (let y = 0; y < H; y++) {
     const weft = 0.5 + 0.5 * Math.cos(2 * Math.PI * ((y / WEFT) % 1));
-    for (let x = 0; x < W; x++) {
-      const i = (y * W + x) * 4;
+    const kWeft = 0.92 + 0.06 * weft;
+    const addWeft = (weft - 0.5) * 9;
+    for (let x = 0, i = y * W * 4; x < W; x++, i += 4) {
       if (d[i + 3] === 0) continue;
-      const warp = 0.5 + 0.5 * Math.cos(2 * Math.PI * ((x / WARP) % 1));
-      const k = 0.92 + 0.06 * weft + 0.02 * warp + (rnd() - 0.5) * 0.05;
-      const add = (weft - 0.5) * 9 + (warp - 0.5) * 3 + (rnd() - 0.5) * 8;
-      for (let ch = 0; ch < 3; ch++) d[i + ch] = Math.max(0, Math.min(255, d[i + ch] * k + add));
+      const k = kWeft + kWarp[x] + (rnd() - 0.5) * 0.05;
+      const add = addWeft + addWarp[x] + (rnd() - 0.5) * 8;
+      d[i] = d[i] * k + add;
+      d[i + 1] = d[i + 1] * k + add;
+      d[i + 2] = d[i + 2] * k + add;
     }
   }
 }

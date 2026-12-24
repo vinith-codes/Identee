@@ -8,6 +8,8 @@ import WriteReviewModal from "../components/WriteReviewmodal"; // (exact file na
 import { imageUrl } from "../utils/imageUrl";
 import { orderPaymentSummary } from "../utils/fc2aPageHelpers";
 import DesignPreview from "../components/DesignPreview";
+import customizationService from "../services/customizationService";
+import { arrivesIn, designKind } from "../utils/policyRules";
 
 
 // Product/order images are stored as relative paths (e.g. "uploads/xyz.jpg").
@@ -85,6 +87,22 @@ export default function OrderSuccessPage() {
       setLoading(false);
     }
   };
+
+  // (24 Dec 2026) when it arrives, until it is on its way. A team order takes longer, and only the design itself says
+  // that it is one (its players): asked for each design in the order. If that fails, nothing is said.
+  const [arrives, setArrives] = useState("");
+  const waiting = ["CREATED", "CONFIRMED", "PACKED"].includes(order?.orderStatus);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    let alive = true;
+    const ids = [...new Set(order.orderItems.map((it) => it.customization?._id || it.customization).filter(Boolean))];
+    Promise.all(ids.map((d) => customizationService.getCustomizationById(d)))
+      .then((designs) => alive && setArrives(arrivesIn([...designs.map(designKind), ...(order.orderItems.some((it) => it.product) ? ["ready"] : [])])))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [waiting, order]);
 
   const fetchEligibility = async () => {
     try {
@@ -230,6 +248,12 @@ export default function OrderSuccessPage() {
           >
             {banner.subtitle}
           </p>
+          {waiting && arrives && (
+            <p style={{ margin: "12px 0 0", fontSize: 14, lineHeight: 1.45, color: THEME.text, fontFamily: THEME.fontBody }}>
+              Usually arrives in <b>{arrives}</b> after you order
+              {order.createdAt ? ` (ordered ${new Date(order.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })})` : ""}.
+            </p>
+          )}
           <p
             style={{
               margin: "10px 0 0",

@@ -59,7 +59,7 @@ export default function TeamModeChoice({ teamMode, onChange, roles, sample = {},
             ))}
           </span>
           <b>Each person's own {what}</b>
-          <small>One tee per person, with their {what} from your list. Next: add your people.</small>
+          <small>One tee per person, with their {what} from your list of players.</small>
         </button>
       </div>
       {teamMode && changing && <p className="dr-tm-note">Changes on each tee: {changing}. Everything else stays the same.</p>}

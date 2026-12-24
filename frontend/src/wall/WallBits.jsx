@@ -65,7 +65,7 @@ export function useNeedLogin() {
   const location = useLocation();
   return (action) => {
     if (loggedIn()) return action();
-    navigate("/login", { state: { from: location.pathname + location.search } });
+    navigate("/login", { state: { from: location.pathname + location.search, why: "wall" } }); // (24 Dec 2026: why)
   };
 }
 

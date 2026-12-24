@@ -71,6 +71,7 @@ const gridTees = (query) => {
   }
   return lists.get(k);
 };
+const PICK_SIZE = "Pick at least one size: tap + next to it."; // (24 Dec 2026)
 const apiError = (err) => err?.response?.data?.message || "That didn't work. Please try again.";
 // a white page, as /ready-made (the site's own background is dark)
 const Page = ({ children, style }) => (
@@ -108,7 +109,7 @@ export default function ReadyDesignPage() {
         setColourSlug(null);
         setMsg(null);
         setDesign(d);
-        setQtys({ [d.sizes.includes("M") ? "M" : d.sizes[0]]: 1 });
+        setQtys({}); // (24 Dec 2026) no size chosen for them: M was already 1, so adding one L ordered two tees
       })
       .catch(() => alive && setMissing(true));
     return () => {
@@ -192,16 +193,19 @@ export default function ReadyDesignPage() {
     .filter(([, n]) => n > 0)
     .map(([size, qty]) => ({ size, qty }));
   const pieces = chosen.reduce((n, c) => n + c.qty, 0);
-  const setQty = (size, n) => setQtys((q) => ({ ...q, [size]: Math.max(0, Math.min(99, n)) }));
+  const setQty = (size, n) => (setMsg(null), setQtys((q) => ({ ...q, [size]: Math.max(0, Math.min(99, n)) })));
   const chart = (size) => design.sizeChart.find((r) => r.size === size);
 
   // the customer's own copy (login needed: it is kept in their account)
   // (14 Dec 2026) "Add to cart" / "Buy now" used to get back the copy changed in "Customize this tee" (their photo, new
   // words), so a different tee from the one shown was ordered. Now the cart and Buy now get a copy still exactly as
   // shown; changing it (forChange) goes back to the copy they were changing.
-  const myCopy = async (forChange = false) => {
+  const myCopy = async (why, forChange = false) => {
     if (!token()) {
-      navigate("/login", { state: { from: location.pathname } });
+      // (24 Dec 2026) the login says why, and comes back to the tee in the colour on screen
+      const q = new URLSearchParams(location.search);
+      q.set("colour", picked.slug);
+      navigate("/login", { state: { from: `${location.pathname}?${q}`, why, of: "tee" } });
       return null;
     }
     return forChange ? copyToChange(design.slug, picked.slug) : readyDesignService.copy(design.slug, picked.slug);
@@ -219,8 +223,8 @@ export default function ReadyDesignPage() {
   };
   const addToCart = () =>
     run("cart", async () => {
-      if (!pieces) return setMsg({ text: "Choose at least one size.", bad: true });
-      const copy = await myCopy();
+      if (!pieces) return setMsg({ text: PICK_SIZE, bad: true });
+      const copy = await myCopy("cart");
       if (!copy) return;
       await customizationService.addDesignToCart(copy.customizationId, chosen);
       dispatch(fetchCart(token()));
@@ -228,8 +232,8 @@ export default function ReadyDesignPage() {
     });
   const buyNow = () =>
     run("buy", async () => {
-      if (!pieces) return setMsg({ text: "Choose at least one size.", bad: true });
-      const copy = await myCopy();
+      if (!pieces) return setMsg({ text: PICK_SIZE, bad: true });
+      const copy = await myCopy("buy");
       if (!copy) return;
       navigate(`/buy-now/${copy.customizationId}`, {
         state: {
@@ -241,13 +245,13 @@ export default function ReadyDesignPage() {
     });
   const changeIt = () =>
     run("change", async () => {
-      const copy = await myCopy(true);
+      const copy = await myCopy("change", true);
       if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`);
     });
   // "Put my photo on it": their copy, with the trend's assistant asking for the photo (DesignRoomPage startTrend)
   const photoIt = () =>
     run("photo", async () => {
-      const copy = await myCopy(true);
+      const copy = await myCopy("photoOn", true);
       if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`, { state: { trend: { key: trend.key, name: trend.name, colours: trend.colours || [] } } });
     });
   const ownTee = isOwnTee(design);
@@ -405,19 +409,20 @@ export default function ReadyDesignPage() {
             })}
           </div>
           <p className="rd-note">Free shipping</p>
-          <div className="rd-actions">
-            <button type="button" className="rd-btn rd-btn-dark" onClick={addToCart} disabled={!!busy}>
-              {busy === "cart" ? "Adding…" : "Add to cart"}
-            </button>
-            <button type="button" className="rd-btn rd-btn-gold" onClick={buyNow} disabled={!!busy}>
-              {busy === "buy" ? "One moment…" : `Buy now${pieces ? ` · ${pieces} pc` : ""}`}
-            </button>
-          </div>
+          {/* (24 Dec 2026) above the buttons: under them it came below the screen (a laptop) or behind the bottom bar (a phone) */}
           {msg && (
-            <p className={`rd-msg${msg.bad ? " rd-msg-bad" : ""}`}>
+            <p role={msg.bad ? "alert" : "status"} className={`rd-msg${msg.bad ? " rd-msg-bad" : ""}`}>
               {msg.text} {!msg.bad && <Link to="/cart">See your cart →</Link>}
             </p>
           )}
+          <div className="rd-actions">
+            <button type="button" className="rd-btn rd-btn-dark" onClick={addToCart} disabled={!!busy}>
+              {busy === "cart" ? "Adding…" : pieces ? `Add ${pieces} to cart` : "Add to cart"}
+            </button>
+            <button type="button" className="rd-btn rd-btn-gold" onClick={buyNow} disabled={!!busy}>
+              {busy === "buy" ? "One moment…" : `Buy now${pieces ? ` · ${pieces} pc${pieces === 1 ? "" : "s"}` : ""}`}
+            </button>
+          </div>
           {/* (23 Nov 2026) a GTA tee: their own photo on the back, in the GTA look */}
           {!ownTee && <TrendPhotoBox trend={trend} onGo={photoIt} busy={busy === "photo"} addOn={design.pictureAddOn} />}
           {/* the client, 30 Oct 2026: the customer should know they can make this tee their own */}

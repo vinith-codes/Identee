@@ -510,9 +510,12 @@ export default function AddressStep({ selectedAddress, onContinue }) {
                 marginBottom: 14,
               }}
             >
+              {/* (14 Dec 2026, phone check) autoComplete on each box: a phone offers the address it has saved, instead
+                  of the customer typing every line with a thumb */}
               <Field label="Door / House No. *">
                 <input
                   value={form.doorNo}
+                  autoComplete="address-line1"
                   onChange={(e) =>
                     setForm((f) => ({ ...f, doorNo: e.target.value }))
                   }
@@ -533,6 +536,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
               <Field label="Street Name *">
                 <input
                   value={form.street}
+                  autoComplete="address-line2"
                   onChange={(e) =>
                     setForm((f) => ({ ...f, street: e.target.value }))
                   }
@@ -556,6 +560,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
               <Field label="Nearest Landmark (optional)">
                 <input
                   value={form.nearestLandmark}
+                  autoComplete="address-line3"
                   onChange={(e) =>
                     setForm((f) => ({ ...f, nearestLandmark: e.target.value }))
                   }
@@ -576,6 +581,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
               <Field label="City *">
                 <input
                   value={form.city}
+                  autoComplete="address-level2"
                   onChange={(e) =>
                     setForm((f) => ({ ...f, city: e.target.value }))
                   }
@@ -604,6 +610,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
                 ) : shippingRules.length > 0 ? (
                   <select
                     value={form.state}
+                    autoComplete="address-level1"
                     onChange={(e) =>
                       setForm((f) => ({ ...f, state: e.target.value }))
                     }
@@ -622,6 +629,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
                   // time until an admin adds at least one state.
                   <input
                     value={form.state}
+                    autoComplete="address-level1"
                     onChange={(e) =>
                       setForm((f) => ({ ...f, state: e.target.value }))
                     }
@@ -645,6 +653,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
               <Field label="Pincode *">
                 <input
                   value={form.pin}
+                  autoComplete="postal-code"
                   inputMode="numeric"
                   maxLength={6}
                   onChange={(e) =>
@@ -685,6 +694,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
               <Field label="Phone Number *">
                 <input
                   value={form.phoneNumber}
+                  autoComplete="tel-national"
                   inputMode="numeric"
                   maxLength={10}
                   onChange={(e) =>

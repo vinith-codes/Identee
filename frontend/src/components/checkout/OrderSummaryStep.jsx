@@ -3,8 +3,10 @@ import { useSelector } from "react-redux";
 import { THEME, inputStyle } from "../../theme/theme";
 import checkoutService from "../../services/checkoutService";
 import { imageUrl } from "../../utils/imageUrl";
-import { shippingNote, useShippingRule, useSiteOffer } from "../../utils/sitePricing";
-import { couponOff } from "../../utils/fc2Shop";
+import { useShippingRule, useSiteOffer } from "../../utils/sitePricing";
+import { couponOff, moreForFree } from "../../utils/fc2Shop";
+import { useQuote } from "../../utils/useQuote";
+import { arrivesIn, itemKind } from "../../utils/policyRules";
 
 const EMPTY_CART_ITEMS = [];
 
@@ -55,43 +57,42 @@ export default function OrderSummaryStep({
   onContinue,
   items: itemsProp,
   onItemsChange,
+  buyNow,
 }) {
   const cartItems = useSelector(
     (state) => state.cartWishlist?.cartItems || EMPTY_CART_ITEMS,
   );
   const { user } = useSelector((state) => state.auth);
 
-  const isEditable = Boolean(itemsProp && onItemsChange);
+  // (24 Dec 2026) not a team order: the server counts its tees from the player list, so + / − here changed nothing
+  const isEditable = Boolean(itemsProp && onItemsChange && !itemsProp.some((it) => it.product?.team));
   const items = itemsProp || cartItems;
 
   const [couponInput, setCouponInput] = useState(coupon?.code || "");
   const [couponError, setCouponError] = useState("");
   const [applying, setApplying] = useState(false);
 
-  const subtotal = items.reduce((sum, item) => sum + item.price, 0);
+  // (24 Dec 2026) The delivery charge and the total are the server's own price, asked for the same way as the payment
+  // step does: "Total Amount" left delivery out here, so it went up by ₹100 on the last step.
+  const { price, loading: pricing, error: priceError, retry } = useQuote(
+    items.length ? { shippingAddress, couponCode: coupon?.code || null, buyNow: buyNow || undefined } : null,
+    user?.token,
+    items.map((it) => `${it._id}:${it.qty}`).join(),
+  );
+  const subtotal = price?.subtotal ?? items.reduce((sum, item) => sum + item.price, 0);
   // item.price is the line total; only products with an MRP (oldPrice) add a discount
-  const mrpTotal = items.reduce(
-    (sum, item) => sum + (item.product?.oldPrice ? item.product.oldPrice * item.qty : item.price),
+  const mrpDiscount = Math.max(
+    items.reduce((sum, item) => sum + (item.product?.oldPrice ? item.product.oldPrice * item.qty - item.price : 0), 0),
     0,
   );
-  const mrpDiscount = Math.max(mrpTotal - subtotal, 0);
+  const mrpTotal = subtotal + mrpDiscount;
   // (14 Dec 2026) The money off used to be worked out once, when the coupon was applied, and kept: after + / − or
   // more tees in the cart the summary still showed the old discount and total (the payment step showed another).
   // Now it is worked out from today's subtotal every time.
-  const couponDiscount = coupon?.percentage ? couponOff(subtotal, coupon) : coupon?.discountAmount || 0;
-  const estimatedTotal = Math.max(subtotal - couponDiscount, 0);
+  const couponDiscount = price?.discountAmount ?? (coupon?.percentage ? couponOff(subtotal, coupon) : coupon?.discountAmount || 0);
   const pieces = items.reduce((n, item) => n + (Number(item.qty) || 0), 0);
   const siteOffer = useSiteOffer(); // the coupon shown on the site
   const shipRule = useShippingRule(); // ₹100 shipping, free from 3 pieces
-  // an order of only Shop your IDENTEE tees ships free (30 Oct 2026; the server's checkout decides the same way):
-  // a ready-made product in the cart, a customer's copy of a shop tee, or a Buy now of either (a Buy now of a
-  // design-room tee is neither)
-  const shopLine = (it) => {
-    if (it.customization) return Boolean(it.customization.fromReady);
-    if (String(it._id).startsWith("buynow-")) return Boolean(it.product?.shopTee || it.product?.productdetails);
-    return Boolean(it.product);
-  };
-  const freeShip = items.length > 0 && items.every(shopLine);
 
   // Finds how much stock is left for this item's size, so +/- can't push
   // qty past what's actually available.
@@ -641,21 +642,30 @@ export default function OrderSummaryStep({
           />
         )}
 
+        <PriceRow label="Delivery" value={price ? price.shippingAmount || "Free" : pricing ? "…" : "—"} />
+        {price?.shippingAmount > 0 && moreForFree(shipRule, pieces) && (
+          <p style={{ margin: "0 0 4px", fontSize: 12, color: THEME.textMuted, fontFamily: THEME.fontBody }}>{moreForFree(shipRule, pieces)}</p>
+        )}
+
         <div
           style={{ borderTop: `1px solid ${THEME.border}`, margin: "10px 0" }}
         />
-        <PriceRow label="Total Amount" value={estimatedTotal} bold />
+        <PriceRow label="Total Amount" value={price ? price.total : pricing ? "…" : "—"} bold />
+        {priceError && (
+          <p role="alert" style={{ margin: "6px 0 0", fontSize: 12.5, color: THEME.danger, fontFamily: THEME.fontBody }}>
+            {priceError}{" "}
+            <button type="button" onClick={retry} style={{ border: 0, padding: 0, background: "none", color: THEME.goldDeep, fontWeight: 700, fontSize: 12.5, textDecoration: "underline", cursor: "pointer", fontFamily: THEME.fontBody }}>
+              Try again
+            </button>
+          </p>
+        )}
 
-        <p
-          style={{
-            margin: "6px 0 0",
-            fontSize: 11,
-            color: THEME.textMuted,
-            fontFamily: THEME.fontBody,
-          }}
-        >
-          {freeShip ? "Free shipping" : shippingNote(shipRule, pieces) || "Shipping calculated at next step"}
-        </p>
+        {/* (24 Dec 2026) when it arrives, from the Shipping & Delivery page's own numbers (utils/policyRules.js) */}
+        {items.length > 0 && (
+          <p style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.45, color: THEME.text, fontFamily: THEME.fontBody }}>
+            Usually arrives in <b>{arrivesIn(items.map(itemKind))}</b> after you order.
+          </p>
+        )}
 
         {mrpDiscount + couponDiscount > 0 && (
           <div
@@ -727,7 +737,8 @@ function PriceRow({ label, value, bold, negative }) {
           fontFamily: THEME.fontBody,
         }}
       >
-        {negative ? "− " : ""}₹{value}
+        {negative ? "− " : ""}
+        {typeof value === "number" ? `₹${value}` : value}
       </span>
     </div>
   );

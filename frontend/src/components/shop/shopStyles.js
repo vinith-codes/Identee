@@ -73,6 +73,13 @@ export const SHOP_CSS = `
   .sh-dot.light { border-color: #D8CFBB; }
   .sh-dot.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--ink); }
   .sh-dot.big { width: 28px; height: 28px; }
+  /* (14 Dec 2026, phone check) touch screens: a bigger tap area round each colour dot (18 → 28 px on a card, the
+     filter's 28 → 40 px); they look the same */
+  @media (pointer: coarse) {
+    .sh-dot { position: relative; }
+    .sh-dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+    .sh-dot.big::after { inset: -6px; }
+  }
   .sh-more { font-size: 12px; color: var(--muted); }
   /* Men / Women on a design sold for both (31 Oct 2026); 36px tall so a thumb hits it on a phone */
   .sh-pair { display: flex; gap: 6px; margin-top: 8px; }

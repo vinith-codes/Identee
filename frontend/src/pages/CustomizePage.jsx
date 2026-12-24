@@ -444,7 +444,7 @@ export default function CustomizePage() {
   // autosaved, so it's still here after logging in.
   const goToLogin = () =>
     navigate("/login", {
-      state: { from: window.location.pathname + window.location.search },
+      state: { from: window.location.pathname + window.location.search, why: "design", of: "design" }, // (24 Dec 2026)
     });
   const requireLogin = (action) => (isLoggedIn() ? action() : goToLogin());
 

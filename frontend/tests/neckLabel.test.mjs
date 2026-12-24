@@ -170,7 +170,9 @@ test("one woven tag for all colours: the owner's black label with cream words, n
   const room = src("../src/studio/Room3D.jsx");
   const comp = room.slice(room.indexOf("function NeckLabel"), room.indexOf("// Print areas that can be picked"));
   assert.doesNotMatch(comp, /colour=|colour\)|labelInkDark|onLight/);
-  assert.match(comp, /neckLabelCanvas\(\{ size: label\.size \}\)/);
+  // (14 Dec 2026: drawn once per size and kept — labelArt — still from the size alone)
+  assert.match(comp, /labelArt\(label\.size\)/);
+  assert.match(room, /function labelArt\(size\) \{[\s\S]{0,200}neckLabelCanvas\(\{ size \}\)/);
   // two-colour damask: no gold, and the fine bits as in the owner's picture (high-definition damask weaves them)
   assert.ok(LABEL_TAG.lineCapMm >= 1.3 && LABEL_TAG.tmCapMm >= 1.25 && LABEL_TAG.sizeCapMm >= 3.3 && LABEL_TAG.ruleThickMm >= 0.2);
   const art = src("../src/studio/neckLabelArt.js");

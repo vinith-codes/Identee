@@ -60,6 +60,7 @@ import { cropMockup } from "./mockupCrop";
 import { NECK_LABEL, labelWords } from "./neckLabel";
 import { PhotoError, shrinkPhoto } from "./shrinkPhoto";
 import { TEMPLATES } from "./designTemplates";
+import { firstRow, rowsBeforePaste, sampleList, sampleWordsLeft } from "./sampleWords";
 import TeamModeChoice from "./TeamModeChoice";
 import SizeFinder from "./SizeFinder.jsx";
 import { FONTS, addStudioFonts, fontChoices, hasTamil } from "./fonts";
@@ -117,6 +118,7 @@ const SIZE_KEY = "identee:size";
 const ASSIST_WIDE_KEY = "identee:assistWide";
 const ASSIST_SMALL_KEY = "identee:assistSmall"; // phones: the assistant made half height ("Show the tee")
 const DARK_KEY = "identee:room-dark"; // the customer's light / dark studio choice
+const SAMPLES_OK_KEY = "identee:samplesOk"; // example words the customer said to print as they are (24 Dec 2026)
 const HISTORY_CAP = 50;
 
 // The chat worked from a snapshot of the design (base) and made next; the customer may have edited by hand
@@ -1486,7 +1488,18 @@ export default function DesignRoomPage() {
     [positions, spots, usedSig],
   );
   // small pictures of the areas that have a design, for their cards (made again only when a picture changes)
-  const thumbSig = usedKeys.map((k) => `${k}:${textures[k]?.version || 0}`).join();
+  // (14 Dec 2026, phone smoothness) made again once the words or picture have stopped changing for a moment, not on
+  // every letter typed: each one is a picture shrunk and saved (about 7 ms on a laptop, 25–30 ms on a phone, per key),
+  // and on a phone the cards are not even on screen while you type
+  const thumbSigNow = usedKeys.map((k) => `${k}:${textures[k]?.version || 0}`).join();
+  const [thumbSig, setThumbSig] = useState(thumbSigNow);
+  useEffect(() => {
+    if (thumbSigNow === thumbSig) return undefined;
+    // a design added or taken away shows (or loses) its picture at once; a picture still being changed waits
+    const sameAreas = thumbSigNow.replace(/:\d+/g, "") === thumbSig.replace(/:\d+/g, "");
+    const timer = setTimeout(() => setThumbSig(thumbSigNow), sameAreas ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [thumbSigNow, thumbSig]);
   const thumbs = useMemo(
     () => Object.fromEntries((thumbSig ? thumbSig.split(",") : []).map((kv) => kv.split(":")[0]).map((k) => [k, printThumb(textures[k]?.canvas)])),
     [thumbSig], // eslint-disable-line react-hooks/exhaustive-deps
@@ -2054,7 +2067,13 @@ export default function DesignRoomPage() {
     const faint = elements.filter((e) => e.type === "text" && Math.abs(lum(e.color) - lum(hex)) < 0.25);
     if (faint.length) say(`${faint.length === 1 ? "One text" : `${faint.length} texts`} may be hard to see on ${colours.find((c) => c.slug === slug)?.name}. Pick a different ink colour for ${faint.length === 1 ? "it" : "them"}.`);
   };
-  const goToLogin = () => navigate("/login", { state: { from: location.pathname + location.search } });
+  // (24 Dec 2026) the login page says what it is for (utils/loginWhy.js), and "Your design is safe" only when the copy
+  // kept on this device really is the tee on screen
+  const goToLogin = (why = "design") => {
+    const kept = readJSON(DRAFT_KEY(type))?.elements;
+    const safe = elements.length > 0 && JSON.stringify(kept) === JSON.stringify(elements);
+    navigate("/login", { state: { from: location.pathname + location.search, why, of: "design", safe } });
+  };
   const pickUpload = () => {
     if (!isLoggedIn()) {
       say("Log in to upload your photo or logo — your design is saved and will be here when you come back.");
@@ -2726,7 +2745,7 @@ export default function DesignRoomPage() {
   // (the same name and number twice is skipped), so a second list can't wipe the first.
   const addPlayers = (list) => {
     setPlayers((cur) => {
-      const kept = cur.filter(filled);
+      const kept = rowsBeforePaste(cur); // (24 Dec 2026: without the example row "PLAYER 07")
       const key = (p) => `${String(p.name || "").trim().toLowerCase()}|${String(p.number || "").trim()}`;
       const seen = new Set(kept.map(key));
       const fresh = list.filter((p) => !seen.has(key(p)) && seen.add(key(p)));
@@ -2876,6 +2895,8 @@ export default function DesignRoomPage() {
         }
         if (el.type === "text") {
           const mm = Math.round((((el.fontSizePct || 0) / 100) * hCm) * 10);
+          // (24 Dec 2026) a team order: the example "PLAYER" / "07" is not what gets printed
+          if (teamMode && el.role) return `${pos.label}: each player’s own ${el.role} — letters about ${mm} mm tall`;
           return `${pos.label}: “${String(el.text || "").replace(/\s+/g, " ").trim().slice(0, 24)}” — letters about ${mm} mm tall`;
         }
         return null;
@@ -3807,6 +3828,7 @@ export default function DesignRoomPage() {
     }
     if (!added.length) return say("This layout needs print areas that this garment doesn’t have, or that are covered by your current design.");
     commit(() => [...base, ...added]);
+    if (tpl.team) setTeam(true); // (24 Dec 2026) a team layout starts as "each person's own name & number"
     openArea(added[0].position, { force: true });
     setSelectedId(null);
     if (skipped.length) say(`Left out ${[...new Set(skipped)].join(", ")}: this ${garment?.label || "garment"} has no free print area for ${skipped.length === 1 ? "it" : "them"}.`);
@@ -3888,6 +3910,11 @@ export default function DesignRoomPage() {
   const startTeam = (withAssistant = false) => {
     const tpl = TEMPLATES.find((t) => t.key === teamLink && t.team);
     if (tpl) applyTemplate(tpl.key, true);
+    // (24 Dec 2026) from the team page: each person's own from the start (also a blank tee, once a text is theirs), and
+    // the whole tee in view with a note on the players. It opened zoomed in on the chest under "What to add", and
+    // nothing said where the players go.
+    setTeam(true);
+    if (tpl) goView("front");
     // what the list needs: a number only when the layout has one
     const numbers = !tpl || tpl.items.some((i) => i.role === "number");
     const list = numbers
@@ -3949,7 +3976,7 @@ export default function DesignRoomPage() {
     if (a.type === "place") return placeAiDesign(a.url, a.areaKey, { move: !!a.move });
     if (a.type === "unplace") return removeAiDesign(a.url);
     if (a.type === "adjustPlaced") return adjustAiDesign(a.url);
-    if (a.type === "login") return goToLogin();
+    if (a.type === "login") return goToLogin("assistant");
     if (a.type === "mypic") return setPlacePic(a.picture);
     if (a.type === "text") return addText(a.text);
     if (a.type === "tab") {
@@ -4000,6 +4027,8 @@ export default function DesignRoomPage() {
     setSideShown(null);
     // (14 Dec 2026: a count only for a size this tee no longer comes in does not count — it is not shown)
     setQtys((q) => (Object.entries(q).some(([sz, n]) => n > 0 && sizes.includes(sz)) ? q : { [sizeNow]: 1 }));
+    // (24 Dec 2026) the list is there from the start, with an empty first line to fill in
+    if (teamMode && !players.length) setPlayers([{ id: makeId(), ...firstRow(elements, sizeNow) }]);
     // a team order opens on the first player's tee (their name and number, not the sample text)
     setPreviewId(teamMode ? players.find(filled)?.id ?? null : null);
     // the reveal: the camera glides in while a folded tee rises, opens in the air and the prints appear
@@ -4136,7 +4165,7 @@ export default function DesignRoomPage() {
   // Save to My designs. Returns the saved design's id, or null.
   const saveDesign = async ({ name = designName, quiet = false } = {}) => {
     if (!isLoggedIn()) {
-      goToLogin();
+      goToLogin("save");
       return null;
     }
     if (!elements.length) {
@@ -4364,11 +4393,13 @@ export default function DesignRoomPage() {
   const setTeamOn = (on) => {
     setTeam(on);
     if (on && !players.length) {
-      const typed = (role) => (elements.find((e) => e.type === "text" && e.role === role)?.text || "").trim();
-      const first = { id: makeId(), name: typed("name").slice(0, NAME_MAX), number: typed("number").slice(0, NUMBER_MAX), size: sizeNow };
+      // (24 Dec 2026: not the example words — "PLAYER 07" was a real tee in the list)
+      const first = { id: makeId(), ...firstRow(elements, sizeNow) };
       setPlayers([first]);
+      setTimeout(goToPlayers, 60); // (24 Dec 2026) the list is above this choice: brought into view
       return setPreviewId(first.id);
     }
+    if (on) setTimeout(goToPlayers, 60);
     setPreviewId(on ? players.find(filled)?.id ?? null : null);
   };
   // Show one player's tee: their name and number go on the 3D tee, turned to the side they are printed on.
@@ -4379,15 +4410,62 @@ export default function DesignRoomPage() {
     if (side && sideShown !== side) showSide(side);
   };
 
+  // (24 Dec 2026) example words still on the tee ("YOUR TEXT", "TEAM NAME"): Review lists them and Add to cart / Buy
+  // now asks once. A customer who says "print them" is not asked again for those words on this design (kept under the
+  // text's id, and under the saved design's id, as a design opened from My designs gets new ids for its texts).
+  const [samplesOk, setSamplesOk] = useState(() => readJSON(SAMPLES_OK_KEY) || []);
+  const [sampleAsk, setSampleAsk] = useState(null); // { left, resolve }: "Print these words?" is open
+  const samplesNow = sampleWordsLeft(elements, { teamMode, players });
+  const samplesLeft = samplesNow.filter((s) => !samplesOk.includes(`${s.elId || s.playerId}:${s.text}`) && !(designId && samplesOk.includes(`${designId}:${s.text}`)));
+  const keepSamplesOk = (list, id) => {
+    if (!list.length) return;
+    const next = [...new Set([...(readJSON(SAMPLES_OK_KEY) || []), ...list.map((s) => `${id || s.elId || s.playerId}:${s.text}`)])].slice(-60);
+    writeJSON(SAMPLES_OK_KEY, next);
+    setSamplesOk(next);
+  };
+  const samplesFine = async () => {
+    if (!samplesLeft.length) return true;
+    const yes = await new Promise((resolve) => setSampleAsk({ left: samplesLeft, resolve }));
+    if (yes) keepSamplesOk(samplesLeft);
+    return yes;
+  };
+  // to the words themselves: that text open in the editor, or the player's row
+  const changeSample = (s) => {
+    if (s.playerId) {
+      showPlayer(s.playerId);
+      return goToPlayers();
+    }
+    const el = elements.find((e) => e.id === s.elId);
+    if (!el) return undefined;
+    setAssist(false);
+    backToDesign();
+    openArea(el.position, { force: true });
+    return setSelectedId(el.id);
+  };
+  // (only Review's own list is scrolled: scrollIntoView moved the whole room up a little too)
+  const goToPlayers = () => {
+    const list = appRef.current?.querySelector(".dr-team");
+    const box = list?.closest(".dr-review");
+    box?.scrollBy({ top: list.getBoundingClientRect().top - box.getBoundingClientRect().top - 14, behavior: "smooth" });
+  };
+  // nothing to order yet: a team order needs its players first (its buttons used to be grey, with no word on why)
+  const nothingYet = () => {
+    if (!teamMode) return say("Choose at least one size and quantity.");
+    goToPlayers();
+    return say("Add your players first: one line for each tee.");
+  };
+
   // Buy now: the design is saved to My designs (with its mockups); ordering locks it
   const order = async () => {
-    if (!isLoggedIn()) return goToLogin();
-    if (!pieces) return say("Choose at least one size and quantity.");
+    if (!pieces) return nothingYet();
+    if (!isLoggedIn()) return goToLogin("buy");
+    if (!(await samplesFine())) return;
     const saved = await saveDesign({ quiet: true });
     if (!saved) return;
+    keepSamplesOk(samplesNow, saved._id);
     navigate(`/buy-now/${saved._id}`, {
       state: {
-        product: { _id: saved._id, brandname: saved.name || `${garment.label} — Custom Design`, images: saved.mockups?.front ? [saved.mockups.front] : [], price: unitPrice },
+        product: { _id: saved._id, brandname: saved.name || `${garment.label} — Custom Design`, images: saved.mockups?.front ? [saved.mockups.front] : [], price: unitPrice, team: teamMode, shopTee: Boolean(shopTeeNow) },
         items: chosen,
         isCustomization: true,
       },
@@ -4395,10 +4473,12 @@ export default function DesignRoomPage() {
   };
 
   const addToCart = async () => {
-    if (!isLoggedIn()) return goToLogin();
-    if (!pieces) return say("Choose at least one size and quantity.");
+    if (!pieces) return nothingYet();
+    if (!isLoggedIn()) return goToLogin("cart");
+    if (!(await samplesFine())) return;
     const saved = await saveDesign({ quiet: true });
     if (!saved) return;
+    keepSamplesOk(samplesNow, saved._id);
     setBusy("Adding to your cart…");
     try {
       const added = await customizationService.addDesignToCart(saved._id, chosen);
@@ -4593,7 +4673,7 @@ export default function DesignRoomPage() {
         </nav>
         <div className="dr-savebox">
           {step !== "fit" && (
-            <button type="button" className="dr-save" onClick={() => (isLoggedIn() ? setSaveOpen((o) => !o) : goToLogin())} aria-expanded={saveOpen}>
+            <button type="button" className="dr-save" onClick={() => (isLoggedIn() ? setSaveOpen((o) => !o) : goToLogin("save"))} aria-expanded={saveOpen}>
               {savedAt ? "Saved ✓" : "Save"}
             </button>
           )}
@@ -4766,7 +4846,9 @@ export default function DesignRoomPage() {
                 interactive={step === "design"}
                 // (phones, 23 Oct 2026: the Assistant covers the tee when it is full-screen, so the tee stops redrawing every
                 // frame behind it — it kept the phone busy and made the chat lag; with "Show the tee" it moves as before)
-                still={!!active || (narrow && assist && !assistSmall)}
+                // (24 Dec 2026) only in the design step: the Assistant stays "open" behind Review, and there the tee was
+                // held still too — a plain tee without its print, and 360° did nothing
+                still={!!active || (narrow && assist && !assistSmall && step === "design")}
                 hotspots={step === "design" ? hotspots : undefined}
                 glowKey={step === "design" && !anywhere ? hoverKey : null}
                 activeKey={active}
@@ -4798,6 +4880,15 @@ export default function DesignRoomPage() {
                   <button type="button" onClick={() => setAnywhere(null)}>Cancel</button>
                 </div>
               )}
+              {/* (24 Dec 2026) a team order with nobody in its list yet: what to do here, and the way to the list */}
+              {step === "design" && teamMode && !teamPlayers.length && !active && !anywhere && !(narrow && (assist || areasOpen)) && (
+                <div className="dr-anybar dr-teambar" role="note">
+                  <span>
+                    <b>Team order</b> · tap words on the tee to change them, then add your players
+                  </span>
+                  <button type="button" onClick={toReview}>Add players →</button>
+                </div>
+              )}
             </div>
           )}
           {step === "design" && (
@@ -4806,7 +4897,7 @@ export default function DesignRoomPage() {
                 <button type="button" onClick={undo} disabled={histSize.past === 0} aria-label="Undo" title="Undo (Ctrl+Z)">↶</button>
                 <button type="button" onClick={redo} disabled={histSize.future === 0} aria-label="Redo" title="Redo (Ctrl+Y)">↷</button>
                 {/* phones: Save lives here (the top bar has no room for it); laptops have it in the top bar */}
-                <button type="button" className="dr-undosave" onClick={() => (isLoggedIn() ? setSaveOpen((o) => !o) : goToLogin())} aria-expanded={saveOpen}>
+                <button type="button" className="dr-undosave" onClick={() => (isLoggedIn() ? setSaveOpen((o) => !o) : goToLogin("save"))} aria-expanded={saveOpen}>
                   {savedAt ? "Saved ✓" : "Save"}
                 </button>
               </div>
@@ -4967,7 +5058,7 @@ export default function DesignRoomPage() {
                   onClose={() => setChatsOpen(false)}
                   about={chatAbout}
                   loggedIn={isLoggedIn()}
-                  onLogin={goToLogin}
+                  onLogin={() => goToLogin("assistant")}
                   locked={aiWorking || Boolean(busy)}
                 />
               )}
@@ -5232,7 +5323,7 @@ export default function DesignRoomPage() {
 
                 {addTab === "art" && <ArtPanel categories={artCategories} onPick={pickArt} />}
 
-                {addTab === "mine" && <MyPictures loggedIn={isLoggedIn()} onLogin={goToLogin} onPick={setPlacePic} />}
+                {addTab === "mine" && <MyPictures loggedIn={isLoggedIn()} onLogin={() => goToLogin("pictures")} onPick={setPlacePic} />}
 
                 </div>
               </>
@@ -5268,16 +5359,37 @@ export default function DesignRoomPage() {
                 <div className="eyebrow">Review your design</div>
                 <p className="dr-review-hint">Tap a side to look at it on the tee, or watch it turn 360°.</p>
               </div>
+              {/* (24 Dec 2026) the players come first: they were far down, under the side pictures, and nobody found them */}
+              {teamMode && (
+                <TeamList players={players} setPlayers={setPlayers} sizes={sizes} sizeNow={sizeNow} roles={rolesIn(elements)} shownId={previewId} onShow={showPlayer} notify={say} />
+              )}
+              {roles && (
+                <TeamModeChoice
+                  teamMode={teamMode}
+                  onChange={setTeamOn}
+                  roles={rolesIn(elements)}
+                  sample={{ name: elements.find((e) => e.type === "text" && e.role === "name")?.text, number: elements.find((e) => e.type === "text" && e.role === "number")?.text }}
+                  fabric={fabricHex}
+                  ink={inkDefault}
+                />
+              )}
               {/* The print, in plain words (round 6, 8 Nov 2026): what prints where, how sharp, how big — and anything to fix */}
               {elements.length > 0 && (
                 <div className="dr-printcheck" aria-label="Print check">
-                  <div className="dr-printcheck-head">{designIssues().length ? "Before you order — worth a look" : "Print check: all good ✓"}</div>
+                  <div className="dr-printcheck-head">{designIssues().length || samplesLeft.length ? "Before you order — worth a look" : "Print check: all good ✓"}</div>
                   <ul>
                     {printLines().map((line, i) => (
                       <li key={`${i}:${line}`}>{line}</li>
                     ))}
                     {lum(fabricHex) < 0.55 && elements.some((e) => e.type === "image") && <li>White parts of a picture print as white ink on this dark tee.</li>}
                   </ul>
+                  {/* (24 Dec 2026) example words nobody changed: they used to be "all good" */}
+                  {samplesLeft.map((s) => (
+                    <div key={s.elId || s.playerId} className="dr-printcheck-issue">
+                      <span>“{s.text}” is only our example. It will print like this unless you change it.</span>
+                      <button type="button" className="dr-mini" onClick={() => changeSample(s)}>Change it</button>
+                    </div>
+                  ))}
                   {designIssues().map((issue) => (
                     <div key={issue.id} className="dr-printcheck-issue">
                       <span>{issue.text}</span>
@@ -5340,7 +5452,7 @@ export default function DesignRoomPage() {
                   className="dr-share alt"
                   disabled={emailing || !!busy}
                   onClick={async () => {
-                    if (!isLoggedIn()) return goToLogin();
+                    if (!isLoggedIn()) return goToLogin("email");
                     setEmailing(true);
                     say(await emailMyDesign());
                     setEmailing(false);
@@ -5357,7 +5469,7 @@ export default function DesignRoomPage() {
                   className="dr-share alt dr-worn-btn"
                   disabled={wornBusy}
                   onClick={() => {
-                    if (!isLoggedIn()) return goToLogin();
+                    if (!isLoggedIn()) return goToLogin("photo");
                     makeWornPhotos();
                   }}
                 >
@@ -5368,7 +5480,7 @@ export default function DesignRoomPage() {
                   asks for a photo of each printed part (front / back), none required; only the parts with a photo are made */}
               {shots?.length === 4 && shots[0]?.url && ai.available && (
                 <>
-                  <button type="button" className="dr-share alt dr-worn-btn" disabled={wornBusy} onClick={() => (isLoggedIn() ? setTryOnAsk({ front: null, back: null }) : goToLogin())}>
+                  <button type="button" className="dr-share alt dr-worn-btn" disabled={wornBusy} onClick={() => (isLoggedIn() ? setTryOnAsk({ front: null, back: null }) : goToLogin("photo"))}>
                     Try it on me
                   </button>
                   <input
@@ -5490,19 +5602,6 @@ export default function DesignRoomPage() {
                   </span>
                 </button>
               )}
-              {roles && (
-                <TeamModeChoice
-                  teamMode={teamMode}
-                  onChange={setTeamOn}
-                  roles={rolesIn(elements)}
-                  sample={{ name: elements.find((e) => e.type === "text" && e.role === "name")?.text, number: elements.find((e) => e.type === "text" && e.role === "number")?.text }}
-                  fabric={fabricHex}
-                  ink={inkDefault}
-                />
-              )}
-              {teamMode && (
-                <TeamList players={players} setPlayers={setPlayers} sizes={sizes} sizeNow={sizeNow} roles={rolesIn(elements)} shownId={previewId} onShow={showPlayer} notify={say} />
-              )}
               <div className="dr-qty" aria-label="Sizes and quantity" hidden={teamMode}>
                 <div className="dr-qhead">
                   <div className="eyebrow">Sizes &amp; quantity</div>
@@ -5595,7 +5694,7 @@ export default function DesignRoomPage() {
               startWith();
             }}
             onAssistant={() => {
-              if (ai?.v2 && !isLoggedIn()) return goToLogin(); // (v2: guests get nothing until they sign in)
+              if (ai?.v2 && !isLoggedIn()) return goToLogin("assistant"); // (v2: guests get nothing until they sign in)
               setEarlier(null);
               enterRoom();
               if (teamLink) startTeam(true);
@@ -5668,10 +5767,30 @@ export default function DesignRoomPage() {
           </div>
         )}
 
+        {/* (24 Dec 2026) example words still on the tee: change them, or print them as they are */}
+        {sampleAsk && (
+          <div className="dr-askback" onClick={(e) => e.target === e.currentTarget && (sampleAsk.resolve(false), setSampleAsk(null))}>
+            <div className="dr-ask" role="alertdialog" aria-modal="true" aria-labelledby="dr-sampleask-h">
+              <h2 id="dr-sampleask-h">Print {sampleList(sampleAsk.left)}?</h2>
+              <p>
+                {sampleAsk.left.length === 1 ? "That is only our example, still on your tee." : "Those are only our examples, still on your tee."} A custom tee can’t be returned for the words on it.
+              </p>
+              <div className="dr-ask-btns">
+                <button type="button" autoFocus onClick={() => (sampleAsk.resolve(false), setSampleAsk(null), changeSample(sampleAsk.left[0]))}>
+                  Change the words
+                </button>
+                <button type="button" className="alt" onClick={() => (sampleAsk.resolve(true), setSampleAsk(null))}>
+                  Yes, print {sampleAsk.left.length === 1 ? "it" : "them"} as {sampleAsk.left.length === 1 ? "it is" : "they are"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {toast && (
           <div className="dr-toast" role="status">
             {typeof toast === "string" ? toast : toast.text}
-            {typeof toast === "string" && /log in/i.test(toast) && <button type="button" onClick={goToLogin}>Log in</button>}
+            {typeof toast === "string" && /log in/i.test(toast) && <button type="button" onClick={() => goToLogin(/upload/i.test(toast) ? "upload" : "design")}>Log in</button>}
             {typeof toast !== "string" && toast.action && (
               <button type="button" onClick={() => { setToast(""); toast.action.onClick(); }}>{toast.action.label}</button>
             )}
@@ -5688,9 +5807,9 @@ export default function DesignRoomPage() {
       {step === "review" && (
         <nav className="dr-dock" aria-label="Order">
           <button type="button" className="dr-cta ghost" onClick={backToDesign}>← Edit design</button>
-          <button type="button" className="dr-cta" onClick={addToCart} disabled={!!busy || !pieces}>Add to cart</button>
-          <button type="button" className="dr-cta gold" onClick={order} disabled={!!busy || !pieces}>
-            Buy now · {pieces} pc{pieces === 1 ? "" : "s"} · <Rolling value={unitPrice * pieces} format={rupees} /> →
+          <button type="button" className="dr-cta" onClick={addToCart} disabled={!!busy || (!pieces && !teamMode)}>Add to cart</button>
+          <button type="button" className="dr-cta gold" onClick={order} disabled={!!busy || (!pieces && !teamMode)}>
+            {pieces ? <>Buy now · {pieces} pc{pieces === 1 ? "" : "s"} · <Rolling value={unitPrice * pieces} format={rupees} /> →</> : "Buy now →"}
           </button>
         </nav>
       )}
@@ -5718,7 +5837,8 @@ function TeamList({ players, setPlayers, sizes, sizeNow, roles, shownId, onShow,
   const addPasted = () => {
     if (!found.length) return;
     // an untouched first row makes way for the list
-    setPlayers((list) => [...list.filter(filled), ...found.map((p) => ({ id: makeId(), ...p }))].slice(0, MAX_PLAYERS));
+    // (24 Dec 2026: the example row "PLAYER 07" too — three pasted players were four tees)
+    setPlayers((list) => [...rowsBeforePaste(list), ...found.map((p) => ({ id: makeId(), ...p }))].slice(0, MAX_PLAYERS));
     setPasted("");
     setPasteOpen(false);
   };

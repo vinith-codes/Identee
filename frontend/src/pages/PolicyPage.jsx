@@ -13,20 +13,11 @@ import { useDispatch, useSelector } from "react-redux";
 import { fetchPublicSettings } from "../redux/slices/publicSettingsSlice";
 import { POLICY_LINKS } from "../utils/policyLinks";
 import { LEGAL_ENTITY } from "../utils/legalEntity";
+import { READY_SEND_DAYS, RULES } from "../utils/policyRules"; // (24 Dec 2026) the rules in one place, shared with the arrival time
 
 // (14 Dec 2026) updated to match the live shop: flat delivery charge, self-serve cancel in My orders, pictures kept
 // on our own server (not Cloudinary), and the Google Analytics / Meta Pixel cookies said in the Privacy policy.
 const UPDATED = "14 December 2026";
-
-// The rules in one place, so a change is made once.
-const RULES = {
-  makeDays: "2–4 working days", // printing a custom order
-  teamMakeDays: "5–7 working days", // team and bulk orders
-  deliveryDays: "3–7 working days", // after dispatch
-  reportDays: "3 days", // to report a misprint, damage or wrong item
-  exchangeDays: "7 days", // ready-made size exchange
-  refundDays: "5–7 working days",
-};
 
 const CSS = `
   .pp { --ink: #15130F; --text: #2B2722; --muted: #6F6A60; --line: #E6E0D3; --soft: #FBF7EE; --gold: #B8912F;
@@ -175,12 +166,12 @@ const PAGES = {
 
   "/refund-policy": {
     title: "Refunds & Cancellations",
-    lead: () => "Custom prints are made just for you, so they work a little differently from ready-made products. Here is what you can expect.",
+    lead: () => "Your own designs and the tees from Shop your IDENTEE are printed just for you, after you order. Here is what you can expect.",
     sections: (b) => [
       ["Cancelling an order", <>
         <ul>
-          <li><strong>Custom (design-your-own) orders</strong> can be cancelled for a full refund until we start printing — usually within 24 hours of placing the order. Once printing has started, the order can’t be cancelled.</li>
-          <li><strong>Ready-made products</strong> can be cancelled any time before they are dispatched.</li>
+          <li><strong>Custom (design-your-own) orders and tees from Shop your IDENTEE</strong> can be cancelled for a full refund until we start printing — usually within 24 hours of placing the order. Once printing has started, the order can’t be cancelled.</li>
+          <li><strong>Products we keep in stock</strong> can be cancelled any time before they are dispatched.</li>
         </ul>
         <p>To cancel, open <Link to="/orders">My orders</Link> and tap <strong>Cancel order</strong>. While the order hasn’t been packed or sent for printing, it is cancelled straight away and an online payment is refunded automatically. After that, the button becomes <strong>Ask to cancel</strong>: we look at your request and email you our answer. You can also contact us at {contactLine(b)}{b.phone ? <> or call {b.phone}</> : null} with your order number.</p>
       </>],
@@ -193,8 +184,8 @@ const PAGES = {
         </ul>
         <p>If we need the item back, we will arrange the pickup or pay the return postage.</p>
       </>],
-      ["Custom items: what we can’t accept back", <>
-        <p>Because a custom item is printed only for you, we can’t take it back or refund it when:</p>
+      ["Printed for you: what we can’t exchange or take back", <>
+        <p>Custom items and tees from <strong>Shop your IDENTEE</strong> are printed only for you, after you order. So we <strong>can’t exchange them for another size</strong>, and we can’t take them back or refund them when:</p>
         <ul>
           <li>you changed your mind, or ordered the wrong size — please check the size chart before ordering;</li>
           <li>a spelling mistake, picture or placement was in the design you approved;</li>
@@ -202,8 +193,8 @@ const PAGES = {
           <li>colours differ slightly from your screen.</li>
         </ul>
       </>],
-      ["Ready-made products", <>
-        <p>Ready-made products can be <strong>exchanged for another size</strong> within <strong>{RULES.exchangeDays} of delivery</strong> if they are unused, unwashed and have their tags. Contact us first to arrange it. Ready-made products are exchanged, not refunded, and when the exchange isn’t because of our mistake, the courier cost is paid by the customer.</p>
+      ["Products we keep in stock", <>
+        <p>Products we keep in stock can be <strong>exchanged for another size</strong> within <strong>{RULES.exchangeDays} of delivery</strong> if they are unused, unwashed and have their tags. Contact us first to arrange it. They are exchanged, not refunded, and when the exchange isn’t because of our mistake, the courier cost is paid by the customer.</p>
       </>],
       ["How refunds are paid", <>
         <ul>
@@ -224,9 +215,9 @@ const PAGES = {
       </>],
       ["How long it takes", <>
         <ul>
-          <li><strong>Printing custom orders:</strong> {RULES.makeDays} after your order is confirmed.</li>
+          <li><strong>Printing custom orders and tees from Shop your IDENTEE:</strong> {RULES.makeDays} after your order is confirmed. Both are printed after you order.</li>
           <li><strong>Team and bulk orders:</strong> usually {RULES.teamMakeDays}, depending on the quantity. We will tell you if it will take longer.</li>
-          <li><strong>Ready-made products</strong> are usually dispatched within 1–2 working days.</li>
+          <li><strong>Products we keep in stock</strong> are usually dispatched within {READY_SEND_DAYS}.</li>
           <li><strong>Delivery:</strong> {RULES.deliveryDays} after dispatch, depending on your location.</li>
         </ul>
         <p className="pol-note">Working days are Monday to Saturday, excluding public holidays. These times are estimates; we will keep you updated if there is a delay.</p>

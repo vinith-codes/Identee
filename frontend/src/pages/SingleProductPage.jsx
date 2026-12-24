@@ -134,11 +134,12 @@ export default function SingleProductPage() {
   const chosen = sizes.find((s) => s.size === size);
   const anyStock = sizes.some((s) => s.stock > 0);
 
-  const goLogin = useCallback(() => navigate("/login", { state: { from: location.pathname } }), [navigate, location.pathname]);
+  // (24 Dec 2026) the login page says what it is for
+  const goLogin = useCallback((why) => navigate("/login", { state: { from: location.pathname, why, of: "tee" } }), [navigate, location.pathname]);
 
   const addToCart = async () => {
     if (!size) return setMsg({ text: "Choose a size first." });
-    if (!token) return goLogin();
+    if (!token) return goLogin("cart");
     setBusy(true);
     setMsg(null);
     try {
@@ -166,11 +167,11 @@ export default function SingleProductPage() {
   };
   const buyNow = () => {
     if (!size) return setMsg({ text: "Choose a size first." });
-    if (!token) return goLogin();
+    if (!token) return goLogin("buy");
     navigate(`/buy-now/${v._id}`, { state: { product: v, items: [{ size, qty }] } });
   };
   const toggleFav = async () => {
-    if (!token) return goLogin();
+    if (!token) return goLogin("favourite");
     try {
       await axios.post(`${BACKEND_URL}/api/users/favorites/${v._id}`, {}, { headers: { Authorization: `Bearer ${token}` } });
       setFav((f) => !f);

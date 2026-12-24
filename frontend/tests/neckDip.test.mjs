@@ -151,7 +151,9 @@ test("the 3D tee settings: front anchors 3 cm lower and still 8 cm apart (printF
   assert.ok(regular.back - regular.front > 0.045, "the round neck's own front collar is already well below the back");
   // the room lowers it before the centring and makes the shape again when the setting changes
   const room = src("../src/studio/Room3D.jsx");
-  assert.match(room, /if \(dip\) dipFrontNeck\(geo, dip\);[\s\S]{0,200}geo\.computeBoundingBox\(\);/);
+  // (14 Dec 2026: the dipped model is made once per model — teeBase — and each size widens a copy, then centres it)
+  assert.match(room, /if \(dip\) dipFrontNeck\(geo, dip\);\s*byDip\.set\(dip, \{ geo, src \}\);/);
+  assert.match(room, /const base = teeBase\(gltf, dip\);[\s\S]{0,300}geo\.computeBoundingBox\(\);/);
   assert.match(room, /\}, \[gltf, hang, dip, k, half\]\);/); // (19 Nov 2026: and the size chart's width — teeWiden.test.mjs)
 });
 

@@ -345,3 +345,8 @@
 .rd-pick-btn.on { border-color: #15130f; background: #15130f; color: #fff; }
 .rd-pick-btn:focus-visible { outline: 2px solid #c9a24b; outline-offset: 2px; }
 .rd-pick ~ .rd-sizes { margin-top: 14px; }
+/* (14 Dec 2026, phone check) touch screens: the − / + of each size (30 px) get a 42 px tap area; they look the same */
+@media (pointer: coarse) {
+  .rd-qty button { position: relative; }
+  .rd-qty button::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+}

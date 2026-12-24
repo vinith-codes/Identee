@@ -146,7 +146,10 @@ export function checkDesign(elements, positions, { fabricHex, inkDefault, cmOf, 
         "outside",
         `${name} hangs over the edge of ${pos.label}. That part would be cut off.`,
         "Move it inside",
-        { x: nx - width / 2, y: ny - height / 2, ...(k < 1 ? (el.type === "text" ? { fontSizePct: (el.fontSizePct || 10) * k } : { width, height }) : {}) },
+        // (14 Dec 2026) words get their new width and height too: the room measures the smaller words again keeping
+        // the middle (x + width / 2) — with the old, wider width kept it worked the middle out far to the right, and
+        // "Move it inside" threw over-wide words off the area (x 93 % for words 96 % wide, found on the phone check)
+        { x: nx - width / 2, y: ny - height / 2, ...(k < 1 ? (el.type === "text" ? { fontSizePct: (el.fontSizePct || 10) * k, width, height } : { width, height }) : {}) },
         el.type === "text" && k < 1,
       );
     }

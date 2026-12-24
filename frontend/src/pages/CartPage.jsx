@@ -12,6 +12,10 @@ import { imageUrl } from "../utils/imageUrl";
 import customizationService from "../services/customizationService";
 import EmptyState from "../components/EmptyState";
 import { useShopOpen } from "../utils/shopOpen";
+import { useShippingRule } from "../utils/sitePricing";
+import { moreForFree } from "../utils/fc2Shop";
+import { useQuote } from "../utils/useQuote";
+import { arrivesIn, itemKind } from "../utils/policyRules";
 
 
 const C = {
@@ -23,9 +27,11 @@ const C = {
   danger: "#DC2626",
 };
 
+// (14 Dec 2026, phone check) 26 → 34 px: the − and + were hard to hit with a thumb (and the Remove link next to them is
+// given a bigger tap area below, its look unchanged)
 const qtyBtnStyle = {
-  width: 26,
-  height: 26,
+  width: 34,
+  height: 34,
   borderRadius: 6,
   border: `1px solid ${C.border}`,
   background: "#FAFAF7",
@@ -53,6 +59,10 @@ export default function CartPage() {
   const { cartItems } = useSelector((s) => s.cartWishlist);
   const user = getUserInfo();
   const shop = useShopOpen(); // the empty cart's words follow "Shop your IDENTEE" (coming soon or open)
+  // (24 Dec 2026) delivery in the cart too: the server's own price for this cart (it goes by the saved address), so the
+  // total here is the one on the payment step. Without a saved address it can't be priced yet: the rule is said instead.
+  const { price, loading: pricing } = useQuote(cartItems.length ? {} : null, user?.token, cartItems.map((it) => `${it._id}:${it.qty}`).join());
+  const shipRule = useShippingRule();
 
   // (14 Dec 2026) the page keeps its own "loading / loaded / failed" for the cart. It used to read the slice's
   // `loading`, which only the favourites set — so opening the cart flashed "Your cart is empty" until the list came,
@@ -183,7 +193,14 @@ export default function CartPage() {
     return <EmptyState title="Your cart is empty" text={shop.open ? "Create a tee of your own, or shop a finished one." : "Create a tee of your own, or one for your whole team."} />;
   }
 
-  const total = cartItems.reduce((sum, item) => sum + item.price, 0);
+  const total = price?.subtotal ?? cartItems.reduce((sum, item) => sum + item.price, 0);
+  const pieces = cartItems.reduce((n, it) => n + it.qty, 0);
+  const kinds = cartItems.map(itemKind);
+  const deliveryRule = kinds.every((k) => k === "ready")
+    ? "Free"
+    : shipRule
+      ? pieces >= shipRule.freeFrom ? "Free" : `₹${shipRule.rate}, added at checkout`
+      : "Added at checkout";
 
   // group design lines by design (one card each); keep cart order
   const designGroups = [];
@@ -212,7 +229,7 @@ export default function CartPage() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, margin: "-12px 0 8px", flexWrap: "wrap" }}>
           <span style={{ fontSize: 13, color: C.muted }}>
             {designGroups.length ? `${designGroups.length} design${designGroups.length === 1 ? "" : "s"} · ` : ""}
-            {cartItems.reduce((n, it) => n + it.qty, 0)} pieces
+            {pieces} pieces
           </span>
           <Link to="/customizable" style={{ fontSize: 13, fontWeight: 700, color: C.ink, border: `1px solid ${C.border}`, borderRadius: 999, padding: "7px 14px", textDecoration: "none" }}>
             + Add another design
@@ -302,7 +319,7 @@ export default function CartPage() {
                     <button type="button" onClick={() => handleQtyChange(item, 1)} aria-label={`One more ${item.size}`} style={qtyBtnStyle}>+</button>
                   </div>
                   <button type="button" onClick={() => handleRemove(item)}
-                    style={{ background: "none", border: "none", color: C.danger, fontSize: 12, cursor: "pointer", textDecoration: "underline", padding: 0 }}>
+                    style={{ background: "none", border: "none", color: C.danger, fontSize: 12, cursor: "pointer", textDecoration: "underline", padding: "11px 6px", margin: "-11px -6px" }}>
                     Remove
                   </button>
                   <span style={{ marginLeft: "auto", fontWeight: 700, color: C.ink }}>₹ {item.price}</span>
@@ -436,8 +453,9 @@ export default function CartPage() {
                       fontSize: 12,
                       cursor: "pointer",
                       textDecoration: "underline",
-                      padding: 0,
-                      marginLeft: 4,
+                      // (14 Dec 2026) a thumb-sized tap area, the link where it was
+                      padding: "11px 6px",
+                      margin: "-11px -6px -11px -2px",
                     }}
                   >
                     Remove
@@ -449,19 +467,38 @@ export default function CartPage() {
           );
         })}
 
+        {/* (24 Dec 2026) the delivery line and when it arrives (the cart used to say neither) */}
+        <div style={{ paddingTop: 18, fontSize: 14, color: C.muted }}>
+          {price && (
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}>
+              <span>Your tees</span>
+              <span style={{ color: C.ink }}>₹ {total}</span>
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "3px 0" }}>
+            <span>Delivery</span>
+            <span style={{ color: C.ink, textAlign: "right" }}>{price ? (price.shippingAmount ? `₹ ${price.shippingAmount}` : "Free") : pricing ? "…" : deliveryRule}</span>
+          </div>
+          {(price ? price.shippingAmount > 0 : !pricing && deliveryRule !== "Free") && moreForFree(shipRule, pieces) && (
+            <p style={{ margin: "2px 0 0", fontSize: 13 }}>{moreForFree(shipRule, pieces)}</p>
+          )}
+        </div>
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
-            padding: "20px 0",
+            padding: "12px 0 8px",
             fontWeight: 700,
             color: C.ink,
             fontSize: 18,
           }}
         >
-          <span>Total</span>
-          <span>₹ {total}</span>
+          <span>{price || pricing || deliveryRule === "Free" ? "Total" : "Total before delivery"}</span>
+          <span>{pricing ? "…" : `₹ ${price ? price.total : total}`}</span>
         </div>
+        <p style={{ margin: "0 0 18px", fontSize: 13.5, lineHeight: 1.45, color: C.muted }}>
+          Usually arrives in <b style={{ color: C.ink }}>{arrivesIn(kinds)}</b> after you order.
+        </p>
 
         <button
           onClick={() => navigate("/checkout")}
