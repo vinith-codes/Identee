@@ -14,6 +14,7 @@ import { LIMITS, MY_WALL, WALL, filesNote, makerPath, pickedSizes, shortCount, t
 import { Avatar, Icons, Sheet, TeamNote, WallClosed, loggedIn, useNeedLogin } from "../../wall/WallBits";
 import WallGrid from "../../wall/WallGrid";
 import SaveSheet from "../../wall/SaveSheet";
+import { designAddedToCart, noteTee, teeViewed, wallTee } from "../../utils/shopSteps";
 
 const STATE_NOTE = {
   waiting: "Only you can see this for now: it is waiting for our team’s approval.",
@@ -142,7 +143,11 @@ function PostView({ id }) {
     window.scrollTo(0, 0);
     wallService
       .one(id)
-      .then((r) => alive && setData(r))
+      .then((r) => {
+        if (!alive) return;
+        setData(r);
+        if (r?.shop) teeViewed(wallTee(r.post), r.shop.price); // Google Analytics (25 Dec 2026), without the title
+      })
       .catch((err) => alive && setError(wallError(err, "That design could not be loaded.")));
     return () => {
       alive = false;
@@ -225,13 +230,15 @@ function PostView({ id }) {
       setMsg(null);
       try {
         const copy = await wallService.copy(post.id);
+        noteTee(copy.customizationId, wallTee(post));
         if (how === "buy") {
           navigate(`/buy-now/${copy.customizationId}`, {
             state: { product: { _id: copy.customizationId, brandname: post.title, images: post.image ? [post.image] : [], price: shop.price }, items: chosen, isCustomization: true },
           });
           return;
         }
-        await customizationService.addDesignToCart(copy.customizationId, chosen);
+        const added = await customizationService.addDesignToCart(copy.customizationId, chosen);
+        designAddedToCart(copy.customizationId, wallTee(post), chosen, added?.cartItems);
         const me = loggedIn();
         if (me?.token) dispatch(fetchCart(me.token));
         setMsg({ text: `Added ${pieces} tee${pieces === 1 ? "" : "s"} to your cart.` });

@@ -32,6 +32,7 @@ import ProductCard from "../components/shop/ProductCard";
 import { SHOP_CSS } from "../components/shop/shopStyles";
 import TrendPhotoBox from "../components/shop/TrendPhotoBox";
 import useTrend from "../utils/useTrend";
+import { designAddedToCart, noteTee, readyTee, teeViewed } from "../utils/shopSteps";
 import "./readyDesign.css";
 
 const SIDES = [
@@ -109,6 +110,7 @@ export default function ReadyDesignPage() {
         setColourSlug(null);
         setMsg(null);
         setDesign(d);
+        teeViewed(readyTee(d, collectionOf(d.name)), d.price); // Google Analytics (25 Dec 2026)
         setQtys({}); // (24 Dec 2026) no size chosen for them: M was already 1, so adding one L ordered two tees
       })
       .catch(() => alive && setMissing(true));
@@ -196,6 +198,7 @@ export default function ReadyDesignPage() {
   const setQty = (size, n) => (setMsg(null), setQtys((q) => ({ ...q, [size]: Math.max(0, Math.min(99, n)) })));
   const chart = (size) => design.sizeChart.find((r) => r.size === size);
 
+  const gaTee = () => readyTee(design, key);
   // the customer's own copy (login needed: it is kept in their account)
   // (14 Dec 2026) "Add to cart" / "Buy now" used to get back the copy changed in "Customize this tee" (their photo, new
   // words), so a different tee from the one shown was ordered. Now the cart and Buy now get a copy still exactly as
@@ -208,7 +211,9 @@ export default function ReadyDesignPage() {
       navigate("/login", { state: { from: `${location.pathname}?${q}`, why, of: "tee" } });
       return null;
     }
-    return forChange ? copyToChange(design.slug, picked.slug) : readyDesignService.copy(design.slug, picked.slug);
+    const copy = await (forChange ? copyToChange(design.slug, picked.slug) : readyDesignService.copy(design.slug, picked.slug));
+    noteTee(copy?.customizationId, gaTee());
+    return copy;
   };
   const run = async (label, fn) => {
     setBusy(label);
@@ -226,7 +231,8 @@ export default function ReadyDesignPage() {
       if (!pieces) return setMsg({ text: PICK_SIZE, bad: true });
       const copy = await myCopy("cart");
       if (!copy) return;
-      await customizationService.addDesignToCart(copy.customizationId, chosen);
+      const added = await customizationService.addDesignToCart(copy.customizationId, chosen);
+      designAddedToCart(copy.customizationId, gaTee(), chosen, added?.cartItems);
       dispatch(fetchCart(token()));
       setMsg({ text: `Added ${pieces} piece${pieces === 1 ? "" : "s"} to your cart.` });
     });

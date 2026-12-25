@@ -19,6 +19,15 @@ let installed = false;
 // it" closed its question and the photo window opened just after — the photos were made but never shown).
 let goingBack = false;
 let realPush = null;
+// (25 Dec 2026) A new page was opened from under these windows: they normally go with the old page a moment later (its
+// lazily loaded code may still be on its way). They used to get their steps again on the new page at once, taken out
+// by history.go(-2) when the old page went. In a tab with the browser's full 50 steps the browser makes room by
+// dropping the step nobody has tapped on yet — the new page's own — so that go(-2) landed on an older page: "Buy now"
+// in the Design Room ended on the garment list instead of the checkout. Now they count again only if they are still
+// open after this long (a phone menu that stays open).
+const LEAVE_MS = 3000;
+let leaveTimer = 0;
+const setLeaving = (on) => open.forEach((w) => (w.leaving = on));
 
 const depthOf = (state) => (state && Number.isInteger(state[MARK]) ? state[MARK] : 0);
 
@@ -34,7 +43,13 @@ function install() {
   h.pushState = (state, title, url) => {
     if (depthOf(h.state) === 0) return realPush(state, title, url);
     realReplace(state, title, url);
-    if (open.length) queueSync();
+    if (!open.length) return;
+    setLeaving(true);
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      setLeaving(false);
+      queueSync();
+    }, LEAVE_MS);
   };
   // the page changing its own address while a window is open (React Router's replace) keeps the window's step
   h.replaceState = (state, title, url) => {
@@ -52,6 +67,7 @@ function onPop(e) {
     queueSync();
     return;
   }
+  setLeaving(false); // (Back before the old page had gone: its windows are the ones on screen again)
   const d = depthOf(e.state);
   while (open.length > d) {
     const w = open.pop();
@@ -91,7 +107,7 @@ function sync() {
   syncQueued = false;
   if (goingBack) return; // (the move back is still on its way: onPop syncs again when it arrives)
   const have = depthOf(window.history.state);
-  const want = open.length;
+  const want = open.filter((w) => !w.leaving).length;
   if (have > want) goBack(want - have);
   else for (let d = have + 1; d <= want; d++) realPush({ ...(window.history.state || {}), [MARK]: d }, "");
 }

@@ -13,6 +13,7 @@ import DesignPreview from "../components/DesignPreview";
 import { THEME } from "../theme/theme";
 import { imageUrl } from "../utils/imageUrl";
 import { useWallOpen } from "../utils/wallOpen";
+import { designAddedToCart, designTee } from "../utils/shopSteps";
 
 const when = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -34,7 +35,8 @@ export default function MyDesignsPage() {
   const addToCart = async (d, items) => {
     setWorking(d._id);
     try {
-      await customizationService.addDesignToCart(d._id, items);
+      const res = await customizationService.addDesignToCart(d._id, items);
+      designAddedToCart(d._id, designTee(d), items, res?.cartItems); // Google Analytics (25 Dec 2026)
       const token = JSON.parse(localStorage.getItem("userInfo") || "{}").token;
       dispatch(fetchCart(token));
       const n = d.playerCount || items.reduce((a, i) => a + i.qty, 0);

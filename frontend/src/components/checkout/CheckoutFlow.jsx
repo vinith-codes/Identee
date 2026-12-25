@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { THEME } from "../../theme/theme";
@@ -9,6 +9,7 @@ import AddressStep from "./AddressStep";
 import OrderSummaryStep from "./OrderSummaryStep";
 import PaymentStep from "./PaymentStep";
 import { checkoutSavedFor } from "../../utils/fc2Shop";
+import { checkoutStarted } from "../../utils/shopSteps";
 
 // items/buyNow are optional overrides for the "Buy Now" flow.
 // Leave both undefined for normal cart checkout (falls back to redux cart).
@@ -74,13 +75,23 @@ export default function CheckoutFlow({ items: itemsProp, buyNow: buyNowProp }) {
   // to the shop instead of the address form.
   const dispatch = useDispatch();
   const token = useSelector((s) => s.auth?.user?.token);
-  const cartCount = useSelector((s) => s.cartWishlist?.cartItems?.length || 0);
+  const cartItems = useSelector((s) => s.cartWishlist?.cartItems);
+  const cartCount = cartItems?.length || 0;
   const [cartChecked, setCartChecked] = useState(false);
   useEffect(() => {
     if (itemsProp || !token) return;
     Promise.resolve(dispatch(fetchCart(token))).finally(() => setCartChecked(true));
   }, [itemsProp, token, dispatch]);
   const emptyCart = !itemsProp && cartChecked && cartCount === 0 && step < 3;
+
+  // Google Analytics (25 Dec 2026): checkout started — once, and not again for a reload of a later step
+  const startTold = useRef(step > 1);
+  const buying = itemsProp ? items : cartChecked ? cartItems : null;
+  useEffect(() => {
+    if (startTold.current || !buying?.length) return;
+    startTold.current = true;
+    checkoutStarted(buying);
+  }, [buying]);
 
   // What the server should price (it never trusts client prices). Rebuilt
   // from the editable items so the quote always matches what's on screen.

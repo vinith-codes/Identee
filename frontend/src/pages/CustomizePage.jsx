@@ -27,6 +27,7 @@ import { resolvePrintBoxes, elementToStage, sizeLabel, rulerPerCm } from "../uti
 import { draftKeyFor, readDraft, pictureAddOn, designAfterSwitch, openedElements } from "../utils/fc1FlatStudio";
 import { hasWebGL } from "../studio/webgl";
 import { designToUpdate } from "../utils/fc2aPageHelpers";
+import { customTee, noteTee } from "../utils/shopSteps";
 const C = {
   bg: "#FFFCF7",
   panel: "#F7F2E7",
@@ -1155,6 +1156,7 @@ export default function CustomizePage() {
       return;
     }
     const totalPrice = (garment.basePrice || 0) + artAddOnTotal;
+    noteTee(customizationId, customTee(garment.key)); // Google Analytics (25 Dec 2026)
     navigate(`/buy-now/${customizationId}`, {
       state: {
         product: {

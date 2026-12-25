@@ -20,6 +20,8 @@ import { imageUrl } from "../utils/imageUrl";
 import { colourHex, isLight } from "../utils/colours";
 import { useShopOpen } from "../utils/shopOpen";
 import { useBackClose } from "../utils/backClose";
+import { shownUnitPrice } from "../utils/fc2aPageHelpers";
+import { addedToCart, productTee, teeViewed } from "../utils/shopSteps";
 import ShopComingSoon from "../components/ShopComingSoon";
 import { starCount } from "../utils/fc2bLow"; // (14 Dec 2026) a rating outside 0-5 used to break the page ("★".repeat(-1))
 
@@ -97,6 +99,10 @@ export default function SingleProductPage() {
   }, []);
 
   useEffect(() => {
+    if (v?._id === id) teeViewed(productTee(v), shownUnitPrice(v)); // Google Analytics (25 Dec 2026)
+  }, [v?._id, id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     if (!token || !v?._id) return;
     axios
       .get(`${BACKEND_URL}/api/users/getfavorites`, { headers: { Authorization: `Bearer ${token}` } })
@@ -152,6 +158,7 @@ export default function SingleProductPage() {
       const body = line ? { cartItemId: line._id, qty: Number(line.qty || 0) + qty, size, action: "set" } : { qty, size, action: "add" };
       const { data: res } = await axios.post(`${BACKEND_URL}/api/products/${v._id}/addtocart`, body, config);
       dispatch(fetchCart(token));
+      addedToCart(productTee(v), [{ size, qty }], shownUnitPrice(v));
       const now = Number(cartLineFor(res?.cartItems, v._id, size)?.qty) || 0;
       const text = !now
         ? "Added to your cart."

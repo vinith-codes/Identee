@@ -66,6 +66,7 @@ import SizeFinder from "./SizeFinder.jsx";
 import { FONTS, addStudioFonts, fontChoices, hasTamil } from "./fonts";
 import { fitNote, matchWord, rankSizes } from "./sizeMatch";
 import { keepTyped, playersFromEntries, qtysFromEntries, SUGGEST } from "./assistantExtras";
+import { designAddedToCart, designStarted, designTee, noteTee } from "../utils/shopSteps";
 import "./designRoom.css";
 
 const PX_PER_CM = 24; // texture / editor resolution (print files are made separately at 300 DPI)
@@ -727,6 +728,7 @@ export default function DesignRoomPage() {
   // soft: a key for a change that repeats quickly (a slider drag, typing) — the same key again within
   // 1.5 s joins the previous step, so one Undo takes the whole drag back instead of one notch
   const softRef = useRef({ key: null, at: 0 });
+  const startTold = useRef(false);
   const commit = useCallback((next, { soft = null } = {}) => {
     const prev = elementsRef.current;
     // (every thing in a free place carries its spot's box: a new picture or words there take it; a thing made bigger,
@@ -750,6 +752,12 @@ export default function DesignRoomPage() {
     changes.current += 1;
     setSavedAt(null);
     if (value.length > prev.length) setPopKey((k) => k + 1);
+    // Google Analytics (25 Dec 2026): the first thing put on an empty tee, once per visit to the room — not a saved
+    // design or a shop tee opened again
+    if (value.length && !prev.length && !startTold.current) {
+      startTold.current = true;
+      designStarted(spotCtx.current?.garment?.key);
+    }
     setElements(value);
     bumpHistory();
   }, []);
@@ -4455,6 +4463,8 @@ export default function DesignRoomPage() {
     return say("Add your players first: one line for each tee.");
   };
 
+  // which tee Google Analytics is told (never the design's name: utils/shopSteps.js)
+  const gaTee = (id) => designTee({ _id: id, garmentType: type, fromReady: Boolean(shopTeeNow) });
   // Buy now: the design is saved to My designs (with its mockups); ordering locks it
   const order = async () => {
     if (!pieces) return nothingYet();
@@ -4463,6 +4473,7 @@ export default function DesignRoomPage() {
     const saved = await saveDesign({ quiet: true });
     if (!saved) return;
     keepSamplesOk(samplesNow, saved._id);
+    noteTee(saved._id, gaTee(saved._id));
     navigate(`/buy-now/${saved._id}`, {
       state: {
         product: { _id: saved._id, brandname: saved.name || `${garment.label} — Custom Design`, images: saved.mockups?.front ? [saved.mockups.front] : [], price: unitPrice, team: teamMode, shopTee: Boolean(shopTeeNow) },
@@ -4482,6 +4493,7 @@ export default function DesignRoomPage() {
     setBusy("Adding to your cart…");
     try {
       const added = await customizationService.addDesignToCart(saved._id, chosen);
+      designAddedToCart(saved._id, gaTee(saved._id), teamMode ? [] : chosen, added?.cartItems);
       dispatch(fetchCart(readJSON("userInfo")?.token));
       // how many pieces of this design the cart holds now: a second "Add to cart" ADDS to the first (12 Nov 2026:
       // the note said "1 piece" while the cart had 2)

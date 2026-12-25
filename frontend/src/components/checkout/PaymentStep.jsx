@@ -7,6 +7,7 @@ import checkoutService from "../../services/checkoutService";
 import orderService from "../../services/orderService";
 import { fetchCart } from "../../redux/slices/cartWishlistSlice";
 import { paidPendingFor, paidPendingRecord } from "../../utils/fc2bLow";
+import { orderPlaced } from "../../utils/shopSteps";
 
 // (14 Dec 2026) "Payment received, please don't pay again" kept for this tab, so a reload can't offer Place Order again
 const PAID_PENDING_KEY = "identee:paidPending:v1";
@@ -144,6 +145,7 @@ export default function PaymentStep({ shippingAddress, coupon, onBack, buyNow })
   const onOrderPlaced = (order) => {
     if (!buyNow) dispatch(fetchCart(user.token)); // server emptied the cart
     toast.success("Order placed successfully!");
+    orderPlaced(order); // Google Analytics (25 Dec 2026); a test order isn't told
     try {
       sessionStorage.removeItem("identee:checkout:v1"); // the address and coupon kept for a reload (CheckoutFlow)
     } catch {

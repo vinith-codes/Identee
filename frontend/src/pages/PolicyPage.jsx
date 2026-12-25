@@ -143,7 +143,7 @@ const PAGES = {
         </ul>
       </>],
       ["Analytics and advertising cookies", <>
-        <p>The shop uses <strong>Google Analytics</strong> and the <strong>Meta Pixel</strong>. They set cookies in your browser and tell Google and Meta which pages you visit, along with your device, browser and rough location, so we can see how the shop is used and how our ads are doing. We do not give them your name, email, phone, address or designs.</p>
+        <p>The shop uses <strong>Google Analytics</strong> and the <strong>Meta Pixel</strong>. They set cookies in your browser and tell Google and Meta which pages you visit, along with your device, browser and rough location. Google Analytics is also told the steps to an order — the tees you view, starting a design, adding to your cart, checking out and ordering, with the kind of tee, size, quantity, price, coupon code and order reference — so we can see how the shop is used and how our ads are doing. We do not give them your name, email, phone, address or designs.</p>
         <p>Google explains <a href="https://www.google.com/policies/privacy/partners/" target="_blank" rel="noreferrer">how it uses information from sites that use its services</a>. You can block or delete these cookies in your browser’s settings, or with a tracker blocker — the shop works the same without them.</p>
       </>],
       ["How long we keep it", <>
