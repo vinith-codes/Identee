@@ -178,7 +178,7 @@ setInterval(() => sweepOld().catch((e) => console.error("[print-files] sweep:", 
 export const getPrintFileStatus = asyncHandler(async (req, res) => {
   const settings = await readSettings();
   // enlarger.choice: "topaz" | "real-esrgan" (Settings → AI designs, 15 Nov 2026); topazPricePerUnitInr: ₹ per Topaz unit
-  res.json({ enlarger: { configured: replicateConfigured(), mock: replicateMock(), model: settings.printEnlarger === "real-esrgan" ? replicateModel() : topazModel(), choice: settings.printEnlarger, priceInr: replicateMock() ? 0 : settings.printEnlarger === "real-esrgan" ? settings.replicatePricePerImageInr : settings.topazPricePerUnitInr, /* (16 Nov 2026: the Prepare button showed Real-ESRGAN's ₹1 while Topaz is used — one Topaz unit, up to 24 MP) */ topazPricePerUnitInr: replicateMock() ? 0 : settings.topazPricePerUnitInr }, teamEmail: printTeamEmail(), keepDays: KEEP_DAYS, dpi: PRINT_DPI, options: { knockout: Boolean(settings.printKnockout), dropSpecks: settings.printDropSpecks !== false }, /* (16 Nov 2026) a picture under 4K is copied at 4K by AI first */ aiCopy: { on: settings.printAiCopy !== false, fourK: FOUR_K, priceInr: replicateMock() ? 0 : settings.price4kPerImageInr } });
+  res.json({ enlarger: { configured: replicateConfigured(), mock: replicateMock(), model: settings.printEnlarger === "real-esrgan" ? replicateModel() : topazModel(), choice: settings.printEnlarger, priceInr: replicateMock() ? 0 : settings.printEnlarger === "real-esrgan" ? settings.replicatePricePerImageInr : settings.topazPricePerUnitInr, /* (16 Nov 2026: the Prepare button showed Real-ESRGAN's ₹1 while Topaz is used — one Topaz unit, up to 24 MP) */ topazPricePerUnitInr: replicateMock() ? 0 : settings.topazPricePerUnitInr }, teamEmail: printTeamEmail(), keepDays: KEEP_DAYS, dpi: PRINT_DPI, options: { knockout: Boolean(settings.printKnockout), dropSpecks: settings.printDropSpecks !== false }, /* (16 Nov 2026) a picture under 4K is copied at 4K by AI first */ aiCopy: { on: settings.printAiCopy !== false, fourK: FOUR_K, sharpDpi: PRINT_DPI, priceInr: replicateMock() ? 0 : settings.price4kPerImageInr } });
 });
 
 // POST /api/print-files/picture  { designId, index, printCm }  -> { jobId }   (admin only)
@@ -275,7 +275,7 @@ export const startPrintPicture = asyncHandler(async (req, res) => {
     if (srcUrl === el.src) {
       const underFourK = Math.max(meta.width, meta.height) < FOUR_K;
       const grok = underFourK && Boolean(await AiUsage.exists({ grokUrls: el.src }).catch(() => null));
-      const plan = aiCopyPlan({ on: settings.printAiCopy, off: el.aiCopyOff, width: meta.width, height: meta.height, grok });
+      const plan = aiCopyPlan({ on: settings.printAiCopy, off: el.aiCopyOff, width: meta.width, height: meta.height, grok, printCm });
       if (plan.copy) {
         log(`Not 4K (${meta.width}×${meta.height}): making a 4K copy with AI first (the same picture, nothing changed) — about a minute…`);
         try {
@@ -510,10 +510,15 @@ const ENLARGER_WORDS = { topaz: "Topaz", "real-esrgan": "Replicate", "real-esrga
 export const FOUR_K = 3840;
 // (16 Nov 2026, the owner) Grok's best is 2K: when Google refuses, Grok copies only a picture smaller than that
 export const TWO_K = 2048;
-export function aiCopyPlan({ on, off, width, height, grok = false }) {
+// (25 Dec 2026, the owner) printCm = its print width: a picture that already has PRINT_DPI (600) there is not copied
+// either. VF-2026-0092's sleeve badge was drawn at 4K, but with its empty edges cut off it is 3810×3836, so a second
+// 4K copy (₹8.7) was asked for a picture that prints at 1169 DPI.
+export function aiCopyPlan({ on, off, width, height, grok = false, printCm = 0 }) {
   if (on === false) return { copy: false, why: "" };
   if (off) return { copy: false, why: "The admin chose the uploaded picture: no 4K copy" };
   if (!(Math.max(width, height) < FOUR_K)) return { copy: false, why: Number.isFinite(Math.max(width, height)) ? `Already 4K (${width}×${height}): no AI copy` : "" };
+  const dpi = printCm > 0 ? width / (printCm / 2.54) : 0;
+  if (dpi >= PRINT_DPI) return { copy: false, why: `Already sharp enough (${Math.floor(dpi)} DPI at ${printCm} cm): no AI copy needed` };
   // (16 Nov 2026, the owner) Grok drew it at its best size for the customer (Google had refused it): another AI copy
   // would not be sharper and could change details — Topaz enlarges it as it is
   if (grok) return { copy: false, why: `Drawn by Grok at its best size (${width}×${height}): no AI copy, Topaz enlarges it` };

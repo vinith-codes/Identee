@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Setting from "../models/settingModel.js";
 import { aiCopyPlan, askPictureKind, FOUR_K } from "../controllers/printFileController.js";
+import fs from "node:fs";
 import sharp from "sharp";
 import { hasKeyColour, readSettings, saveAiAdmin } from "../controllers/aiController.js";
 import { printPrompt } from "../services/aiImageService.js";
@@ -26,6 +27,29 @@ test("4K copy: any picture that is not 4K gets one (logo or photo); a 4K one, th
   assert.match(off.why, /uploaded picture/);
   // not measured: no copy, nothing said
   assert.deepEqual(aiCopyPlan({ on: true, off: false, width: undefined, height: undefined }), { copy: false, why: "" });
+});
+
+test("no paid 4K copy for a picture that already has 600 DPI at its print size (VF-2026-0092's sleeve badge)", () => {
+  const plan = (width, height, printCm, more = {}) => aiCopyPlan({ on: true, off: false, width, height, printCm, ...more });
+  const badge = plan(3810, 3836, 8.3);
+  assert.equal(badge.copy, false);
+  assert.match(badge.why, /1165 DPI at 8\.3 cm/);
+  // the same order's front (189 DPI) and back (211 DPI) still get theirs
+  assert.equal(plan(2755, 310, 37).copy, true);
+  assert.equal(plan(2655, 3128, 31.9).copy, true);
+  // right at the line: 600 DPI is enough, just under is not
+  assert.equal(plan(2400, 2400, 10.16).copy, false);
+  assert.equal(plan(2399, 2400, 10.16).copy, true);
+  // print width not known: as before
+  assert.equal(plan(3810, 3836, 0).copy, true);
+  assert.equal(plan(3810, 3836, undefined).copy, true);
+  assert.equal(plan(undefined, undefined, 8).copy, false);
+});
+
+test("the print job tells the plan the print width, and the admin page is told the 600 DPI line", () => {
+  const src = fs.readFileSync(new URL("../controllers/printFileController.js", import.meta.url), "utf8");
+  assert.match(src, /aiCopyPlan\(\{ on: settings\.printAiCopy, [^}]*printCm \}\)/);
+  assert.match(src, /fourK: FOUR_K, sharpDpi: PRINT_DPI/);
 });
 
 test("4K copy prompt: no redraw, no invented detail, nothing moved — and the key background when asked", () => {

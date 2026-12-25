@@ -13,7 +13,7 @@ import { imageUrl } from "../../utils/imageUrl";
 import { THEME, labelStyle } from "../../theme/theme";
 import { adminEnlarger } from "../../studio/enlargerNote";
 import { useBackClose } from "../../utils/backClose";
-import { prepEstimate, prepPriceWords } from "../../utils/prepPrice";
+import { copiesFirst, prepAsk, prepEstimate, prepPriceWords, sentCm } from "../../utils/prepPrice";
 
 const SIDES = ["front", "back", "left", "right"];
 const GOOD_DPI = 250; // close enough to 300 that enlarging adds nothing worth paying for
@@ -228,10 +228,10 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
     if (!enlarger?.configured) return setError("The enlarger is not set up on this server yet (REPLICATE_API_TOKEN in the server's .env).");
     // (16 Nov 2026) copyFirst = the picture's longest side when it is not 4K: the AI copies it at 4K, Topaz enlarges the copy
     const copyNote = copyFirst ? `\n\nIt is not 4K (${copyFirst} px), so the AI first makes a 4K copy of it (the same picture, nothing changed${pf?.aiCopy?.priceInr ? `, about ₹${pf.aiCopy.priceInr} more` : ""}) and Topaz enlarges that copy. If Google refuses (famous people, film characters), Grok makes the copy instead (about ₹6, about 2K, it redraws more: compare it with the original).` : "";
-    if (!window.confirm(`Prepare this picture for print?${prepPrice ? ` It costs ${prepPrice}` : ""}: it is enlarged on the graphics-card service and given its vector edge (about 1–3 minutes).${copyNote}\n\nYou can compare it with the original afterwards.`)) return;
+    if (!window.confirm(`${prepAsk(prepPrice, copyFirst > 0)}${copyNote}\n\nYou can compare it with the original afterwards.`)) return;
     setError("");
     try {
-      const { jobId } = await printFileService.prepare({ designId: design._id, index, printCm: Math.max(1, Math.round(printCm * 10) / 10) });
+      const { jobId } = await printFileService.prepare({ designId: design._id, index, printCm: sentCm(printCm) });
       setPreparing({ index, jobId, step: "Starting…" });
     } catch (err) {
       setError(err.response?.data?.message || "The picture could not be prepared. Please try again.");
@@ -309,9 +309,10 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
         const madeBy = ready ? adminEnlarger(el.printFile.enlarger, el.printFile.aiCopy) : null;
         // (16 Nov 2026) the picture is not 4K: Prepare for print makes the AI's 4K copy first, then Topaz enlarges it
         const long = longs[el.src];
-        const copyFirst = Boolean(pf?.aiCopy?.on) && !el.printSrc && !el.aiCopyOff && long != null && long < (pf.aiCopy.fourK || 3840);
-        // (18 Nov 2026) what preparing THIS picture costs: Topaz bills by the size it gives back (VF-2026-0083: 3 units)
+        // (25 Dec 2026: not when it is already sharp enough at its print size)
         const px = dims[el.printSrc || el.src];
+        const copyFirst = copiesFirst({ aiCopy: pf?.aiCopy, el, width: px?.w, height: px?.h, printCm });
+        // (18 Nov 2026) what preparing THIS picture costs: Topaz bills by the size it gives back (VF-2026-0083: 3 units)
         const prepPrice = prepPriceWords(prepEstimate({ width: px?.w, height: px?.h, printCm, copyFirst, enlarger }), enlarger);
         const tone = ready ? (rDpi && rDpi < GOOD_DPI ? "#7A5B12" : "#24522F") : dpi == null ? THEME.textMuted : dpi >= GOOD_DPI ? "#24522F" : dpi >= LOW_DPI ? "#7A5B12" : THEME.danger;
         const word = dpi == null ? "measuring…" : dpi >= GOOD_DPI ? "sharp" : dpi >= LOW_DPI ? "acceptable" : "low, may print soft";
@@ -392,7 +393,7 @@ function PrintPictures({ design, price, sizes, longs = {}, dims = {}, pf, onChan
         <ComparePictures original={full(design.elements[compare.index].src)} enlarged={compare.url} tee={design.colour.hex} onClose={() => setCompare(null)} />
       )}
       <p style={{ margin: "6px 0 0", fontSize: 12, color: THEME.textMuted }}>
-        <b>Prepare for print</b> is the way the print team approved: the picture is enlarged on a graphics-card service (the same enlarger that made the approved samples), its edge is cleaned and drawn as a vector, and it goes into the .ai file at up to 600 DPI (the enlarger makes a picture at most 4× bigger, so a small customer picture comes to about 300 DPI — still sharp; the row shows the real number). {pf?.aiCopy?.on ? "A picture that is not 4K is first copied at 4K by the AI (told to keep everything the same), and that copy is enlarged: compare it with the original before printing — one click goes back to the uploaded picture." : "It keeps the picture as it is. Google's 4K copy is the other way: it can change small details, so compare it before printing."}
+        <b>Prepare for print</b> is the way the print team approved: the picture is enlarged on a graphics-card service (the same enlarger that made the approved samples), its edge is cleaned and drawn as a vector, and it goes into the .ai file at up to 600 DPI (the enlarger makes a picture at most 4× bigger, so a small customer picture comes to about 300 DPI — still sharp; the row shows the real number). {pf?.aiCopy?.on ? "A picture that is not 4K, and not already sharp enough at its print size, is first copied at 4K by the AI (told to keep everything the same), and that copy is enlarged: compare it with the original before printing — one click goes back to the uploaded picture." : "It keeps the picture as it is. Google's 4K copy is the other way: it can change small details, so compare it before printing."}
       </p>
     </div>
   );
@@ -590,9 +591,9 @@ export default function OrderDesignsModal({ orderId, onClose }) {
     let unknown = 0;
     for (const p of list) {
       const src = p.el.printSrc || p.el.src;
-      const long = pictureLongs[src];
-      const copyFirst = Boolean(pf?.aiCopy?.on) && !p.el.printSrc && !p.el.aiCopyOff && long != null && long < (pf.aiCopy.fourK || 3840);
-      const est = prepEstimate({ width: pictureDims[src]?.w, height: pictureDims[src]?.h, printCm: p.printCm, copyFirst, enlarger: pf.enlarger });
+      const { w, h } = pictureDims[src] || {};
+      const copyFirst = copiesFirst({ aiCopy: pf?.aiCopy, el: p.el, width: w, height: h, printCm: p.printCm });
+      const est = prepEstimate({ width: w, height: h, printCm: p.printCm, copyFirst, enlarger: pf.enlarger });
       if (est) inr += est.inr + (copyFirst ? Number(pf.aiCopy.priceInr) || 0 : 0);
       else unknown += 1;
     }
@@ -617,8 +618,8 @@ export default function OrderDesignsModal({ orderId, onClose }) {
       setError("The enlarger is not set up on this server yet (REPLICATE_API_TOKEN in the server's .env), so pictures can't be prepared.");
       return false;
     }
-    const cost = pf.enlarger.mock ? " Free (test enlarger)." : ` It costs ${prepCost(todo)} (each picture by its size; a picture under 4K includes its 4K copy).`;
-    const copyNote = pf?.aiCopy?.on ? `\n\nA picture that is not 4K is first copied at 4K by the AI (the same picture, nothing changed${pf.aiCopy.priceInr ? `, about ₹${pf.aiCopy.priceInr} each, already in the price above` : ""}) and Topaz enlarges that copy. If Google refuses (famous people, film characters), Grok makes the copy instead (about ₹6, about 2K, it redraws more: compare it with the original).` : "";
+    const cost = pf.enlarger.mock ? " Free (test enlarger)." : ` It costs ${prepCost(todo)} (each picture by its size, with its 4K copy where it needs one).`;
+    const copyNote = pf?.aiCopy?.on ? `\n\nA picture that is not 4K, and not already sharp enough at its print size, is first copied at 4K by the AI (the same picture, nothing changed${pf.aiCopy.priceInr ? `, about ₹${pf.aiCopy.priceInr} each, already in the price above` : ""}) and Topaz enlarges that copy. If Google refuses (famous people, film characters), Grok makes the copy instead (about ₹6, about 2K, it redraws more: compare it with the original).` : "";
     if (ask && !window.confirm(`Prepare ${todo.length === 1 ? "1 picture" : `all ${todo.length} pictures`} for print?${cost}\n\nEach is enlarged on the graphics-card service and given its vector edge — about 1–3 minutes each.${copyNote}\n\nCompare them with the originals afterwards.`)) return false;
     setError("");
     let cur = packRef.current;
@@ -628,7 +629,7 @@ export default function OrderDesignsModal({ orderId, onClose }) {
       const show = (step) => setAllPrep({ n: k + 1, of: todo.length, designId: p.d._id, index: p.index, step });
       show("Starting…");
       try {
-        const { jobId } = await printFileService.prepare({ designId: p.d._id, index: p.index, printCm: Math.max(1, Math.round(p.printCm * 10) / 10) });
+        const { jobId } = await printFileService.prepare({ designId: p.d._id, index: p.index, printCm: sentCm(p.printCm) });
         // (14 Dec 2026) one missed status answer (a phone's network blinking) used to mark the picture "couldn't be
         // prepared" while the server went on, finished it and charged — the next Send then offered it plain or paid
         // for it again. Now it keeps asking like the single-row button (about half a minute of misses), and when the

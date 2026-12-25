@@ -375,7 +375,7 @@ export default function AiSettingsPage() {
               Copy pictures that are not 4K with AI first
             </span>
             <span style={{ ...help, marginLeft: 28 }}>
-              On: when a picture is not 4K (its longest side under 3,840 px), Prepare for print first has the AI make a 4K copy of it (the same picture, nothing changed — about ₹{form.price4kPerImageInr ?? 8.7}), then Topaz enlarges that copy. The cleanest print in the logo tests. The AI is told to keep faces and words exactly, but compare with the original in the order window — one click goes back to the uploaded picture. Off: Topaz enlarges the uploaded picture alone.
+              On: when a picture is not 4K (its longest side under 3,840 px), Prepare for print first has the AI make a 4K copy of it (the same picture, nothing changed — about ₹{form.price4kPerImageInr ?? 8.7}), then Topaz enlarges that copy. A picture that already has 600 DPI at its print size is not copied. The cleanest print in the logo tests. The AI is told to keep faces and words exactly, but compare with the original in the order window — one click goes back to the uploaded picture. Off: Topaz enlarges the uploaded picture alone.
             </span>
           </label>
           <label style={{ display: "grid", gap: 2 }}>

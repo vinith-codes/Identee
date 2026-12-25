@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { prepEstimate, prepPriceWords, topazFactor, topazUnitsFor } from "../src/utils/prepPrice.js";
+import { copiesFirst, prepAsk, prepEstimate, prepPriceWords, sentCm, topazFactor, topazUnitsFor } from "../src/utils/prepPrice.js";
 
 const topaz = { choice: "topaz", priceInr: 4.5, topazPricePerUnitInr: 4.5 };
 
@@ -47,4 +47,38 @@ test("the admin window uses the per-picture price on the button, its question, P
   assert.match(src, /prepare\(index, printCm, copyFirst \? long : 0, prepPrice\)/);
   assert.match(src, /It costs \$\{prepCost\(todo\)\}/);
   assert.doesNotMatch(src, /prepPrice \* notReady\.length/);
+});
+
+// (25 Dec 2026) the real pictures of VF-2026-0092
+const aiCopy = { on: true, fourK: 3840, sharpDpi: 600, priceInr: 8.7 };
+const el = { src: "/uploads/ai-designs/a.png" };
+test("the 4K copy is not paid for when the picture already has 600 DPI at its print size", () => {
+  const badge = { width: 3810, height: 3836, printCm: 8.28 };
+  assert.equal(copiesFirst({ aiCopy, el, ...badge }), false);
+  assert.equal(prepEstimate({ ...badge, copyFirst: false, enlarger: topaz }).inr, 0);
+  assert.equal(copiesFirst({ aiCopy, el, width: 2655, height: 3128, printCm: 31.9 }), true); // 211 DPI: still copied
+  assert.equal(copiesFirst({ aiCopy, el, width: 2400, height: 2400, printCm: 10.16 }), true); // sent as 10.2 cm: 598 DPI
+  assert.equal(copiesFirst({ aiCopy, el, width: 2410, height: 2400, printCm: 10.16 }), false);
+});
+test("an older server (no sharpDpi) still copies, so its price is still shown", () => {
+  assert.equal(copiesFirst({ aiCopy: { on: true, fourK: 3840 }, el, width: 3810, height: 3836, printCm: 8.28 }), true);
+});
+test("no copy: 4K already, setting off, copy made, the admin's no, not measured yet; no print size: copied as before", () => {
+  const p = { width: 1000, height: 1000, printCm: 20 };
+  assert.equal(copiesFirst({ aiCopy, el, ...p }), true);
+  assert.equal(copiesFirst({ aiCopy, el, ...p, height: 3840 }), false);
+  assert.equal(copiesFirst({ aiCopy: { ...aiCopy, on: false }, el, ...p }), false);
+  assert.equal(copiesFirst({ aiCopy, el: { ...el, printSrc: "/x" }, ...p }), false);
+  assert.equal(copiesFirst({ aiCopy, el: { ...el, aiCopyOff: true }, ...p }), false);
+  assert.equal(copiesFirst({ aiCopy, el, printCm: 20 }), false);
+  assert.equal(copiesFirst({ aiCopy, el, ...p, printCm: 0 }), true);
+  assert.equal(copiesFirst({ aiCopy: undefined, el, ...p }), false);
+  assert.equal(sentCm(8.28), 8.3);
+});
+test("the question: free and only the edge for a sharp picture, its price for one that is enlarged", () => {
+  const free = prepPriceWords({ inr: 0 }, topaz);
+  assert.match(prepAsk(free, false), /It is free: .*only given its vector edge/);
+  assert.doesNotMatch(prepAsk(free, false) + prepAsk(free, true), /costs free|it is enlarged/);
+  assert.match(prepAsk(free, true), /After its 4K copy it needs no enlarging/);
+  assert.equal(prepAsk("about ₹13.5", true), "Prepare this picture for print? It costs about ₹13.5: it is enlarged on the graphics-card service and given its vector edge (about 1–3 minutes).");
 });

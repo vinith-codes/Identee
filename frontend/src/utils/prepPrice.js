@@ -55,10 +55,37 @@ export function prepEstimate({ width, height, printCm, copyFirst = false, enlarg
   return { inr: Math.round(units * perUnit * 100) / 100, units, keep };
 }
 
+const FREE_WORDS = "free — no enlarging needed";
+
+/** the print width as it is sent to the server (0.1 cm steps), so the price and the server's choice always agree */
+export const sentCm = (printCm) => Math.max(1, Math.round(printCm * 10) / 10);
+
+/**
+ * Will Prepare for print pay for the AI's 4K copy of this picture first? The same choice as aiCopyPlan on the server.
+ * (25 Dec 2026) Not when it already has sharpDpi (600) at its print width: VF-2026-0092's sleeve badge, 3810×3836 at
+ * 8.3 cm, is 1169 DPI. aiCopy: the server's answer { on, fourK, sharpDpi }; an older server sends no sharpDpi and
+ * still copies, so its price is still shown.
+ */
+export function copiesFirst({ aiCopy, el, width, height, printCm }) {
+  if (!aiCopy?.on || !el || el.printSrc || el.aiCopyOff || !width || !height) return false;
+  if (Math.max(width, height) >= (aiCopy.fourK || 3840)) return false;
+  return !(aiCopy.sharpDpi && printCm && width / (sentCm(printCm) / 2.54) >= aiCopy.sharpDpi);
+}
+
 /** "about ₹13.5", "free — no enlarging needed", or the old one-unit words while the picture is still being measured */
 export function prepPriceWords(est, enlarger) {
   if (enlarger?.mock) return "free (test)";
   if (!est) return enlarger?.priceInr ? `about ₹${enlarger.priceInr}+` : "";
-  if (!est.inr) return "free — no enlarging needed";
+  if (!est.inr) return FREE_WORDS;
   return `about ₹${est.inr}`;
+}
+
+/** the question before one picture is prepared. (25 Dec 2026: a sharp picture was asked "It costs free … it is enlarged") */
+export function prepAsk(prepPrice, copyFirst) {
+  const q = "Prepare this picture for print?";
+  if (prepPrice === FREE_WORDS)
+    return copyFirst
+      ? `${q} After its 4K copy it needs no enlarging: it is given its vector edge (about 1–3 minutes).`
+      : `${q} It is free: the picture is already sharp enough at its print size, so it is only given its vector edge (about a minute).`;
+  return `${q}${prepPrice ? ` It costs ${prepPrice}` : ""}: it is enlarged on the graphics-card service and given its vector edge (about 1–3 minutes).`;
 }
