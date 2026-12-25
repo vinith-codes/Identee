@@ -12,7 +12,19 @@ const store = () => {
 };
 const NEW = { seen: () => false, step: "fit", earlier: null };
 
-test("each film opens by itself once: a new tee, a shop tee, a team order", () => {
+test("a button that starts a tee opens its film every time, seen or not, unfinished tee or not", () => {
+  const again = { seen: () => true, clicked: true, step: "fit", earlier: null };
+  assert.equal(filmToOpen({ ...again, fresh: true }), "start");
+  assert.equal(filmToOpen({ ...again, fresh: true, earlier: { pieces: 2 } }), "start");
+  assert.equal(filmToOpen({ ...again, fresh: true, team: true }), "team");
+  assert.equal(filmToOpen({ ...again, step: "design", fromShop: true }), "shop");
+});
+
+test("a saved design opened from the cart or My designs has no film, even in a new browser", () => {
+  for (const seen of [() => true, () => false]) assert.equal(filmToOpen({ seen, clicked: true, saved: true, step: "fit", earlier: null }), null);
+});
+
+test("a refresh or Back (no button): only in a browser that never showed one", () => {
   for (const [film, room] of [["start", {}], ["shop", { fromShop: true, step: "design" }], ["team", { team: true }]]) {
     const s = store();
     const seen = (f) => wasSeen(f, s);
@@ -24,10 +36,11 @@ test("each film opens by itself once: a new tee, a shop tee, a team order", () =
   assert.equal(new Set(Object.values(SEEN_KEYS)).size, 3);
 });
 
-test("having seen one film doesn't hide the others", () => {
-  const seen = (f) => f === "start";
-  assert.equal(filmToOpen({ ...NEW, seen, team: true }), "team");
-  assert.equal(filmToOpen({ ...NEW, seen, step: "design", fromShop: true }), "shop");
+test("a refresh of a team order (its address no longer says team) doesn't open the other film", () => {
+  const seen = (f) => f === "team";
+  assert.equal(filmToOpen({ ...NEW, seen }), null);
+  assert.equal(filmToOpen({ ...NEW, seen, clicked: true, fresh: true }), "start");
+  assert.equal(filmToOpen({ ...NEW, seen, clicked: true, step: "design", fromShop: true }), "shop");
 });
 
 test("never in the way: designing already, an unfinished tee waiting, or here with a trend / Wall picture / idea", () => {
@@ -37,6 +50,7 @@ test("never in the way: designing already, an unfinished tee waiting, or here wi
   assert.equal(filmToOpen({ ...NEW, earlier: { pieces: 2 }, team: true }), null);
   assert.equal(filmToOpen({ ...NEW, busyWith: true }), null);
   assert.equal(filmToOpen({ ...NEW, busyWith: true, fromShop: true }), null);
+  assert.equal(filmToOpen({ ...NEW, busyWith: true, clicked: true, fresh: true }), null);
 });
 
 test("a browser that keeps nothing doesn't get it on every visit", () => {

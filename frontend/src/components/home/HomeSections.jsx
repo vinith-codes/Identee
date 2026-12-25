@@ -10,6 +10,7 @@ import artDesignService from "../../services/artDesignService";
 import { wearerFor } from "../../utils/wearerFor";
 import { collectionInfo, collectionLink } from "../../utils/shopRules";
 import aiService from "../../services/aiService";
+import filmPoster from "../../assets/videos/how-it-works-laptop.jpg";
 
 // the "How it works" video: its code and the video are only fetched when the button is tapped
 const HowItWorks = lazy(() => import("../../howitworks/HowItWorks"));
@@ -18,7 +19,27 @@ const PRINTS = ["YOUR NAME", "TEAM 07", "BIRTHDAY SQUAD", "SAY IT LOUD"];
 const reduceMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /* ---------- hero: the tee changes colour while a print is typed on it ---------- */
-export function HomeHero({ garment, colours, printCm, shopOpen }) {
+// The panel behind the tee takes the tee's colour (black, white and greys: the brand's gold). (25 Dec 2026, the owner:
+// "this gap is not looking nice. Make the home page very attractive": the blank band under the tee went, the tee is
+// bigger on a panel of its own colour, two real shop tees float beside it, the facts are a bar right below.)
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(String(hex || "").slice(i, i + 2), 16) || 0);
+const isGrey = (hex) => Math.max(...rgbOf(hex)) - Math.min(...rgbOf(hex)) < 24;
+// (Bottle Green's swatch is a grey-blue; its photo is a true green)
+const washOf = (c) => (c?.slug === "bottle-green" ? "#2F7A3E" : !c || isGrey(c.hex) ? "#D9B45C" : c.hex);
+// dark words on white and on bright yellow, cream words on the rest
+const darkInk = (hex) => {
+  const [r, g, b] = rgbOf(hex);
+  return isLight(hex) || 0.299 * r + 0.587 * g + 0.114 * b > 165;
+};
+const FACTS = [
+  ["No minimum order", "Even one tee", "M8 4 3 7l2 5 2-1v9h10v-9l2 1 2-5-5-3a4 4 0 0 1-8 0Z"],
+  ["Printed true to size", "What you see is what we print", "m3 16 13-13 5 5L8 21l-5-5Zm4-4 2 2m1-5 2 2m1-5 2 2"],
+  ["Cash on delivery", "Or pay online", "M3 7h18v11H3V7Zm9 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM6 10v.01M18 15v.01"],
+  ["Pan-India delivery", "Printed for you, then shipped", "M2 6h12v10H2V6Zm12 4h4l3 3v3h-7v-6ZM6.5 19a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6Zm11 0a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6Z"],
+];
+
+// from: the lowest price of the tees to design · picks: two finished tees from the shop, floating beside the big one
+export function HomeHero({ garment, colours, printCm, shopOpen, from = 0, picks = [] }) {
   const [cur, setCur] = useState(0);
   const [manual, setManual] = useState(false);
   const [pi, setPi] = useState(0); // which print
@@ -47,7 +68,7 @@ export function HomeHero({ garment, colours, printCm, shopOpen }) {
   const text = calm ? PRINTS[pi] : PRINTS[pi].slice(0, typed);
 
   const c = colours[cur] || colours[0];
-  const ink = c && isLight(c.hex) ? "#15130F" : "#F3E7C6";
+  const ink = c && darkInk(c.hex) ? "#15130F" : "#F3E7C6";
   // first "choose your T-shirt" (there are several types); the colour is picked there and in the room
   const designHref = SHOPS.create.to;
 
@@ -102,8 +123,8 @@ export function HomeHero({ garment, colours, printCm, shopOpen }) {
 
         {/* the tee leans towards the pointer (mouse / trackpad only; not with reduced motion) */}
         <div
-          className="hm-stage"
-          aria-label={c ? `${garment?.label || "Tee"} in ${c.name}` : undefined}
+          className="hm-show"
+          style={{ "--wash": washOf(c) }}
           onPointerMove={(e) => {
             if (calm || e.pointerType !== "mouse") return;
             const r = e.currentTarget.getBoundingClientRect();
@@ -116,28 +137,59 @@ export function HomeHero({ garment, colours, printCm, shopOpen }) {
             e.currentTarget.style.setProperty("--rx", "0deg");
           }}
         >
-          {colours.map((col, i) => (
-            <img key={col.slug} src={imageUrl(col.front, 1000)} alt="" className={i === cur ? "on" : ""} loading={i === 0 ? "eager" : "lazy"} />
-          ))}
-          {c && (
-            <div className="hm-print" aria-hidden="true">
-              <b className="hm-caret" style={{ color: ink }}>
-                {text}
-              </b>
-              <span style={{ color: ink }}>
-                {printCm[0]} × {printCm[1]} CM
-              </span>
+          <div className="hm-panel">
+            {/* (the photo and the print are two layers: the photo's backdrop melts into the panel, the print must not) */}
+            <div className={`hm-stage photo${c && isGrey(c.hex) && isLight(c.hex) ? " pale" : ""}`} role="img" aria-label={c ? `${garment?.label || "Tee"} in ${c.name}` : "A tee"}>
+              {colours.map((col, i) => (
+                <img key={col.slug} src={imageUrl(col.front, 1000)} alt="" className={i === cur ? "on" : ""} loading={i === 0 ? "eager" : "lazy"} />
+              ))}
             </div>
+            {c && (
+              <div className="hm-stage" aria-hidden="true">
+                <div className="hm-print">
+                  <b className="hm-caret" style={{ color: ink }}>
+                    {text}
+                  </b>
+                  <span style={{ color: ink }}>
+                    {printCm[0]} × {printCm[1]} CM
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+          {from > 0 && (
+            <p className="hm-from">
+              Tees from <b>{money(from)}</b>
+            </p>
           )}
+          {picks.slice(0, 2).map((p, i) => {
+            const shown = shownOf(p);
+            return (
+              <Link key={p.key || p.groupId} className={`hm-pick p${i + 1}`} to={teeHref(p, shown)}>
+                <img src={imageUrl(shown.image, 240)} alt="" />
+                <span>
+                  <b>{teeName(p).split(" – ")[0]}</b>
+                  <small>{money(p.price)}</small>
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </div>
-      <div className="hm-wrap">
-        <div className="hm-facts">
-          <span>No minimum order</span>
-          <span>Printed true to size</span>
-          <span>Cash on delivery</span>
-          <span>Pan-India delivery</span>
-        </div>
+      <div className="hm-facts">
+        <ul>
+          {FACTS.map(([t, d, icon]) => (
+            <li key={t}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={icon} />
+              </svg>
+              <span>
+                <b>{t}</b>
+                <small>{d}</small>
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
@@ -185,19 +237,33 @@ export function HomeCreate({ colours }) {
   const art = useArtTeaser();
   // each way in goes to "choose your T-shirt" first and opens its tool once the T-shirt is picked (utils/carryStart.js)
   const go = (extra = "") => `${SHOPS.create.to}${extra.replace("&", "?")}`;
-  const photo = (slug, i) => (colours.find((c) => c.slug === slug) || colours[i % Math.max(1, colours.length)])?.front;
+  const photo = (slug, i, back) => {
+    const c = colours.find((x) => x.slug === slug) || colours[i % Math.max(1, colours.length)];
+    return (back && c?.back) || c?.front;
+  };
   const WAYS6 = [
-    { title: "Your photo", text: "As it is, or turned into art.", to: go("&photo=1"), slug: "white", ov: <span className="ov box">YOUR<br />PHOTO</span> },
-    { title: "Your words", text: "Names, quotes, dates — in any font.", to: go("&start=text"), slug: "black", ov: <span className="ov" style={{ color: "#F0D585", fontSize: 15 }}>SAY IT<br />LOUD</span> },
-    { title: "Describe it", text: "We draw what you describe.", to: go("&start=draw"), slug: "navy", ov: <span className="ov" style={{ color: "#fff" }}>✦ DRAWN<br />FOR YOU</span> },
+    { title: "Your photo", text: "As it is, or turned into art.", to: go("&photo=1"), slug: "white", ov: <span className="ov pic photo"><img src="/home/print-sunset.webp" alt="" loading="lazy" /></span> },
+    { title: "Your words", text: "Names, quotes, dates — in any font.", to: go("&start=text"), slug: "black", ov: <span className="ov" style={{ color: "#F0D585" }}>SAY IT<br />LOUD</span> },
+    {
+      title: "Describe it",
+      text: "Type an idea and we draw it.",
+      to: go("&start=draw"),
+      slug: "maroon",
+      ov: (
+        <>
+          <span className="ov pic"><img src="/home/print-tiger.webp" alt="" loading="lazy" /></span>
+          <span className="say">“a roaring tiger”</span>
+        </>
+      ),
+    },
     {
       title: "Ready art",
       text: art ? `${art.count} free designs: ${art.groups.join(", ")}…` : "Designs from our art library.",
       to: go("&start=art"),
-      slug: "cream",
-      ov: art?.pic ? <span className="ov pic"><img src={imageUrl(art.pic, 240)} alt="" loading="lazy" /></span> : <span className="ov" style={{ color: "#7A5B12" }}>◆ ART<br />LIBRARY</span>,
+      slug: "mustard-yellow",
+      ov: art?.pic ? <span className="ov pic"><img src={imageUrl(art.pic, 400)} alt="" loading="lazy" /></span> : <span className="ov" style={{ color: "#15130F" }}>ART<br />LIBRARY</span>,
     },
-    { title: "Names & numbers", text: "A different one on every tee.", to: SHOPS.team.to, slug: "bottle-green", ov: <span className="ov" style={{ color: "#fff" }}>ARUN<br /><span style={{ fontSize: 22 }}>07</span></span> },
+    { title: "Names & numbers", text: "A different one on every tee.", to: SHOPS.team.to, slug: "bottle-green", back: true, ov: <span className="ov" style={{ color: "#fff" }}>ARUN<br /><span className="no">07</span></span> },
     { title: "Your logo", text: "For a shop, college or office.", to: go("&start=upload"), slug: "red", ov: <span className="ov dash">YOUR LOGO</span> },
   ];
   return (
@@ -214,7 +280,7 @@ export function HomeCreate({ colours }) {
           {WAYS6.map((w, i) => (
             <Link key={w.title} className="hm-six-card" to={w.to} style={{ "--i": i }}>
               <span className="art">
-                {photo(w.slug, i) && <img src={imageUrl(photo(w.slug, i), 420)} alt="" loading="lazy" />}
+                {photo(w.slug, i, w.back) && <img className="cloth" src={imageUrl(photo(w.slug, i, w.back), 900)} alt="" loading="lazy" />}
                 {w.ov}
               </span>
               <b>{w.title}</b>
@@ -227,57 +293,41 @@ export function HomeCreate({ colours }) {
   );
 }
 
-/* ---------- three ways to shop ---------- */
-// the team card's jersey shows each person in turn — everyone gets their own name and number
+/* ---------- team orders: one design, everyone's own name and number, on real tees ---------- */
 const ROSTER = [
+  ["DIVYA", "23", "M"],
   ["ARUN", "07", "L"],
   ["KARTHIK", "10", "XL"],
-  ["DIVYA", "23", "M"],
 ];
-export function HomeTeam() {
-  const [who, setWho] = useState(0);
-  useEffect(() => {
-    if (reduceMotion()) return;
-    const t = setInterval(() => setWho((n) => (n + 1) % ROSTER.length), 2400);
-    return () => clearInterval(t);
-  }, []);
-  const [pName, pNumber] = ROSTER[who];
+export function HomeTeam({ colours }) {
+  const tee = colours.find((c) => c.slug === "black") || colours[0];
   return (
     <section className="hm-sec tight" aria-label={SHOPS.team.name}>
       <div className="hm-wrap">
-        <div className="hm-ways">
-          <Link className="hm-way team" to={SHOPS.team.to} data-reveal>
-            <div className="hm-roster" aria-hidden="true">
-              {ROSTER.map(([n, no, s], i) => (
-                <span key={n} className={i === who ? "on" : ""}>
-                  {n} · {Number(no)} · {s}
-                </span>
+        <Link className="hm-team" to={SHOPS.team.to} data-reveal>
+          <div className="label">
+            <p className="hm-eyebrow">Teams, offices &amp; groups</p>
+            <h2>{SHOPS.team.name}</h2>
+            <p>One design for everyone, with each person’s own name, number and size.</p>
+            <span className="hm-btn ink">
+              Start your team order <span className="arr">→</span>
+            </span>
+          </div>
+          {tee && (
+            <div className="hm-squad" aria-hidden="true">
+              {ROSTER.map(([name, no, size], i) => (
+                <div key={name} className={`hm-mate m${i + 1}`}>
+                  <img src={imageUrl(tee.back || tee.front, 600)} alt="" loading="lazy" />
+                  <span className="back">
+                    <b>{name}</b>
+                    <i>{no}</i>
+                  </span>
+                  <small>Size {size}</small>
+                </div>
               ))}
             </div>
-            <div className="hm-jersey" aria-hidden="true">
-              <svg viewBox="0 0 200 210">
-                <path d="M62 14 L20 34 L4 84 L34 94 L40 74 L40 202 L160 202 L160 74 L166 94 L196 84 L180 34 L138 14 C 128 26, 72 26, 62 14 Z" fill="#15130F" />
-                {/* the team's / company's own logo goes here */}
-                <rect x="58" y="40" width="84" height="30" rx="6" fill="rgba(240,213,133,0.08)" stroke="#E6D3A3" strokeWidth="1.6" strokeDasharray="5 4" />
-                <circle cx="69" cy="55" r="6" fill="#C9A24B" />
-                <text x="69" y="59" textAnchor="middle" fill="#15130F" style={{ font: "800 11px Inter, Arial, sans-serif" }}>+</text>
-                <text x="79" y="58.5" textAnchor="start" fill="#E6D3A3" style={{ font: "700 9.5px Inter, Arial, sans-serif", letterSpacing: "0.05em" }}>YOUR LOGO</text>
-                <g key={who} className="hm-flip">
-                  <text x="100" y="92" textAnchor="middle" fill="#FFFFFF" style={{ font: "800 19px Inter, Arial, sans-serif", letterSpacing: "0.08em" }}>{pName}</text>
-                  <text x="100" y="172" textAnchor="middle" fill="#B8912F" style={{ font: "800 78px 'Bricolage Grotesque', Arial, sans-serif" }}>{pNumber}</text>
-                </g>
-              </svg>
-            </div>
-            <div className="label">
-              <p className="hm-eyebrow">Teams, offices &amp; groups</p>
-              <h3>{SHOPS.team.name}</h3>
-              <p>One design for everyone, with each person’s own name, number and size.</p>
-              <span className="hm-btn ink">
-                Start your team order <span className="arr">→</span>
-              </span>
-            </div>
-          </Link>
-        </div>
+          )}
+        </Link>
       </div>
     </section>
   );
@@ -372,33 +422,40 @@ export function HomeSteps() {
     ["We print & deliver", "Printed for you and shipped across India."],
   ];
   return (
-    <section className="hm-sec" style={{ paddingTop: 0 }} aria-label="How it works">
+    <section className="hm-sec hm-how" aria-label="How it works">
       <div className="hm-wrap">
-        <div className="hm-head" data-reveal>
-          <div>
-            <p className="hm-eyebrow">{SHOPS.create.name}</p>
-            <h2>How it works</h2>
-          </div>
-          <button type="button" className="hm-btn ink" onClick={() => setWatching(true)}>
-            <span aria-hidden="true">▶</span> Watch how it works
-          </button>
+        <button type="button" className="hm-film" onClick={() => setWatching(true)} data-reveal>
+          <img src={filmPoster} alt="" loading="lazy" />
+          <span className="go">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2Z" />
+            </svg>
+            Watch how it works
+          </span>
+        </button>
+        <div data-reveal>
+          <p className="hm-eyebrow">{SHOPS.create.name}</p>
+          <h2>How it works</h2>
+          <ol className="hm-steps">
+            {steps.map(([t, d], i) => (
+              <li key={t}>
+                <b aria-hidden="true">{i + 1}</b>
+                <div>
+                  <h3>{t}</h3>
+                  <p>{d}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <Link className="hm-btn gold" to={SHOPS.create.to}>
+            Start designing <span className="arr">→</span>
+          </Link>
         </div>
         {watching && (
           <Suspense fallback={null}>
             <HowItWorks onClose={() => setWatching(false)} onGo={() => (setWatching(false), navigate("/customizable"))} />
           </Suspense>
         )}
-        <ol className="hm-steps" data-reveal="steps" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {steps.map(([t, d], i) => (
-            <li key={t} className="hm-step" style={{ "--i": i }}>
-              <div className="n" aria-hidden="true">
-                {i + 1}
-              </div>
-              <h3>{t}</h3>
-              <p>{d}</p>
-            </li>
-          ))}
-        </ol>
       </div>
     </section>
   );

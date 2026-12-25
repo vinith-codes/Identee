@@ -294,11 +294,14 @@ export default function DesignRoomPage() {
   const resumable = Boolean(session) && !params.get("chat") && (!params.get("design") || params.get("design") === draft?.designId);
   const resumeAt = useRef(resumable && (session.step === "review" || session.active) ? { step: session.step, active: session.active } : null);
   const [step, setStep] = useState(draft?.elements?.length || session?.entered ? "design" : "fit");
-  // the "How it works" videos (25 Dec 2026): by themselves the first time, then only from the button. A new tee, a tee
-  // from Shop your IDENTEE ("Customize this tee", ReadyDesignPage) and a team order each have their own. (The shop tee's
-  // waits until that tee is in the room: see where the saved design is opened.)
+  // the "How it works" videos (25 Dec 2026): every time a tee is started with a button, not on a refresh or Back
+  // (videoRules.js). A new tee, a tee from Shop your IDENTEE ("Customize this tee", ReadyDesignPage) and a team order each
+  // have their own. (The shop tee's waits until that tee is in the room: see where the saved design is opened — once per
+  // visit to the room, shopFilm.)
   const [fromShop] = useState(() => location.state?.customizeTee === true);
-  const [howOpen, setHowOpen] = useState(() => (fromShop ? null : filmToOpen({ step, earlier, team: Boolean(teamLink), busyWith: Boolean(trendLink || wallLink || ideaLink) })));
+  const [clicked] = useState(() => navType !== "POP");
+  const shopFilm = useRef(fromShop);
+  const [howOpen, setHowOpen] = useState(() => (fromShop ? null : filmToOpen({ clicked, fresh, saved: Boolean(params.get("design") || params.get("chat")), step, earlier, team: Boolean(teamLink), busyWith: Boolean(trendLink || wallLink || ideaLink) })));
   // the colour in the address starts a NEW design; a design in progress keeps its own colour
   const [colourSlug, setColourSlug] = useState((fresh && params.get("color")) || draft?.colour || session?.colour || params.get("color") || null);
   const [size, setSize] = useState(draft?.size || session?.size || readJSON(SIZE_KEY) || "M");
@@ -1457,7 +1460,8 @@ export default function DesignRoomPage() {
         setTeam(Boolean(d.players?.length));
         setStep("design");
         setCamRequest({ view: "front", ms: 1400, n: nextReq() });
-        if (fromShop) setHowOpen(filmToOpen({ step: "design", fromShop: true }));
+        if (shopFilm.current) setHowOpen(filmToOpen({ clicked, step: "design", fromShop: true }));
+        shopFilm.current = false;
         if (d.orderedAt) setToast("This design was ordered. Changes will be saved as a new design.");
       })
       .catch(() => {

@@ -1,8 +1,10 @@
 // howitworks/videoRules.js — which "How it works" video opens by itself, and when (25 Dec 2026, the owner: a new customer who
 // opens Create your IDENTEE doesn't know how to use it: "make it play by itself, with a cross to close it").
-// It opens by itself ONCE per browser, on the colour-and-size screen of a plain new design. After that only its button.
+// It opens EVERY time a new tee is started with a button (the owner, later that day: "it should show every time when the
+// button is clicked; if they don't need it they can close it with the cross"). A refresh, Back / Forward or a link typed in
+// is no button: there it opens only if this browser has never shown any of them.
 // Three films (25 Dec 2026, the owner: "from shop your identee if they click customize we want to show a trail video of
-// customizing the existing tee" and "same for team order also"), each shown by itself once:
+// customizing the existing tee" and "same for team order also"):
 //   start  a new tee · shop  a tee from Shop your IDENTEE, after "Customize this tee" · team  a team / group order
 export const SEEN_KEYS = { start: "identee:howItWorks:v1", shop: "identee:howItWorks:shop:v1", team: "identee:howItWorks:team:v1" };
 
@@ -54,15 +56,19 @@ export function markSeen(film = "start", store = globalThis.localStorage) {
 }
 
 // Which film opens by itself when the room is entered (null = none).
-// step: the room's step · earlier: an unfinished design is waiting (they know the room) · fromShop: they just tapped
-// "Customize this tee" · team: a team / group order · busyWith: they came with something else in hand (a trend, a Wall
-// picture, an idea they typed), so a video would be in the way · seen: (film) => boolean
-export function filmToOpen({ seen = wasSeen, step, earlier, fromShop = false, team = false, busyWith = false }) {
+// clicked: a button or link on the site brought them here (not a refresh or Back) · fresh: a new tee is being started ·
+// saved: one of their saved designs or chats is being opened (cart "Edit design", My designs) · step: the room's step ·
+// earlier: an unfinished design is waiting · fromShop: they tapped "Customize this tee" · team: a team / group order ·
+// busyWith: they came with something else in hand (a trend, a Wall picture, an idea they typed), so a video would be in
+// the way · seen: (film) => boolean
+export function filmToOpen({ seen = wasSeen, clicked = false, fresh = false, saved = false, step, earlier, fromShop = false, team = false, busyWith = false }) {
   if (busyWith) return null;
-  if (fromShop) return seen("shop") ? null : "shop"; // (this tee opens straight on the designing step)
-  if (step !== "fit" || earlier) return null;
+  const never = !Object.keys(SEEN_KEYS).some((f) => seen(f));
+  if (fromShop) return clicked || never ? "shop" : null; // (this tee opens straight on the designing step)
   const film = team ? "team" : "start";
-  return seen(film) ? null : film;
+  if (clicked && fresh) return film;
+  if (saved || step !== "fit" || earlier) return null;
+  return never ? film : null;
 }
 
 // plays by itself unless the phone asks for less movement or less data (then it waits for a tap on ▶)

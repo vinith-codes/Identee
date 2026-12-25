@@ -61,6 +61,14 @@ function InstagramIcon({ size = 18, color = "#fff" }) {
 /*  FLOATING SOCIAL — WhatsApp + Instagram, fixed bottom right          */
 /* ------------------------------------------------------------------ */
 function FloatingSocial({ settings = {} }) {
+  // phones: the bubble comes once the page is scrolled — on the first screen it covered "Shop your IDENTEE" (25 Dec 2026)
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const look = () => setScrolled(window.scrollY > 260);
+    look();
+    window.addEventListener("scroll", look, { passive: true });
+    return () => window.removeEventListener("scroll", look);
+  }, []);
   // Admin → Settings → General (WhatsApp number, else the phone number); nothing until it loads
   const whatsappDigits = String(settings["general.whatsappNumber"] || settings["general.phoneNumber"] || "").replace(/\D/g, "");
   if (!whatsappDigits) return null;
@@ -74,7 +82,7 @@ function FloatingSocial({ settings = {} }) {
     : "https://instagram.com";
 
   return (
-    <div className="identee-floating-social">
+    <div className={`identee-floating-social${scrolled ? "" : " top"}`}>
       <a
         href={`https://wa.me/${waDigits}`}
         target="_blank"
@@ -157,7 +165,7 @@ export default function Home() {
     const list = (garment.colors || [])
       .map((c) => {
         const doc = garmentImages.find((p) => p.garmentType === garment.key && p.colorSlug === c.slug);
-        return doc?.front?.imageUrl ? { slug: c.slug, name: c.name, hex: c.hex, front: doc.front.imageUrl } : null;
+        return doc?.front?.imageUrl ? { slug: c.slug, name: c.name, hex: c.hex, front: doc.front.imageUrl, back: doc.back?.imageUrl || "" } : null;
       })
       .filter(Boolean);
     const rank = (c) => (HERO_ORDER.indexOf(c.slug) === -1 ? 99 : HERO_ORDER.indexOf(c.slug));
@@ -170,6 +178,11 @@ export default function Home() {
   const sceneTotal = collections.find((c) => c.key === "scene")?.count || 0;
   // the GTA and Ayyappa rows, in the shop's order of collections (the newest first)
   const homeRows = Object.keys(rows).map((key) => ({ key, products: rows[key] || [], total: collections.find((c) => c.key === key)?.count || 0, at: collections.findIndex((c) => c.key === key) })).sort((a, b) => (a.at < 0 ? 99 : a.at) - (b.at < 0 ? 99 : b.at));
+
+  // two finished tees beside the big one on the first screen: the second tee of each of the first two collections (the
+  // first is the big one of its stage, just below)
+  const picks = shopOpen ? homeRows.filter((r) => r.products.length >= 3).slice(0, 2).map((r) => r.products[1]) : [];
+  const from = Math.min(...sellable.map((g) => g.basePrice).filter((p) => p > 0));
 
   return (
     <div className="hm" ref={root}>
@@ -214,20 +227,22 @@ export default function Home() {
           /* above the phones' bottom bar (MobileTabBar) */
           .identee-floating-social { right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
           .identee-floating-btn { width: 44px; height: 44px; }
+          .identee-floating-social { transition: opacity .25s, visibility .25s; }
+          .identee-floating-social.top { opacity: 0; visibility: hidden; }
           /* one bubble only, so less of the page is covered (Instagram is in the footer) */
           .identee-floating-instagram { display: none; }
         }
       `}</style>
       <FloatingSocial settings={publicSettings} />
 
-      <HomeHero garment={garment} colours={colours.slice(0, 6)} printCm={printCm} shopOpen={shopOpen} />
+      <HomeHero garment={garment} colours={colours.slice(0, 6)} printCm={printCm} shopOpen={shopOpen} from={Number.isFinite(from) ? from : 0} picks={picks} />
       {/* ("Trending now" — the GTA card — left the home page on 23 Nov 2026: the owner moved GTA into Shop your IDENTEE
           as a collection of its own; HomeTrends stays in HomeSections.jsx, not shown) */}
       {shopOpen && <HomeScene products={scene} total={sceneTotal} />}
       {/* GTA, Ayyappa … together: one stage, a tab per collection (24 Nov 2026, the owner: "combine both") */}
       {shopOpen && <HomeCollections rows={homeRows.filter((r) => r.products.length >= 3)} />}
       <HomeCreate colours={colours} />
-      <HomeTeam />
+      <HomeTeam colours={colours} />
       <HomeSteps />
     </div>
   );
