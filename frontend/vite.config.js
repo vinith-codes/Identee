@@ -12,7 +12,7 @@ const APPS = {
   admin: "src/apps/AdminApp.jsx",
   all: "src/App.jsx",
 };
-const GA_ID = "G-NH8YDV5LP9"; // IDENTEE's Google Analytics (the shop only)
+const GA_ID = "G-DVJZNRPVXM"; // IDENTEE's Google Analytics (the shop only); the owner's new one from 25 Dec 2026, G-NH8YDV5LP9 before
 const META_PIXEL_ID = "1864766031328724"; // IDENTEE's Meta (Facebook/Instagram) Pixel (the shop only)
 
 // https://vite.dev/config/

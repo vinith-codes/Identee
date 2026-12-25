@@ -17,7 +17,7 @@ import { READY_SEND_DAYS, RULES } from "../utils/policyRules"; // (24 Dec 2026) 
 
 // (14 Dec 2026) updated to match the live shop: flat delivery charge, self-serve cancel in My orders, pictures kept
 // on our own server (not Cloudinary), and the Google Analytics / Meta Pixel cookies said in the Privacy policy.
-const UPDATED = "14 December 2026";
+const UPDATED = "25 December 2026";
 
 const CSS = `
   .pp { --ink: #15130F; --text: #2B2722; --muted: #6F6A60; --line: #E6E0D3; --soft: #FBF7EE; --gold: #B8912F;
@@ -144,7 +144,7 @@ const PAGES = {
       </>],
       ["Analytics and advertising cookies", <>
         <p>The shop uses <strong>Google Analytics</strong> and the <strong>Meta Pixel</strong>. They set cookies in your browser and tell Google and Meta which pages you visit, along with your device, browser and rough location, so we can see how the shop is used and how our ads are doing. We do not give them your name, email, phone, address or designs.</p>
-        <p>You can block or delete these cookies in your browser’s settings, or with a tracker blocker — the shop works the same without them.</p>
+        <p>Google explains <a href="https://www.google.com/policies/privacy/partners/" target="_blank" rel="noreferrer">how it uses information from sites that use its services</a>. You can block or delete these cookies in your browser’s settings, or with a tracker blocker — the shop works the same without them.</p>
       </>],
       ["How long we keep it", <>
         <p>We keep your account and order details while your account is open, and invoices for as long as tax law requires. Your saved designs stay in your account until you delete them or ask us to.</p>
