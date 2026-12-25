@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { fetchUserById, clearSelectedUser } from "../../redux/slices/Usermanagementslice";
+import { customerPhone, showMobile, whatsappLink } from "../../utils/mobileNumber";
 
 const AdminUserDetailsPage = () => {
   const { id } = useParams();
@@ -32,6 +33,7 @@ const AdminUserDetailsPage = () => {
   const user = selectedUser;
   const initial = user.name?.charAt(0).toUpperCase() || "?";
   const addr = user.addresses?.find((a) => a.isDefault) || user.addresses?.[0];
+  const mobile = customerPhone(user);
 
   return (
     <div style={overlayStyle} onClick={close}>
@@ -71,6 +73,14 @@ const AdminUserDetailsPage = () => {
               {user.name}
             </p>
             <p style={{ margin: 0, color: "#6B6559", fontSize: 14 }}>{user.email}</p>
+            {/* (25 Dec 2026) the number they gave at sign-up, or the one on their delivery address */}
+            {mobile.number && (
+              <p style={{ margin: "4px 0 0", color: "#141110", fontSize: 14 }}>
+                {showMobile(mobile.number)}
+                {mobile.from === "address" && <span style={{ color: "#6B6559" }}> (from their address)</span>}{" "}
+                <a href={whatsappLink(mobile.number)} target="_blank" rel="noreferrer" style={{ color: "#1E5B32", fontWeight: 700, whiteSpace: "nowrap" }}>Open WhatsApp</a>
+              </p>
+            )}
           </div>
         </div>
 
@@ -82,6 +92,9 @@ const AdminUserDetailsPage = () => {
           </p>
           <p style={rowStyle}>
             <strong>Seller:</strong> {user.isSeller ? "Yes" : "No"}
+          </p>
+          <p style={rowStyle}>
+            <strong>Offers on WhatsApp:</strong> {user.whatsappOffers ? "Yes, they ticked it" : "No, order messages only"}
           </p>
         </div>
 

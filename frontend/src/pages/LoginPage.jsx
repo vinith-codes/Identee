@@ -7,6 +7,7 @@ import { APP, adminHref } from "../utils/siteUrls";
 import { isTeamAccount } from "../utils/teamAccount";
 import { safeNextPath } from "../utils/fc2aPageHelpers";
 import { loginWhy } from "../utils/loginWhy";
+import { isMobile, MOBILE_MSG, typedMobile } from "../utils/mobileNumber";
 
 const gold = "#C9A24B";
 const goldBright = "#F0D585";
@@ -40,8 +41,9 @@ const inputStyle = (hasError) => ({
   borderColor: hasError ? "#E2574C" : "#3A3A40",
 });
 
-const Label = ({ children }) => (
+const Label = ({ children, htmlFor }) => (
   <label
+    htmlFor={htmlFor}
     className="block text-xs font-medium uppercase tracking-wider mb-1.5"
     style={{ color: "#8A877F" }}
   >
@@ -91,7 +93,42 @@ const PrimaryButton = ({ onClick, loading, children, loadingText }) => (
   </button>
 );
 
-// Steps: "identifier" -> "otp" -> ("profile" for new users only)
+// (25 Dec 2026) the mobile number the shop reaches the customer on — not a login and not checked with a code
+function MobileBox({ inputRef, value, onChange, onEnter, error, offers, onOffers }) {
+  return (
+    <>
+      <Label htmlFor="login-mobile">Mobile number</Label>
+      <div className="flex rounded-lg border overflow-hidden" style={inputStyle(!!error)}>
+        <span className="flex items-center px-3 text-sm" style={{ color: "#B9B4A8", borderRight: "1px solid #3A3A40" }}>+91</span>
+        <input
+          id="login-mobile"
+          ref={inputRef}
+          type="tel"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          value={value}
+          onChange={(e) => onChange(typedMobile(e.target.value))}
+          onKeyDown={(e) => e.key === "Enter" && onEnter()}
+          placeholder="98765 43210"
+          aria-invalid={!!error}
+          aria-describedby="login-mobile-note"
+          className="flex-1 min-w-0 px-3.5 py-2.5 text-sm outline-none"
+          style={{ background: "transparent", color: "#F3EFE6" }}
+        />
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <p id="login-mobile-note" className="text-xs mt-1.5" style={{ color: "#B9B4A8" }}>
+        For delivery updates about your order.
+      </p>
+      <label className="flex items-center gap-2.5 text-sm mt-2 cursor-pointer" style={{ color: "#F3EFE6", padding: "10px 0" }}>
+        <input type="checkbox" checked={offers} onChange={(e) => onOffers(e.target.checked)} style={{ width: 18, height: 18, accentColor: gold, flexShrink: 0 }} />
+        Send me offers on WhatsApp
+      </label>
+    </>
+  );
+}
+
+// Steps: "identifier" -> "otp" -> ("profile" for new users, "phone" once for customers without a number)
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -101,6 +138,10 @@ export default function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [otp, setOtp] = useState("");
   const [name, setName] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [offers, setOffers] = useState(false); // never ticked for them
+  const [mobileError, setMobileError] = useState("");
+  const [waiting, setWaiting] = useState(null); // logged in, being asked for a number (step "phone")
   const [signupToken, setSignupToken] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [resendIn, setResendIn] = useState(0);
@@ -118,6 +159,7 @@ export default function LoginPage() {
   // site), so such a link used to pass the check and the login then stuck on this page with an error after "Welcome"
   const next = safeNextPath(nextRaw);
   const nameRef = useRef(null);
+  const mobileRef = useRef(null);
   // (24 Dec 2026) why the login is asked for, and the way back to the page it was asked on
   const why = loginWhy(location.state);
   const goBack = () => (why.reason && window.history.state?.idx > 0 ? navigate(-1) : navigate(why.back.to, { replace: true }));
@@ -131,6 +173,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (step === "otp") otpRef.current?.focus();
     if (step === "profile") nameRef.current?.focus();
+    if (step === "phone") mobileRef.current?.focus();
   }, [step]);
 
   const showToast = (msg) => {
@@ -195,7 +238,14 @@ export default function LoginPage() {
       const data = await authService.verifyOtp(identifier.trim(), otp);
       if (data.needsProfile) {
         setSignupToken(data.signupToken);
+        setMobileError("");
         setStep("profile");
+      } else if (data.askPhone && APP !== "admin") {
+        // a customer from before 25 Dec 2026: asked once, "Later" is fine
+        setWaiting({ ...data, askPhone: undefined, suggestPhone: undefined });
+        setMobile(typedMobile(data.suggestPhone));
+        setMobileError("");
+        setStep("phone");
       } else {
         finishLogin(data);
       }
@@ -207,14 +257,17 @@ export default function LoginPage() {
   };
 
   const createAccount = async () => {
-    if (name.trim().length < 2) {
-      setError("Please enter your name.");
+    const noName = name.trim().length < 2;
+    const noMobile = !isMobile(mobile);
+    setError(noName ? "Please enter your name." : "");
+    setMobileError(noMobile ? `${MOBILE_MSG}.` : "");
+    if (noName || noMobile) {
+      (noName ? nameRef : mobileRef).current?.focus();
       return;
     }
-    setError("");
     setLoading(true);
     try {
-      const user = await authService.completeSignup(signupToken, name.trim());
+      const user = await authService.completeSignup(signupToken, name.trim(), mobile, offers);
       finishLogin(user);
     } catch (err) {
       const msg = apiError(err);
@@ -228,6 +281,29 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  // step "phone": they are logged in already, so nothing here may keep them from going on
+  const saveMobile = async () => {
+    if (!isMobile(mobile)) {
+      setMobileError(`${MOBILE_MSG}, or tap Later.`);
+      mobileRef.current?.focus();
+      return;
+    }
+    setMobileError("");
+    setLoading(true);
+    try {
+      await authService.saveContactPhone(waiting.token, { contactPhone: mobile, whatsappOffers: offers });
+      finishLogin(waiting);
+    } catch (err) {
+      setMobileError(`${apiError(err)}. Try again, or tap Later.`.replace("..", "."));
+    } finally {
+      setLoading(false);
+    }
+  };
+  const skipMobile = () => {
+    authService.saveContactPhone(waiting.token, { later: true }).catch(() => {}); // not saved: asked again next login
+    finishLogin(waiting);
   };
 
   const changeIdentifier = () => {
@@ -244,7 +320,8 @@ export default function LoginPage() {
     // (the admin website: only the team logs in there — a new account is made by an admin, Customers → Add an admin)
     identifier: APP === "admin" ? ["IDENTEE Admin", "Team members log in with their email"] : ["Welcome", `Log in or sign up with your ${ID_LABEL.toLowerCase()}`],
     otp: ["Enter the code", sentTo],
-    profile: ["Almost there", "Tell us your name to finish creating your account"],
+    profile: ["Almost there", "Your name and mobile number, and your account is ready"],
+    phone: ["Your mobile number", "So we can reach you about your order. You still log in with your email."],
     team: ["This is a team account", "IDENTEE team accounts log in on the admin website, not in the shop"],
   };
 
@@ -357,7 +434,7 @@ export default function LoginPage() {
             </span>
           </div>
 
-          {APP !== "admin" && step !== "team" && (
+          {APP !== "admin" && step !== "team" && step !== "phone" && (
             <button type="button" onClick={goBack} className="text-sm mb-4 hover:underline" style={{ background: "none", border: 0, padding: "10px 0", color: goldBright, cursor: "pointer" }}>
               ← {why.back.label}
             </button>
@@ -377,7 +454,7 @@ export default function LoginPage() {
           <p className="text-sm mb-8" style={{ color: "#8A877F" }}>
             {headings[step][1]}
           </p>
-          {APP !== "admin" && why.reason && step !== "team" && (
+          {APP !== "admin" && why.reason && step !== "team" && step !== "phone" && (
             <p role="status" className="text-sm mb-6" style={{ color: "#F3EFE6", background: "#C9A24B1A", border: "1px solid #C9A24B55", borderRadius: 10, padding: "10px 12px", lineHeight: 1.5 }}>
               <strong style={{ color: "#F0D585" }}>{why.reason}</strong> {why.then}
             </p>
@@ -483,14 +560,19 @@ export default function LoginPage() {
 
           {step === "profile" && (
             <>
-              <div className="mb-6">
-                <Label>Your name</Label>
+              <div className="mb-5">
+                <Label htmlFor="login-name">Your name</Label>
                 <input
+                  id="login-name"
                   ref={nameRef}
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  onKeyDown={onEnter(createAccount)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    if (mobile) createAccount();
+                    else mobileRef.current?.focus();
+                  }}
                   placeholder="Full name"
                   autoComplete="name"
                   maxLength={50}
@@ -498,6 +580,9 @@ export default function LoginPage() {
                   style={inputStyle(!!error)}
                 />
                 <ErrorText>{error}</ErrorText>
+              </div>
+              <div className="mb-4">
+                <MobileBox inputRef={mobileRef} value={mobile} onChange={setMobile} onEnter={createAccount} error={mobileError} offers={offers} onOffers={setOffers} />
               </div>
               <PrimaryButton
                 onClick={createAccount}
@@ -515,6 +600,26 @@ export default function LoginPage() {
                 style={{ background: "none", border: 0, color: "#6B6559", cursor: "pointer" }}
               >
                 Not you? Start again
+              </button>
+            </>
+          )}
+
+          {step === "phone" && (
+            <>
+              <div className="mb-4">
+                <MobileBox inputRef={mobileRef} value={mobile} onChange={setMobile} onEnter={saveMobile} error={mobileError} offers={offers} onOffers={setOffers} />
+              </div>
+              <PrimaryButton onClick={saveMobile} loading={loading} loadingText="Saving…">
+                Save and continue
+              </PrimaryButton>
+              <button
+                type="button"
+                onClick={skipMobile}
+                disabled={loading}
+                className="mt-3 w-full text-sm underline underline-offset-4"
+                style={{ background: "none", border: 0, padding: "12px 0", color: "#F3EFE6", cursor: "pointer" }}
+              >
+                Later
               </button>
             </>
           )}

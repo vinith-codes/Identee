@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useSelector } from "react-redux";
 import { THEME, inputStyle, labelStyle } from "../../theme/theme";
 import { validateAddress, isValidAddress } from "../../utils/address";
+import { mobileForBox } from "../../utils/mobileNumber";
 import usePincodeAutofill from "../../utils/usePincodeAutofill";
 import { UseLocationButton } from "../AddressAutofill";
 
@@ -48,6 +49,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
   const [error, setError] = useState("");
   const [mode, setMode] = useState("view"); // "view" | "choose" | "add"
   const [form, setForm] = useState(emptyAddress);
+  const [myMobile, setMyMobile] = useState(""); // (25 Dec 2026) the number given at sign-up: typed only once
   const [formErrors, setFormErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -109,6 +111,9 @@ export default function AddressStep({ selectedAddress, onContinue }) {
         const list = Array.isArray(data.addresses) ? data.addresses : [];
         setAddresses(list);
         setListLoaded(true);
+        const mine = mobileForBox(data.contactPhone || data.phone);
+        setMyMobile(mine);
+        if (mine) setForm((f) => (f.phoneNumber ? f : { ...f, phoneNumber: mine }));
 
         if (!selectedAddress) {
           const def = list.find((a) => a.isDefault) || list[0];
@@ -177,7 +182,7 @@ export default function AddressStep({ selectedAddress, onContinue }) {
       setAddresses(savedList);
       const newAddr = savedList[savedList.length - 1];
       setSelected(newAddr);
-      setForm(emptyAddress);
+      setForm({ ...emptyAddress, phoneNumber: myMobile });
       setMode("view");
     } catch (err) {
       setError(err.message);

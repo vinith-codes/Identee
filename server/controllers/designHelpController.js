@@ -36,7 +36,7 @@ export const requestHelp = asyncHandler(async (req, res) => {
   }
   // one open request per customer at a time (a second one updates the first)
   const open = await DesignHelp.findOne({ user: req.user._id, status: "new" });
-  const who = await User.findById(req.user._id).select("name phone email").lean();
+  const who = await User.findById(req.user._id).select("name phone contactPhone email").lean();
   const chat = (Array.isArray(req.body?.chat) ? req.body.chat : [])
     .slice(-30)
     .map((m) => ({ who: m?.who === "customer" ? "customer" : "assistant", text: text(m?.text, 1500) }))
@@ -54,7 +54,7 @@ export const requestHelp = asyncHandler(async (req, res) => {
   const fields = {
     user: req.user._id,
     name: who?.name || "",
-    phone: who?.phone || "",
+    phone: who?.phone || who?.contactPhone || "",
     email: who?.email || "",
     garment: text(req.body?.garment, 60),
     colour: text(req.body?.colour, 60),

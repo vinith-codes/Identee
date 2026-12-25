@@ -41,6 +41,12 @@ const userSchema = mongoose.Schema(
       sparse: true,
     },
     isPhoneVerified: { type: Boolean, default: false },
+    // (25 Dec 2026) how the shop reaches the customer: given at sign-up, not checked with a code and not a login name
+    // (utils/contactPhone.js) — so not unique, and never copied into `phone`
+    contactPhone: { type: String }, // E.164, e.g. +919876543210
+    contactPhoneAskedAt: { type: Date }, // asked at login and said "Later": not asked again
+    whatsappOffers: { type: Boolean, default: false }, // ticked "Send me offers on WhatsApp"
+    whatsappOffersAt: { type: Date }, // … and when
     aiProfile: { type: String, default: "", maxlength: 400 }, // what the design Assistant learnt about them across visits (round 5, 8 Nov 2026)
     lastLoginAt: { type: Date, default: null },
     isSubscribed: { type: Boolean, default: false },

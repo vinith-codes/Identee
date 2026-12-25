@@ -40,14 +40,22 @@ const requestOtp = async (identifier) => {
 // { needsProfile, signupToken } for a new account
 const verifyOtp = async (identifier, otp) => {
   const response = await axios.post(`${API_URL}/otp/verify`, { identifier, otp });
-  if (response.data?.token) saveUser(response.data);
-  return response.data;
+  // (25 Dec 2026) "ask this customer for a mobile number" is for the login page only: not kept in the browser
+  const { askPhone, suggestPhone, ...user } = response.data || {};
+  if (user.token) saveUser(user);
+  return askPhone ? { ...user, askPhone, suggestPhone } : user;
 };
 
-// OTP LOGIN — step 3 (new users only): create the account
-const completeSignup = async (signupToken, name) => {
-  const response = await axios.post(`${API_URL}/otp/complete`, { signupToken, name });
+// OTP LOGIN — step 3 (new users only): create the account, with the mobile number we reach them on
+const completeSignup = async (signupToken, name, contactPhone, whatsappOffers) => {
+  const response = await axios.post(`${API_URL}/otp/complete`, { signupToken, name, contactPhone, whatsappOffers });
   return saveUser(response.data);
+};
+
+// (25 Dec 2026) a customer from before the number was asked for: { contactPhone, whatsappOffers } or { later: true }
+const saveContactPhone = async (token, answer) => {
+  const response = await axios.post(`${API_URL}/contact-phone`, answer, { headers: { Authorization: `Bearer ${token}` }, timeout: 15000 });
+  return response.data;
 };
 
 // GET PROFILE
@@ -89,6 +97,7 @@ const authService = {
   requestOtp,
   verifyOtp,
   completeSignup,
+  saveContactPhone,
   logout,
   getProfile,
   updateProfile,

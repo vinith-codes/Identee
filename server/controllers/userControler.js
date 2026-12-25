@@ -23,6 +23,7 @@ import { siteAddress, withScheme } from "../utils/siteAddress.js";
 import { mailer, fromAddress } from "../utils/mailer.js";
 import ShippingCost from "../models/shippingcostModel.js";
 import { addressProblem } from "../utils/address.js";
+import { cleanContactPhone, PHONE_MSG, setOffers, shouldAskPhone, suggestedPhone } from "../utils/contactPhone.js";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
@@ -30,7 +31,8 @@ import crypto from "crypto";
  * 1. POST /api/users/otp/request  { identifier }       -> code sent
  * 2. POST /api/users/otp/verify   { identifier, otp }  -> logged in, or
  *    { needsProfile, signupToken } when no account exists yet
- * 3. POST /api/users/otp/complete { signupToken, name } -> account created
+ * 3. POST /api/users/otp/complete { signupToken, name, contactPhone, whatsappOffers } -> account created
+ *    (25 Dec 2026: the mobile number is how we reach them; it is not a login name and is not checked with a code)
  */
 
 const authPayload = (user) => ({
@@ -145,7 +147,9 @@ const verifyLoginOtp = asyncHandler(async (req, res) => {
     user[verifiedField] = true;
     user.lastLoginAt = new Date();
     await user.save({ validateBeforeSave: false });
-    return res.json(authPayload(user));
+    // a customer from before the number was asked for: the login page asks once ("Later" is fine)
+    const askPhone = shouldAskPhone(user);
+    return res.json({ ...authPayload(user), ...(askPhone ? { askPhone, suggestPhone: suggestedPhone(user) } : {}) });
   }
 
   // New user: hand back a short-lived token proving this identifier was verified.
@@ -177,6 +181,13 @@ const completeOtpSignup = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("Please enter your name (2–50 characters)");
   }
+  // The shop's page always sends the number. A page opened before this release doesn't know it: that sign-up still
+  // works, and the number is asked for at the next login.
+  const contactPhone = cleanContactPhone(req.body.contactPhone);
+  if (req.body.contactPhone !== undefined && !contactPhone) {
+    res.status(400);
+    throw new Error(PHONE_MSG);
+  }
 
   const { identifier, channel } = decoded;
 
@@ -192,20 +203,52 @@ const completeOtpSignup = asyncHandler(async (req, res) => {
     }
     existing[channel === "email" ? "isEmailVerified" : "isPhoneVerified"] = true;
     existing.lastLoginAt = new Date();
+    if (contactPhone && !existing.contactPhone) {
+      existing.contactPhone = contactPhone;
+      setOffers(existing, req.body.whatsappOffers);
+    }
     await existing.save({ validateBeforeSave: false });
     return res.json(authPayload(existing));
   }
 
-  const user = await User.create({
+  const fields = {
     name,
     ...(channel === "email"
       ? { email: identifier, isEmailVerified: true }
       : { phone: identifier, isPhoneVerified: true }),
+    ...(contactPhone ? { contactPhone } : {}),
     addresses: [],
     lastLoginAt: new Date(),
-  });
+  };
+  setOffers(fields, req.body.whatsappOffers);
+  const user = await User.create(fields);
 
   res.status(201).json(authPayload(user));
+});
+
+// @desc   A customer from before 25 Dec 2026 gives a mobile number at login, or says "Later"
+// @route  POST /api/users/contact-phone  { contactPhone, whatsappOffers } or { later: true }
+// @access Private
+const saveContactPhone = asyncHandler(async (req, res) => {
+  const later = req.body?.later === true;
+  const contactPhone = later ? "" : cleanContactPhone(req.body?.contactPhone);
+  if (!later && !contactPhone) {
+    res.status(400);
+    throw new Error(PHONE_MSG);
+  }
+  const user = await User.findById(req.user._id);
+  if (!user) {
+    res.status(404);
+    throw new Error("User not found");
+  }
+  if (later) user.contactPhoneAskedAt = new Date();
+  else {
+    user.contactPhone = contactPhone;
+    setOffers(user, req.body.whatsappOffers);
+  }
+  // (an old account may hold an address that today's rules refuse: that must not stop the number)
+  await user.save({ validateBeforeSave: false });
+  res.json({ ok: true });
 });
 
 // @desc Delete user's profile picture
@@ -275,6 +318,8 @@ const getUserProfile = asyncHandler(async (req, res) => {
       name: user.name,
       email: user.email,
       phone: user.phone,
+      contactPhone: user.contactPhone || "",
+      whatsappOffers: Boolean(user.whatsappOffers),
       lastName: user.lastName,
       gender: user.gender,
       dateOfBirth: user.dateOfBirth,
@@ -343,6 +388,21 @@ const saveProfile = async (req, res) => {
     user.gender = g === "" ? undefined : g;
   }
   user.dateOfBirth = req.body.dateOfBirth ?? user.dateOfBirth;
+  // (25 Dec 2026) the mobile number: changed or taken off (empty) by the customer; not sent = left as it is
+  if (req.body.contactPhone !== undefined) {
+    const typed = String(req.body.contactPhone).trim();
+    const number = cleanContactPhone(typed);
+    if (typed && !number) {
+      res.status(400);
+      throw new Error(PHONE_MSG);
+    }
+    user.contactPhone = number || undefined;
+    if (!number) {
+      user.contactPhoneAskedAt = new Date(); // they took it off: not asked again
+      setOffers(user, false);
+    }
+  }
+  setOffers(user, req.body.whatsappOffers);
 
   /* ---------- ADDRESSES ---------- */
   if (req.body.addresses) {
@@ -791,6 +851,7 @@ export {
   requestLoginOtp,
   verifyLoginOtp,
   completeOtpSignup,
+  saveContactPhone,
   getUserProfile,
   updateUserProfile,
   getUsers,

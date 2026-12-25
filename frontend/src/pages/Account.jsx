@@ -5,6 +5,7 @@ import MyOrdersPage from "./MyOrderPage"; //
 import { validateAddress } from "../utils/address";
 import usePincodeAutofill from "../utils/usePincodeAutofill";
 import { UseLocationButton } from "../components/AddressAutofill";
+import { isMobile, MOBILE_MSG, mobileForBox, typedMobile } from "../utils/mobileNumber";
 import { imageUrl } from "../utils/imageUrl";
 import { signOutOfShop } from "../utils/signOut";
 
@@ -74,6 +75,8 @@ export default function Account() {
     lastName: "",
     email: "",
     phone: "",
+    contactPhone: "", // (25 Dec 2026) the number we reach them on, 10 digits; login stays the email
+    whatsappOffers: false,
     dateOfBirth: "",
     // (14 Dec 2026) no gender until the customer picks one — it used to start as "Male", and every Update sent it,
     // so a customer who only changed their name was saved as "Male"
@@ -151,6 +154,8 @@ export default function Account() {
           lastName: data.lastName || "",
           email: data.email || "",
           phone: data.phone || "",
+          contactPhone: mobileForBox(data.contactPhone),
+          whatsappOffers: Boolean(data.whatsappOffers),
           dateOfBirth: data.dateOfBirth
             ? new Date(data.dateOfBirth).toISOString().split("T")[0]
             : "",
@@ -193,8 +198,11 @@ export default function Account() {
       return null;
     }
     if (loadFailed) throw new Error("Your details didn't load, so nothing was saved. Tap Try again first.");
+    if (form.contactPhone && !isMobile(form.contactPhone)) throw new Error(`${MOBILE_MSG}, or leave it empty.`);
     const fd = new FormData();
     fd.append("name", form.name);
+    fd.append("contactPhone", form.contactPhone);
+    fd.append("whatsappOffers", String(Boolean(form.whatsappOffers && (form.contactPhone || form.phone))));
     fd.append("lastName", form.lastName);
     if (form.dateOfBirth) fd.append("dateOfBirth", form.dateOfBirth);
     // (14 Dec 2026) always sent: an empty value ("Prefer not to say") clears a saved gender — before, it could
@@ -251,7 +259,7 @@ export default function Account() {
   // ── Address handlers ─────────────────────────────────────────
   const openNewAddress = () => {
     setAddressErrors({});
-    setAddressForm(emptyAddress);
+    setAddressForm({ ...emptyAddress, phoneNumber: form.contactPhone || mobileForBox(form.phone) });
     setEditingAddress("new");
   };
 
@@ -625,6 +633,35 @@ export default function Account() {
                 style={{ ...inputStyle, opacity: 0.7, cursor: "not-allowed" }}
               />
             </Field>
+
+            {/* (25 Dec 2026) the number given at sign-up. (A login by mobile number shows above, read-only.) */}
+            {form.email && (
+              <Field label="Mobile Number">
+                <div style={{ position: "relative" }}>
+                  <span aria-hidden="true" style={{ position: "absolute", left: 16, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "#6B6559", fontSize: 14, pointerEvents: "none" }}>+91</span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    aria-label="Mobile number, for delivery updates"
+                    value={form.contactPhone}
+                    onChange={(e) => setForm((f) => ({ ...f, contactPhone: typedMobile(e.target.value) }))}
+                    placeholder="10-digit mobile number"
+                    style={{ ...inputStyle, paddingLeft: 54 }}
+                  />
+                </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 0 2px", fontSize: 14, color: "#15130F", cursor: "pointer", textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.whatsappOffers && form.contactPhone)}
+                    disabled={!form.contactPhone}
+                    onChange={(e) => setForm((f) => ({ ...f, whatsappOffers: e.target.checked }))}
+                    style={{ width: 18, height: 18, accentColor: "#15130F" }}
+                  />
+                  Send me offers on WhatsApp
+                </label>
+              </Field>
+            )}
 
             <Field label="Date of Birth">
               <input

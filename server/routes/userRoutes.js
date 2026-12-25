@@ -7,6 +7,7 @@ import {
   requestLoginOtp,
   verifyLoginOtp,
   completeOtpSignup,
+  saveContactPhone,
   getUserProfile,
   updateUserProfile,
   getUsers,
@@ -46,6 +47,7 @@ const profileLimit = rateLimit({
 router.post("/otp/request", otpIpLimiter, requestLoginOtp);
 router.post("/otp/verify", otpIpLimiter, verifyLoginOtp);
 router.post("/otp/complete", otpIpLimiter, completeOtpSignup);
+router.post("/contact-phone", protect, profileLimit, saveContactPhone); // the login page asks a customer without one
 router.route("/favorites/:id").post(protect, toggleFavorite);
 router.route("/getfavorites").get(protect, getFavorites);
 router.route("/cart").get(protect, getCart);

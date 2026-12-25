@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { fetchUsers, removeUser } from "../../redux/slices/Usermanagementslice";
 import userService from "../../services/userService";
+import { customerPhone, showMobile, whatsappLink } from "../../utils/mobileNumber";
 import { AW } from "./garmentSetup/wizardStyles";
 
 const FILTERS = [
@@ -40,6 +41,10 @@ const CSS = `
   .cu-av { width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; background: #F4E7C4; color: #7A5B12; font: 700 15px 'Inter', sans-serif; object-fit: cover; }
   .cu-name { font-weight: 700; color: #141110; }
   .cu-sub { font-size: 12.5px; color: #6B6559; margin-top: 1px; overflow-wrap: anywhere; }
+  .cu-tel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 5px; font-size: 13px; color: #141110; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cu-tel a { border: 1px solid #BFDCC8; background: #EAF6EE; color: #1E5B32; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; text-decoration: none; }
+  .cu-tel a:hover { border-color: #1E5B32; }
+  .cu-tel span { font-size: 11px; font-weight: 800; color: #7A5B12; }
   .cu-you { margin-left: 8px; font-size: 11px; font-weight: 800; color: #7A5B12; }
   .cu-roles { display: flex; gap: 6px; flex-wrap: wrap; }
   .cu-role { font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; letter-spacing: .03em; white-space: nowrap; }
@@ -107,12 +112,13 @@ const AdminUsersPage = () => {
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const digits = /^[+\d\s()-]+$/.test(q) ? q.replace(/\D/g, "") : ""; // "98765 43210" finds +919876543210
     return users
       .filter((u) => {
         if (filter === "ordered" && !(u.orderCount > 0)) return false;
         if (filter === "new" && u.orderCount > 0) return false;
         if (filter === "team" && !(u.isAdmin || u.isSeller || u.isDelivery)) return false;
-        return !q || [u.name, u.email, u.phone].some((v) => String(v || "").toLowerCase().includes(q));
+        return !q || [u.name, u.email].some((v) => String(v || "").toLowerCase().includes(q)) || (digits.length > 2 && `91${customerPhone(u).number}`.includes(digits));
       })
       .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   }, [users, query, filter]);
@@ -268,6 +274,7 @@ const AdminUsersPage = () => {
                   {shown.map((user) => {
                     const name = user.name || "No name yet";
                     const me = user._id === myId;
+                    const mobile = customerPhone(user);
                     const staff = user.isAdmin || user.isSeller || user.isDelivery;
                     return (
                       <tr key={user._id}>
@@ -279,7 +286,14 @@ const AdminUsersPage = () => {
                                 {name}
                                 {me && <span className="cu-you">You</span>}
                               </div>
-                              <div className="cu-sub">{user.email || user.phone || "No contact saved"}</div>
+                              <div className="cu-sub">{user.email || showMobile(user.phone) || "No contact saved"}</div>
+                              {mobile.number && (
+                                <div className="cu-tel" title={mobile.from === "address" ? "From their delivery address" : "The number they gave us (not checked with a code)"}>
+                                  {showMobile(mobile.number)}
+                                  <a href={whatsappLink(mobile.number)} target="_blank" rel="noreferrer" aria-label={`Open a WhatsApp chat with ${name}`}>WhatsApp</a>
+                                  {user.whatsappOffers && <span title="Ticked “Send me offers on WhatsApp”">Offers OK</span>}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>

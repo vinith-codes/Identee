@@ -112,7 +112,7 @@ const PAGES = {
     sections: (b) => [
       ["What we collect", <>
         <ul>
-          <li><strong>Account details:</strong> your name, email address and phone number.</li>
+          <li><strong>Account details:</strong> your name, email address and mobile number. We ask for the mobile number when you sign up.</li>
           <li><strong>Order details:</strong> delivery address, the items you order, and payment status (not your card or bank details).</li>
           <li><strong>Your designs:</strong> the text, pictures and logos you upload or create, and preview pictures of your design.</li>
           <li><strong>Messages:</strong> what you send us through the contact form, email or WhatsApp.</li>
@@ -123,12 +123,13 @@ const PAGES = {
       ["How we use it", <>
         <ul>
           <li>to make, print and deliver your order, and to send you order updates;</li>
+          <li>to call or message you on your mobile number about your order and its delivery;</li>
           <li>to send your sign-in codes by email;</li>
           <li>to answer your questions and handle returns or refunds;</li>
           <li>to keep the site safe and stop misuse;</li>
           <li>to meet tax and legal requirements (for example, keeping invoices).</li>
         </ul>
-        <p>We do not sell your personal information, and we do not send marketing messages — we only email you about your account and your orders.</p>
+        <p>We do not sell your personal information, and we only email you about your account and your orders. We send offers on WhatsApp only if you ticked “Send me offers on WhatsApp”; you can untick it in your account at any time.</p>
       </>],
       ["Who we share it with", <>
         <p>Only what each one needs to do its job:</p>
@@ -137,13 +138,14 @@ const PAGES = {
           <li><strong>courier partners</strong> — your name, phone and address, to deliver your order;</li>
           <li><strong>our hosting provider</strong> — the pictures you upload and your design previews are stored on our own server;</li>
           <li><strong>Google</strong> — when you use the AI design assistant, your request (and any photo you give it) is sent to Google’s AI service to make the picture, and to xAI (Grok) when Google can’t make it;</li>
+          <li><strong>WhatsApp</strong> — when we message you there, it carries the message to your number;</li>
           <li><strong>our email provider</strong> — to send sign-in codes and order emails;</li>
           <li><strong>Google Analytics and Meta (Facebook)</strong> — see “Analytics and advertising cookies” below;</li>
           <li>government authorities, when the law requires it.</li>
         </ul>
       </>],
       ["Analytics and advertising cookies", <>
-        <p>The shop uses <strong>Google Analytics</strong> and the <strong>Meta Pixel</strong>. They set cookies in your browser and tell Google and Meta which pages you visit, along with your device, browser and rough location. Google Analytics is also told the steps to an order — the tees you view, starting a design, adding to your cart, checking out and ordering, with the kind of tee, size, quantity, price, coupon code and order reference — so we can see how the shop is used and how our ads are doing. We do not give them your name, email, phone, address or designs.</p>
+        <p>The shop uses <strong>Google Analytics</strong> and the <strong>Meta Pixel</strong>. They set cookies in your browser and tell Google and Meta which pages you visit, along with your device, browser and rough location. Google Analytics is also told the steps to an order — the tees you view, starting a design, adding to your cart, checking out and ordering, with the kind of tee, size, quantity, price, coupon code and order reference — so we can see how the shop is used and how our ads are doing. These cookies do not give them your name, email, phone, address or designs.</p>
         <p>Google explains <a href="https://www.google.com/policies/privacy/partners/" target="_blank" rel="noreferrer">how it uses information from sites that use its services</a>. You can block or delete these cookies in your browser’s settings, or with a tracker blocker — the shop works the same without them.</p>
       </>],
       ["How long we keep it", <>

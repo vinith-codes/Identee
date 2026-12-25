@@ -68,6 +68,9 @@ export default defineConfig(({ command, mode }) => {
   // change in the shop (browser history events), so nothing more is needed for the pages after the first.
   // The Meta Pixel follows it (the user, 31 Oct 2026), exactly as Meta gives it; the Pixel also counts each page
   // change by itself (it listens to the browser history). Its <noscript> picture goes first in <body>.
+  // (25 Dec 2026) autoConfig false, before init: with it on, Meta's code reads the boxes of a page by itself (name, email,
+  // mobile number) and sends them scrambled for "advanced matching" — tested on the sign-up page. The privacy page says
+  // Meta doesn't get these. Page views and the events the shop sends are still counted.
   // (14 Dec 2026) Neither counts the first page when it is /test-visit: that address carries the team's one-time
   // test-mode code (?code=…), which the page itself removes only once the app has started — after these tags ran.
   const shopPage = {
@@ -98,6 +101,7 @@ export default defineConfig(({ command, mode }) => {
       t.src=v;s=b.getElementsByTagName(e)[0];
       s.parentNode.insertBefore(t,s)}(window, document,'script',
       'https://connect.facebook.net/en_US/fbevents.js');
+      fbq('set', 'autoConfig', false, '${META_PIXEL_ID}'); // (25 Dec 2026) Meta must not read what is typed
       fbq('init', '${META_PIXEL_ID}');
       if (location.pathname !== '/test-visit') fbq('track', 'PageView'); // (14 Dec 2026) not with the test code
     </script>
