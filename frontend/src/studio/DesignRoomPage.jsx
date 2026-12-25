@@ -120,6 +120,7 @@ const UNDO_KEPT = 20;
 const SIZE_KEY = "identee:size";
 const ASSIST_WIDE_KEY = "identee:assistWide";
 const ASSIST_SMALL_KEY = "identee:assistSmall"; // phones: the assistant made half height ("Show the tee")
+const PANEL_BIG_KEY = "identee:panelBig"; // phones: "What to add" / "Where to print" nearly full screen ("Make it big")
 const DARK_KEY = "identee:room-dark"; // the customer's light / dark studio choice
 const SAMPLES_OK_KEY = "identee:samplesOk"; // example words the customer said to print as they are (24 Dec 2026)
 const HISTORY_CAP = 50;
@@ -354,6 +355,13 @@ export default function DesignRoomPage() {
   const toggleAssistSmall = () => {
     writeJSON(ASSIST_SMALL_KEY, !assistSmall);
     setAssistSmall(!assistSmall);
+  };
+  // phones (25 Dec 2026, the owner: "instead of showing half the screen make it in the same way as the assistant"):
+  // the hand editor and "Where to print" get the Assistant's button — half height with the tee above, or big
+  const [panelBig, setPanelBig] = useState(() => readJSON(PANEL_BIG_KEY) === true);
+  const togglePanelBig = () => {
+    writeJSON(PANEL_BIG_KEY, !panelBig);
+    setPanelBig(!panelBig);
   };
   // the assistant's conversation (kept while you switch tabs, and across a reload of the page) — the whole of it
   // (13 Nov 2026; keptChat also tidies copies kept before)
@@ -4611,17 +4619,33 @@ export default function DesignRoomPage() {
   // state would rebuild its items mid-drag (that made dragging slow / jumpy).
   const activeEls = elements.filter((e) => e.position === active);
   const usedSides = new Set(elements.map((e) => e.side));
+  // quick changes to the selected item: over the tee, or inside the panel when that is big (phones)
+  const quickTools = (
+    <div className="dr-quickbar" role="toolbar" aria-label="Quick changes to the selected item">
+      <button type="button" onClick={() => resizeSel(1 / 1.1)} aria-label="Smaller" title="Smaller"><span className="a-sm">A</span>−</button>
+      <button type="button" onClick={() => resizeSel(1.1)} aria-label="Bigger" title="Bigger"><span className="a-lg">A</span>+</button>
+      <span className="sep" />
+      <button type="button" onClick={centreSel} title="Put it in the middle, left to right">Centre</button>
+      <button type="button" onClick={dupSel} title="Make a copy">Copy</button>
+      <button type="button" onClick={() => layerSel(1)} title="Bring in front of the other items">To front</button>
+      <span className="sep" />
+      <button type="button" className="del" onClick={removeSel} title="Remove this item">Delete</button>
+    </div>
+  );
   // Fit the print area in the panel without squeezing the controls below it:
   // at most the panel width, and at most about a third of the screen height.
   const editorW = (() => {
     if (!activePos) return 300;
     const { W, H } = areaPx(activePos);
-    const maxW = narrow ? Math.min(200, window.innerWidth - 64) : 230;
+    const big = narrow && panelBig; // (the big panel hides the tee, so the drawing in it is bigger: easier to drag)
+    const maxW = narrow ? Math.min(big ? 280 : 200, window.innerWidth - 64) : 230;
     // Tall, thin areas (Vertical Front 10 × 52 cm …) get a taller box, but
     // never so tall that the controls below it are pushed out of the panel.
     const tall = H / W > 2;
     // (phones: a little smaller, so the Words box and fonts show under it without scrolling)
-    const maxH = narrow
+    const maxH = big
+      ? Math.min(tall ? 290 : 240, window.innerHeight * (tall ? 0.3 : window.innerHeight < 700 ? 0.25 : 0.29))
+      : narrow
       ? Math.min(tall ? 170 : 110, window.innerHeight * (tall ? 0.22 : 0.14))
       : Math.min(tall ? 230 : 170, window.innerHeight * (tall ? 0.3 : 0.22));
     return Math.round(Math.max(tall ? 40 : 110, Math.min(maxW, (maxH * W) / H)));
@@ -4758,13 +4782,16 @@ export default function DesignRoomPage() {
 
       <main className="dr-stage" data-editing={step === "design" && active ? "1" : undefined} data-fit={step === "fit" ? "1" : undefined} data-dark={darkRoom && step !== "review" ? "1" : undefined}>
         {step === "design" && (
-          <aside className={`dr-side${areasOpen ? " open" : ""}`} aria-label="Where to print" onMouseLeave={() => { hoverCam.current.side = null; }}>
+          <aside className={`dr-side${areasOpen ? " open" : ""}`} data-big={narrow && panelBig ? "1" : undefined} aria-label="Where to print" onMouseLeave={() => { hoverCam.current.side = null; }}>
             <header>
               <div>
                 <div className="eyebrow">Step 1</div>
                 <h2>Where to print</h2>
               </div>
-              <button type="button" className="dr-x" aria-label="Close" onClick={() => setAreasOpen(false)}>✕</button>
+              <div className="dr-headbtns">
+                <TallButton big={panelBig} onClick={togglePanelBig} />
+                <button type="button" className="dr-x" aria-label="Close" onClick={() => setAreasOpen(false)}>✕</button>
+              </div>
             </header>
             <div className="dr-sidebody">
               {
@@ -4875,7 +4902,7 @@ export default function DesignRoomPage() {
                 // frame behind it — it kept the phone busy and made the chat lag; with "Show the tee" it moves as before)
                 // (24 Dec 2026) only in the design step: the Assistant stays "open" behind Review, and there the tee was
                 // held still too — a plain tee without its print, and 360° did nothing
-                still={!!active || (narrow && assist && !assistSmall && step === "design")}
+                still={!!active || (narrow && step === "design" && (assist ? !assistSmall : areasOpen && panelBig))}
                 hotspots={step === "design" ? hotspots : undefined}
                 glowKey={step === "design" && !anywhere ? hoverKey : null}
                 activeKey={active}
@@ -4938,18 +4965,7 @@ export default function DesignRoomPage() {
               ) : (
                 !active && !anywhere && <div className="dr-hint">Point at the tee and tap a spot to design there · drag to turn · scroll to zoom</div>
               )}
-              {active && sel && !assist && !panel && (
-                <div className="dr-quickbar" role="toolbar" aria-label="Quick changes to the selected item">
-                  <button type="button" onClick={() => resizeSel(1 / 1.1)} aria-label="Smaller" title="Smaller"><span className="a-sm">A</span>−</button>
-                  <button type="button" onClick={() => resizeSel(1.1)} aria-label="Bigger" title="Bigger"><span className="a-lg">A</span>+</button>
-                  <span className="sep" />
-                  <button type="button" onClick={centreSel} title="Put it in the middle, left to right">Centre</button>
-                  <button type="button" onClick={dupSel} title="Make a copy">Copy</button>
-                  <button type="button" onClick={() => layerSel(1)} title="Bring in front of the other items">To front</button>
-                  <span className="sep" />
-                  <button type="button" className="del" onClick={removeSel} title="Remove this item">Delete</button>
-                </div>
-              )}
+              {active && sel && !assist && !panel && !(narrow && panelBig) && quickTools}
               {!elements.length && !active && !assist && !areasOpen && (
                 <div className="dr-starts" role="group" aria-label="Ways to start">
                   {/* (no "Your photo" card here: photos start from the first screen, Upload a picture, or the Assistant's 📎) */}
@@ -5067,12 +5083,7 @@ export default function DesignRoomPage() {
                   </button>
                 )}
                 {/* phones: full screen for the chat, or half so the tee shows above it */}
-                <button type="button" className="dr-tall" aria-pressed={!assistSmall} onClick={toggleAssistSmall}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d={assistSmall ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} />
-                  </svg>
-                  <span>{assistSmall ? "Make it big" : "Show the tee"}</span>
-                </button>
+                <TallButton big={!assistSmall} onClick={toggleAssistSmall} />
                 <button type="button" className="dr-x" aria-label="Close" onClick={() => setAssist(false)}>✕</button>
               </div>
             </header>
@@ -5101,7 +5112,7 @@ export default function DesignRoomPage() {
         )}
 
         {step === "design" && (activePos || (panel && pView)) && !assist && (
-          <section className={`dr-editor ${sel ? "is-editing" : "is-adding"}`} data-panel={panel && pView ? "1" : undefined} aria-label={panel && pView ? `Whole ${wholeWord(panel.side)}` : `Edit ${activePos.label}`}>
+          <section className={`dr-editor ${sel ? "is-editing" : "is-adding"}`} data-panel={panel && pView ? "1" : undefined} data-big={narrow && panelBig && !(panel && pView) ? "1" : undefined} data-filled={activeEls.length ? "1" : undefined} aria-label={panel && pView ? `Whole ${wholeWord(panel.side)}` : `Edit ${activePos.label}`}>
             {panel && pView ? (
               narrow ? (
                 // phones: a full-height sheet — undo, redo, the side (or "Whole front" while zoomed in), Done
@@ -5132,7 +5143,7 @@ export default function DesignRoomPage() {
                 </header>
               )
             ) : (
-              <header>
+              <header className="dr-areahead">
                 <div>
                   <div className="eyebrow">Step 2 · {activePos.label}</div>
                   <h2>{sel ? (sel.type === "text" ? "Edit text" : "Edit picture") : "What to add"}</h2>
@@ -5145,6 +5156,7 @@ export default function DesignRoomPage() {
                   {panelSides.includes(activePos.side) && (
                     <button type="button" className="dr-wholebtn" onClick={() => openPanel(activePos.side)} title={`See the whole ${wholeWord(activePos.side)} and drag prints anywhere`}>⤢ Whole {wholeWord(activePos.side)}</button>
                   )}
+                  <TallButton big={panelBig} onClick={togglePanelBig} />
                   <button type="button" className="dr-x" aria-label="Close editor" onClick={() => goView(activePos.side)}>✕</button>
                 </div>
               </header>
@@ -5250,6 +5262,14 @@ export default function DesignRoomPage() {
                   <span>0</span>
                   <span>{areaPx(activePos).wCm} cm</span>
                 </div>
+                {/* big: the tee and its quick tools are covered, so the tools come into the panel, with undo and redo */}
+                {narrow && panelBig && sel && (
+                  <div className="dr-bigtools">
+                    <button type="button" className="dr-panelicon" onClick={undo} disabled={histSize.past === 0} aria-label="Undo">↶</button>
+                    <button type="button" className="dr-panelicon" onClick={redo} disabled={histSize.future === 0} aria-label="Redo">↷</button>
+                    {quickTools}
+                  </div>
+                )}
               </>
             )}
             {panel && pView && narrow ? (
@@ -6062,6 +6082,19 @@ const quarterTurn = (rotation, by) => {
   if (r <= -180) r += 360;
   return r;
 };
+
+/* Phones: a panel's "Make it big" / "Show the tee" — the Assistant's, the hand editor's and "Where to print"'s
+   (hidden on laptops by the style sheet: there the panels stand beside the tee) */
+function TallButton({ big, onClick }) {
+  return (
+    <button type="button" className="dr-tall" aria-pressed={big} onClick={onClick}>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={big ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6"} />
+      </svg>
+      <span>{big ? "Show the tee" : "Make it big"}</span>
+    </button>
+  );
+}
 
 function Controls({ sel, areaCmW, areaRatio, onPatch, onDelete, onDuplicate, onLayer, onRemoveBg, onFix, onAddMore, canEnlarge }) {
   const quality = () => {

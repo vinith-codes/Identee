@@ -1966,3 +1966,35 @@ a.dr-share { display: inline-flex; align-items: center; min-height: 40px; text-d
   .dr-savebox .hiw-open { width: 38px; padding: 0; justify-content: center; }
   .dr-savebox .hiw-open span { display: none; }
 }
+
+/* phones (25 Dec 2026): "Make it big" on the hand editor ("What to add") and on "Where to print", like the Assistant's */
+@media (max-width: 760px) {
+  .dr-editor:not(.dr-assist) { transition: height .3s cubic-bezier(.2, .7, .2, 1); }
+  .dr-editor[data-big], .dr-app[data-kb] .dr-editor[data-big] { height: calc(100% - 6px); }
+  .dr-side[data-big], .dr-stage[data-editing] .dr-side[data-big] { height: calc(100% - 6px); max-height: none; }
+  /* two lines: the name with the two buttons, then the size with "Whole front" at its right */
+  .dr-editor > header.dr-areahead { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 6px; row-gap: 2px; padding-bottom: 4px; }
+  .dr-areahead > div, .dr-areahead > .dr-headbtns { display: contents; }
+  .dr-areahead .eyebrow { grid-area: 1 / 1; letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: start; }
+  .dr-areahead h2 { grid-area: 1 / 1; align-self: end; white-space: nowrap; }
+  .dr-areahead .dr-tall { grid-area: 1 / 2; min-height: 44px; }
+  .dr-areahead .dr-x { grid-area: 1 / 3; width: 44px; height: 44px; }
+  .dr-areahead .sub { grid-area: 2 / 1; margin: 0; }
+  .dr-areahead .dr-wholebtn { grid-area: 2 / 2 / 3 / 4; justify-self: end; }
+  .dr-side .dr-x { width: 44px; height: 44px; }
+  /* choosing what to add, big, on a spot that has a design: the tee is covered, so the drawing shows it (tap = edit) */
+  .dr-editor.is-adding[data-big][data-filled] .dr-flatwrap { display: flex; padding-top: 0; padding-bottom: 8px; }
+  /* the quick tools inside the big panel */
+  .dr-bigtools { display: flex; align-items: center; margin: 8px 10px 2px; border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; }
+  .dr-bigtools .dr-panelicon { width: 34px; }
+  .dr-bigtools .dr-quickbar { position: static; transform: none; animation: none; flex: 1; justify-content: space-between; max-width: none; border: 0; padding: 0; box-shadow: none; }
+  .dr-bigtools .dr-quickbar button { min-height: 44px; padding: 0 6px; white-space: nowrap; }
+  .dr-editor.is-editing .dr-controls { padding-top: 8px; gap: 8px; }
+  .dr-editor.is-editing .dr-flatwrap { padding-top: 0; }
+  .dr-editor.is-editing .dr-addhead > :not(div) { display: none; } /* (the four buttons say "add"; this pays for the header's second line) */
+  /* keyboard open: the drawing, then the words box right under it */
+  .dr-app[data-kb] .dr-editor[data-big] :is(.dr-bigtools, .dr-wholebtn, .dr-areahead .sub, .dr-ruler, .dr-addhead) { display: none; }
+  .dr-app[data-kb] .dr-editor[data-big] .dr-flatwrap { zoom: .7; }
+  .dr-app:has(.dr-editor[data-big], .dr-side.open[data-big]) .dr-toast { top: auto; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) { .dr-editor:not(.dr-assist) { transition: none; } }
