@@ -1954,3 +1954,15 @@ a.dr-share { display: inline-flex; align-items: center; min-height: 40px; text-d
   .dr-stepper button::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
   .dr-field input[type=range] { height: 36px; }
 }
+
+/* "How it works" (25 Dec 2026): in the top bar; on phones, once designing, a small one on the stage's right */
+.dr-how { position: absolute; right: 10px; top: 10px; z-index: 3; }
+.dr-stage:has(.dr-starts) .dr-how { top: 92px; }
+@media (max-width: 760px) {
+  /* the first screen's card already says the garment's name, so its small grey line gives its room to the button */
+  .dr-app[data-step="fit"] .dr-crumb { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1279px) {
+  .dr-savebox .hiw-open { width: 38px; padding: 0; justify-content: center; }
+  .dr-savebox .hiw-open span { display: none; }
+}

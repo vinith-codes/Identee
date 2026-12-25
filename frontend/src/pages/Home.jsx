@@ -1,37 +1,26 @@
 // pages/Home.jsx — the storefront home page.
 //
-// Calm editorial layout (components/home): a hero where the customizable
-// tee changes colour while a print is typed on it, two ways to shop, the
-// Design Room steps, the SCENE Movie Products tees just before "Create your
-// IDENTEE" (featured first: Admin → Ready-made → "Feature it"), plain promises, the three Style outlook videos (Admin →
-// Video banners) and a closing band. The footer is components/SiteFooter.jsx (every page).
+// Only what a visitor needs (25 Dec 2026, the owner: "remove the unnecessary things from the home screen, keep only the
+// most needed ones"), each thing said once: the hero with its two ways in, the collections of Shop your IDENTEE, every
+// way to make a tee, team orders, and how it works. The footer is components/SiteFooter.jsx (every page).
 import { useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchGarmentTypes } from "../redux/slices/garmentTypeSlice";
 import { fetchAllGarmentImages } from "../redux/slices/garmentImageSlice";
-import { getVideoBanner } from "../redux/slices/bannerSlice";
 import { fetchPublicSettings } from "../redux/slices/publicSettingsSlice";
-import { coverPhoto, isSellable } from "../utils/garments";
-import { imageUrl } from "../utils/imageUrl";
+import { isSellable } from "../utils/garments";
 import shopService from "../services/shopService";
 import { pickSceneTees } from "../utils/homeScene";
 
 // the collections that get a row on the home page next to SCENE's (24 Nov 2026)
 // the collections on the "Pick your story" stage: the admin picks them (Manage the shop, 24 Nov 2026); these until then
 const HOME_ROWS = ["gta", "ayyappa"];
-import subVideo1 from "../assets/videos/sub-video1.mp4";
-import hoodieVideo from "../assets/videos/hoodie.mp4";
-import polosVideo from "../assets/videos/polos.mp4";
 import {
   HomeHero,
-  HomeMarquee,
-  HomeWays,
+  HomeTeam,
   HomeSteps,
   HomeScene,
   HomeCollections,
-  HomeOutlook,
-  HomeFinal,
-  HomePhoto,
   HomeCreate,
 } from "../components/home/HomeSections";
 import useReveal from "../components/home/useReveal";
@@ -69,7 +58,7 @@ function InstagramIcon({ size = 18, color = "#fff" }) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  FLOATING SOCIAL — WhatsApp + Instagram, fixed on the left edge     */
+/*  FLOATING SOCIAL — WhatsApp + Instagram, fixed bottom right          */
 /* ------------------------------------------------------------------ */
 function FloatingSocial({ settings = {} }) {
   // Admin → Settings → General (WhatsApp number, else the phone number); nothing until it loads
@@ -115,7 +104,6 @@ export default function Home() {
   const dispatch = useDispatch();
   const { items: garmentTypes } = useSelector((s) => s.garmentType);
   const { items: garmentImages } = useSelector((s) => s.garmentImage);
-  const { videoBanners } = useSelector((s) => s.banner);
   const { values: publicSettings, isLoaded: settingsLoaded } = useSelector((s) => s.publicSettings);
   // "Shop your IDENTEE" open (Admin → Settings → General), else Coming soon: no featured products, the card says so
   const shopOpen = publicSettings?.["general.shopOpen"] === true;
@@ -124,12 +112,11 @@ export default function Home() {
   const [collections, setCollections] = useState([]); // Shop your IDENTEE's collections (SCENE Movie Products…)
   const root = useRef(null);
 
-  // (14 Dec 2026) the settings fetch has its own effect — in one effect with `settingsLoaded`, the garments, garment
-  // pictures and videos were asked for a second time on every visit, as soon as the settings arrived
+  // (14 Dec 2026) the settings fetch has its own effect — in one effect with `settingsLoaded`, the garments and garment
+  // pictures were asked for a second time on every visit, as soon as the settings arrived
   useEffect(() => {
     dispatch(fetchGarmentTypes()); // live customizable garments only
     dispatch(fetchAllGarmentImages());
-    dispatch(getVideoBanner());
   }, [dispatch]);
   useEffect(() => {
     if (!settingsLoaded) dispatch(fetchPublicSettings());
@@ -162,12 +149,6 @@ export default function Home() {
     };
   }, []);
 
-  // Admin → Video banners, falling back to the bundled clips
-  const video = (section, fallback) => {
-    const match = (videoBanners || []).find((v) => v.section === section);
-    return match?.videoUrl ? imageUrl(match.videoUrl) : fallback;
-  };
-
   // the customizable garment (the Oversized Tee) and its colour photos
   const sellable = garmentTypes.filter((g) => isSellable(g, garmentImages));
   const garment = sellable[0] || null;
@@ -185,18 +166,6 @@ export default function Home() {
   const centre = garment?.printAreas?.find((a) => a.key === "centre-front");
   const printCm = centre?.width && centre?.height ? [centre.width, centre.height] : [28, 32];
 
-  const custom = {
-    count: sellable.length,
-    fromPrice: sellable.length ? Math.min(...sellable.map((g) => g.basePrice)) : null,
-  };
-  // "Shop your IDENTEE: 1 collection · 45 tees" (its collections, 30 Oct 2026 — no Men / Women split)
-  const ready = {
-    collectionCount: collections.length,
-    productCount: collections.reduce((n, c) => n + (c.count || 0), 0),
-  };
-  // the ready-made card shows three garment photos (always clean, same backdrop)
-  const stackPhotos = colours.slice(2, 5).map((c) => c.front);
-
   useReveal(root, [scene.length, colours.length, rows]);
   const sceneTotal = collections.find((c) => c.key === "scene")?.count || 0;
   // the GTA and Ayyappa rows, in the shop's order of collections (the newest first)
@@ -212,10 +181,10 @@ export default function Home() {
           gap: 32px;
         }
 
-        /* ---- floating social icons (fixed, left edge) ---- */
+        /* ---- floating social icons (fixed, bottom right: on the left they covered the start of the text and buttons) ---- */
         .identee-floating-social {
           position: fixed;
-          left: 20px;
+          right: 20px;
           bottom: 24px;
           display: flex;
           flex-direction: column;
@@ -241,11 +210,9 @@ export default function Home() {
         @media (max-width: 900px) {
           .identee-footer-grid { grid-template-columns: repeat(2, 1fr); }
         }
-        /* phones: on the left the buttons covered the start of every line of text — the corner on the
-           right only touches the ends of a few lines, like a chat button */
         @media (max-width: 760px) {
           /* above the phones' bottom bar (MobileTabBar) */
-          .identee-floating-social { left: auto; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
+          .identee-floating-social { right: 10px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
           .identee-floating-btn { width: 44px; height: 44px; }
           /* one bubble only, so less of the page is covered (Instagram is in the footer) */
           .identee-floating-instagram { display: none; }
@@ -254,21 +221,14 @@ export default function Home() {
       <FloatingSocial settings={publicSettings} />
 
       <HomeHero garment={garment} colours={colours.slice(0, 6)} printCm={printCm} shopOpen={shopOpen} />
-      <HomeMarquee shopOpen={shopOpen} />
       {/* ("Trending now" — the GTA card — left the home page on 23 Nov 2026: the owner moved GTA into Shop your IDENTEE
           as a collection of its own; HomeTrends stays in HomeSections.jsx, not shown) */}
       {shopOpen && <HomeScene products={scene} total={sceneTotal} />}
       {/* GTA, Ayyappa … together: one stage, a tab per collection (24 Nov 2026, the owner: "combine both") */}
       {shopOpen && <HomeCollections rows={homeRows.filter((r) => r.products.length >= 3)} />}
       <HomeCreate colours={colours} />
-      <HomePhoto />
-      <HomeWays garment={garment} customPhoto={garment ? coverPhoto(garment, garmentImages) : null} stackPhotos={stackPhotos} custom={custom} ready={ready} shopOpen={shopOpen} />
+      <HomeTeam />
       <HomeSteps />
-      {/* "Why IDENTEE" (HomePromises) was taken off: the same four points as the hero's line under the tee.
-          "Style outlook" shows finished hoodies and polos, so it waits until Shop your IDENTEE opens. */}
-      {shopOpen && <HomeOutlook main={video("styleOutlookMain", subVideo1)} side1={video("styleOutlookSide1", hoodieVideo)} side2={video("styleOutlookSide2", polosVideo)} />}
-      <HomeFinal garment={garment} photos={colours.map((c) => c.front)} />
-
     </div>
   );
 }

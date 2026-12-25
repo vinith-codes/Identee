@@ -1,0 +1,45 @@
+/* howitworks/videoWindow.css — the "How it works" window and the buttons that open it (25 Dec 2026) */
+.hiw-back { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; padding: 12px; box-sizing: border-box; background: rgba(20, 17, 16, .62);
+  padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+.hiw { --w: 940px; --ratio: calc(1280 / 800); --rest: 142px; /* --rest: the heading and the button, above and below the video */
+  width: min(100%, var(--w), calc((100vh - 24px - var(--rest)) * var(--ratio))); width: min(100%, var(--w), calc((100dvh - 24px - var(--rest)) * var(--ratio)));
+  min-width: min(100%, 250px); box-sizing: border-box; background: #141110; color: #fff; border-radius: 22px; overflow: hidden; outline: none;
+  font: 14px/1.45 "Inter", "Helvetica Neue", Arial, sans-serif; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .7); }
+.hiw.phone { --w: 460px; --ratio: calc(720 / 1080); }
+.hiw-top { display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 18px; }
+.hiw-top h2 { margin: 0; color: #fff; font: 800 19px/1.2 "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif; }
+.hiw button { cursor: pointer; font: inherit; }
+.hiw-x { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #fff; color: #141110; }
+.hiw-x svg { width: 20px; height: 20px; }
+.hiw-x:hover { background: #F4E7C4; }
+.hiw-screen { position: relative; aspect-ratio: 1280 / 800; background: #EFE7D7; }
+.hiw.phone .hiw-screen { aspect-ratio: 720 / 1080; }
+.hiw-screen video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
+.hiw-play { position: absolute; inset: 0; width: 100%; display: grid; place-items: center; border: 0; padding: 0; background: none; color: #141110; }
+.hiw-play svg { width: 34px; height: 34px; padding: 20px; border-radius: 50%; background: #F0C24C; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); opacity: 0; transform: scale(.9); transition: opacity .18s, transform .18s; }
+.hiw-play[data-on] svg { opacity: 1; transform: none; }
+.hiw-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 15px 16px; }
+.hiw-foot button { min-height: 52px; border-radius: 999px; padding: 0 24px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+.hiw-go { border: 0; background: #F0C24C; color: #141110; }
+.hiw-go:hover { background: #F6D27A; }
+.hiw-again { border: 1px solid rgba(255, 255, 255, .4); background: none; color: #fff; }
+.hiw-again:hover { border-color: #fff; }
+.hiw.phone .hiw-foot button { flex: 1; padding: 0 8px; }
+.hiw :focus-visible { outline: 3px solid #F0C24C; outline-offset: 2px; }
+.hiw-play:focus-visible { outline-offset: -4px; }
+.hiw-steps { list-style: decimal; margin: 0; padding: 4px 24px 8px 44px; display: grid; gap: 8px; font-size: 15px; }
+.hiw-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the button that opens it */
+.hiw-open { display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 38px; box-sizing: border-box; padding: 0 14px 0 10px; border: 1px solid #C9A24B; border-radius: 999px; background: #fff; color: #141110;
+  font: 700 13px/1 "Inter", "Helvetica Neue", Arial, sans-serif; white-space: nowrap; cursor: pointer; }
+.hiw-open svg { width: 17px; height: 17px; color: #8C6A1F; }
+.hiw-open:hover { background: #F4E7C4; }
+.hiw-open.small { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hiw-back { animation: hiw-fade .2s ease-out; }
+  .hiw { animation: hiw-up .32s cubic-bezier(.2, .7, .2, 1); }
+  @keyframes hiw-fade { from { opacity: 0; } }
+  @keyframes hiw-up { from { opacity: 0; transform: translateY(18px); } }
+}

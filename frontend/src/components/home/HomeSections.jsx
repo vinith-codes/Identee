@@ -1,6 +1,6 @@
 // components/home/HomeSections.jsx — the sections of the storefront home page.
 // Data comes from pages/Home.jsx (garment photos, shop products, videos).
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { imageUrl } from "../../utils/imageUrl";
 import { colourHex, isLight } from "../../utils/colours";
@@ -10,6 +10,9 @@ import artDesignService from "../../services/artDesignService";
 import { wearerFor } from "../../utils/wearerFor";
 import { collectionInfo, collectionLink } from "../../utils/shopRules";
 import aiService from "../../services/aiService";
+
+// the "How it works" video: its code and the video are only fetched when the button is tapped
+const HowItWorks = lazy(() => import("../../howitworks/HowItWorks"));
 
 const PRINTS = ["YOUR NAME", "TEAM 07", "BIRTHDAY SQUAD", "SAY IT LOUD"];
 const reduceMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -63,12 +66,7 @@ export function HomeHero({ garment, colours, printCm, shopOpen }) {
               </span>
             </span>
           </h1>
-          <p className="lead">
-            {shopOpen
-              ? `Create your own ${garment ? garment.label.toLowerCase() : "tee"} in our 3D design room, shop a finished one, or make one for your whole team.`
-              : `Create your own ${garment ? garment.label.toLowerCase() : "tee"} in our 3D design room, or make one for your whole team.`}{" "}
-            Even a single piece, printed true to your size.
-          </p>
+          <p className="lead">{shopOpen ? "Design your own tee, shop a finished one, or make one for your whole team." : "Design your own tee, or make one for your whole team."}</p>
           <div className="ctas">
             <Link className="hm-btn ink" to={designHref}>
               {SHOPS.create.name} <span className="arr">→</span>
@@ -131,16 +129,6 @@ export function HomeHero({ garment, colours, printCm, shopOpen }) {
               </span>
             </div>
           )}
-          {c && (
-            <>
-              <div className="hm-note n1">
-                Size M<small>Print {printCm[0]} × {printCm[1]} cm</small>
-              </div>
-              <div className="hm-note n2">
-                Turn it 360°<small>in the design room</small>
-              </div>
-            </>
-          )}
         </div>
       </div>
       <div className="hm-wrap">
@@ -155,57 +143,10 @@ export function HomeHero({ garment, colours, printCm, shopOpen }) {
   );
 }
 
-/* ---------- slim marquee ---------- */
-const WORDS = ["CREATE YOUR IDENTEE", "SINGLE PIECE ORDERS", "360° PREVIEW", "TEAM & GROUP TEES", "TRUE-TO-SIZE PRINTS", "SHOP YOUR IDENTEE", "PAN INDIA DELIVERY"];
-export function HomeMarquee({ shopOpen }) {
-  const words = WORDS.map((w) => (w === "SHOP YOUR IDENTEE" && !shopOpen ? "SHOP YOUR IDENTEE · COMING SOON" : w));
-  const all = [...words, ...words, ...words, ...words];
-  return (
-    <div className="hm-mq" aria-hidden="true">
-      <div className="track">
-        {all.map((w, i) => (
-          <span key={i}>{w}</span>
-        ))}
-      </div>
-    </div>
-  );
-}
 
-/* ---------- "What do you want on your tee?" + every way to make it ----------
-   Open-ended on purpose (not a list of themes, which reads as "only these"): type any idea → the design room opens
-   and the assistant takes it from there (navigation state, see DesignRoomPage `ideaLink`); or start with a tool. */
-const IDEA_EXAMPLE = "Messi on the back, my name on the front";
-// the box types a few ideas by itself, so people see the kind of thing they can ask for (stops once they click in)
-const IDEA_EXAMPLES = [
-  IDEA_EXAMPLE,
-  "Our cricket team, a name and number on each tee",
-  "My dog as a cartoon on the front",
-  "Happy 60th Appa, with his photo",
-  "Class of 2026 on the back, with all our names",
-];
-function useTypedExample(stop) {
-  const [n, setN] = useState(0); // which example
-  const [len, setLen] = useState(0); // letters shown
-  const calm = reduceMotion();
-  useEffect(() => {
-    if (calm || stop) return;
-    const full = IDEA_EXAMPLES[n].length;
-    // type, hold the whole line for a moment, then the next one
-    const t = setTimeout(
-      () => {
-        if (len < full) setLen(len + 1);
-        else {
-          setN((n + 1) % IDEA_EXAMPLES.length);
-          setLen(0);
-        }
-      },
-      len < full ? 45 : 2200,
-    );
-    return () => clearTimeout(t);
-  }, [n, len, calm, stop]);
-  // stopped (they clicked in or typed): the current example in full, not a half-typed line
-  return calm ? IDEA_EXAMPLE : stop ? IDEA_EXAMPLES[n] : IDEA_EXAMPLES[n].slice(0, len);
-}
+/* ---------- "What do you want on your tee?": every way to make it, one card each ----------
+   (25 Dec 2026, the owner: "remove the unnecessary things from the home screen, keep only the most needed ones". The
+   box to type an idea in, the photo studio band, the moving strip, the style videos and the closing band went.) */
 // The free art library on the "Ready art" card: how many designs there are, the biggest groups, and one of them
 // printed on the card's tee — so people know it's there (fetched once the page has settled; the card works without it).
 function useArtTeaser() {
@@ -242,20 +183,9 @@ function useArtTeaser() {
 
 export function HomeCreate({ colours }) {
   const art = useArtTeaser();
-  const navigate = useNavigate();
-  const [idea, setIdea] = useState("");
-  const [missing, setMissing] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const example = useTypedExample(focused || idea.length > 0);
   // each way in goes to "choose your T-shirt" first and opens its tool once the T-shirt is picked (utils/carryStart.js)
   const go = (extra = "") => `${SHOPS.create.to}${extra.replace("&", "?")}`;
   const photo = (slug, i) => (colours.find((c) => c.slug === slug) || colours[i % Math.max(1, colours.length)])?.front;
-  const submit = (e) => {
-    e.preventDefault();
-    const text = idea.trim();
-    if (text.length < 3) return setMissing(true);
-    navigate(SHOPS.create.to, { state: { idea: text } });
-  };
   const WAYS6 = [
     { title: "Your photo", text: "As it is, or turned into art.", to: go("&photo=1"), slug: "white", ov: <span className="ov box">YOUR<br />PHOTO</span> },
     { title: "Your words", text: "Names, quotes, dates — in any font.", to: go("&start=text"), slug: "black", ov: <span className="ov" style={{ color: "#F0D585", fontSize: 15 }}>SAY IT<br />LOUD</span> },
@@ -273,34 +203,12 @@ export function HomeCreate({ colours }) {
   return (
     <section className="hm-sec hm-create" aria-label="What do you want on your tee?">
       <div className="hm-wrap">
-        <div className="hm-ask" data-reveal>
-          <p className="hm-eyebrow">{SHOPS.create.name}</p>
-          <h2>What do you want on your tee?</h2>
-          <p className="sub">Type it in your own words: a name, a quote, a photo idea, your team. The design room opens with it, and the assistant helps you finish it.</p>
-          <form className={`hm-askbox${missing ? " bad" : ""}`} onSubmit={submit}>
-            <input
-              value={idea}
-              onChange={(e) => {
-                setIdea(e.target.value);
-                if (missing) setMissing(false);
-              }}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              placeholder={`Try: “${example}”`}
-              aria-label="Describe what you want on your tee"
-              maxLength={2000}
-            />
-            <button type="submit">Create it <span className="arr">→</span></button>
-          </form>
-          {missing && <p className="hm-askmiss" role="alert">Type your idea first — a few words are enough. Or pick a way to start below.</p>}
-          {/* (the "Or start with" links were taken off: the six cards below do the same, bigger) */}
-        </div>
-
         <div className="hm-head hm-head-6" data-reveal>
           <div>
-            <h2>Anything you can imagine</h2>
+            <p className="hm-eyebrow">{SHOPS.create.name}</p>
+            <h2>What do you want on your tee?</h2>
           </div>
-          <p>Six ways to make it — mix them on one tee: front, back and sleeves.</p>
+          <p>Pick a way to start. You can mix them on one tee.</p>
         </div>
         <div className="hm-six" data-reveal>
           {WAYS6.map((w, i) => (
@@ -326,7 +234,7 @@ const ROSTER = [
   ["KARTHIK", "10", "XL"],
   ["DIVYA", "23", "M"],
 ];
-export function HomeWays({ garment, customPhoto, stackPhotos, custom, ready, shopOpen }) {
+export function HomeTeam() {
   const [who, setWho] = useState(0);
   useEffect(() => {
     if (reduceMotion()) return;
@@ -335,72 +243,10 @@ export function HomeWays({ garment, customPhoto, stackPhotos, custom, ready, sho
   }, []);
   const [pName, pNumber] = ROSTER[who];
   return (
-    <section className="hm-sec" id="shop" aria-label="Three ways to shop">
+    <section className="hm-sec tight" aria-label={SHOPS.team.name}>
       <div className="hm-wrap">
-        <div className="hm-head" data-reveal>
-          <div>
-            <p className="hm-eyebrow">Shop</p>
-            <h2>Three ways to wear IDENTEE</h2>
-          </div>
-          <p>Make something that's only yours, choose a finished design ready to wear, or dress your whole team.</p>
-        </div>
         <div className="hm-ways">
-          <Link className="hm-way custom" to={SHOPS.create.to} data-reveal="draw"
-            onMouseEnter={(e) => {
-              const el = e.currentTarget;
-              el.classList.remove("draw");
-              void el.offsetWidth; // restart the drawing
-              el.classList.add("draw");
-            }}
-          >
-            {customPhoto && <img className="photo" src={imageUrl(customPhoto, 900)} alt="" />}
-            <svg className="art" viewBox="0 0 200 200" aria-hidden="true">
-              <path className="g" d="M30 150 C 40 60, 90 40, 100 100 S 160 160, 170 60" />
-              <path d="M40 176 L 160 176" />
-              <path d="M70 120 L 100 70 L 130 120 Z" />
-            </svg>
-            <div className="label">
-              <p className="hm-eyebrow">Design it yourself</p>
-              <h3>{SHOPS.create.name}</h3>
-              <p>Your text, photos or artwork, placed exactly where you want and shown at its real size.</p>
-              {custom.count > 0 && (
-                <div className="meta">
-                  {custom.count === 1 && garment ? garment.label : `${custom.count} garments`}
-                  {custom.fromPrice ? ` · from ${money(custom.fromPrice)}` : ""}
-                </div>
-              )}
-              <span className="hm-btn ink">
-                Start designing <span className="arr">→</span>
-              </span>
-            </div>
-          </Link>
-          <Link className="hm-way ready" to={SHOPS.shop.to} data-reveal="draw" style={{ "--i": 1 }}>
-            {stackPhotos.length > 0 && (
-              <div className="hm-stack" aria-hidden="true">
-                {stackPhotos.slice(0, 3).map((src, i) => (
-                  <img key={src + i} src={imageUrl(src, 600)} alt="" loading="lazy" />
-                ))}
-              </div>
-            )}
-            <div className="label">
-              <p className="hm-eyebrow">Ready to wear</p>
-              <h3>{SHOPS.shop.name}</h3>
-              <p>{shopOpen ? "Finished designs in every size, ready to ship." : "Finished designs in every size, ready to ship — on their way."}</p>
-              {shopOpen && ready.collectionCount > 0 && (
-                <div className="meta">
-                  {ready.collectionCount} {ready.collectionCount === 1 ? "collection" : "collections"} · {ready.productCount} {ready.productCount === 1 ? "tee" : "tees"}
-                </div>
-              )}
-              {shopOpen ? (
-                <span className="hm-btn gold">
-                  Shop now <span className="arr">→</span>
-                </span>
-              ) : (
-                <span className="hm-soon">Coming soon</span>
-              )}
-            </div>
-          </Link>
-          <Link className="hm-way team" to={SHOPS.team.to} data-reveal="draw" style={{ "--i": 2 }}>
+          <Link className="hm-way team" to={SHOPS.team.to} data-reveal>
             <div className="hm-roster" aria-hidden="true">
               {ROSTER.map(([n, no, s], i) => (
                 <span key={n} className={i === who ? "on" : ""}>
@@ -425,7 +271,7 @@ export function HomeWays({ garment, customPhoto, stackPhotos, custom, ready, sho
             <div className="label">
               <p className="hm-eyebrow">Teams, offices &amp; groups</p>
               <h3>{SHOPS.team.name}</h3>
-              <p>One design for everyone: your logo, and each person’s own name, number and size. For sports teams, colleges, offices, events and family trips.</p>
+              <p>One design for everyone, with each person’s own name, number and size.</p>
               <span className="hm-btn ink">
                 Start your team order <span className="arr">→</span>
               </span>
@@ -517,58 +363,13 @@ export function HomeTrends({ garment }) {
   );
 }
 
-export function HomePhoto() {
-  // straight into the design room, which opens the Photo Studio (?photo=1)
-  const href = `${SHOPS.create.to}?photo=1`; // choose the T-shirt first, then the room opens the Photo tab
-  // a big tee with a face on it, made in our own design room (3D previews, saved in public/home): they take turns
-  const tees = [
-    ["/home/photo-tee-leo.jpg", "Vijay · LEO", "on the back of a navy oversized tee"],
-    ["/home/photo-tee-messi.jpg", "Messi", "on the front of a navy oversized tee"],
-  ];
-  const [on, setOn] = useState(0);
-  useEffect(() => {
-    if (reduceMotion()) return;
-    const t = setInterval(() => setOn((n) => (n + 1) % tees.length), 4200);
-    return () => clearInterval(t);
-  }, [tees.length]);
-  return (
-    <section className="hm-photo" aria-label="Your photo on a tee">
-      <div className="hm-wrap hm-photo-in">
-        <div className="hm-photo-copy" data-reveal>
-          <p className="hm-eyebrow">New · Photo studio</p>
-          <h2>Your photo, on a tee</h2>
-          <p>
-            Upload a photo of anyone or anything you love. Turn it into art, or keep it a photo with the background removed,
-            ready to print. Then see it on your tee in 3D.
-          </p>
-          <ol>
-            <li><b>1</b> Upload your photo</li>
-            <li><b>2</b> Pick art or print-ready</li>
-            <li><b>3</b> Add it to your tee</li>
-          </ol>
-          <Link className="hm-btn gold" to={href}>
-            Start with your photo <span className="arr">→</span>
-          </Link>
-        </div>
-        <Link className="hm-photo-show" to={href} data-reveal aria-label="Start with your photo">
-          {tees.map(([src], i) => (
-            <img key={src} src={src} alt="" className={i === on ? "on" : ""} loading="lazy" />
-          ))}
-          <span className="hm-photo-tag" key={on}>
-            <b>{tees[on][1]}</b>
-            <small>{tees[on][2]}</small>
-          </span>
-        </Link>
-      </div>
-    </section>
-  );
-}
-
 export function HomeSteps() {
+  const navigate = useNavigate();
+  const [watching, setWatching] = useState(false);
   const steps = [
-    ["Pick colour & size", "Every print area is shown at its real size in cm for the size you choose."],
-    ["Design in 3D", "Add text, photos or art, then turn the tee 360° to check every side."],
-    ["We print & deliver", "Printed from 300 DPI files and shipped across India."],
+    ["Pick colour & size", "Every size from the size chart, in the colour you like."],
+    ["Design in 3D", "Add words, photos or art, and turn the tee to check every side."],
+    ["We print & deliver", "Printed for you and shipped across India."],
   ];
   return (
     <section className="hm-sec" style={{ paddingTop: 0 }} aria-label="How it works">
@@ -576,10 +377,17 @@ export function HomeSteps() {
         <div className="hm-head" data-reveal>
           <div>
             <p className="hm-eyebrow">{SHOPS.create.name}</p>
-            <h2>From idea to doorstep</h2>
+            <h2>How it works</h2>
           </div>
-          <p>The design room walks you through it, one step at a time.</p>
+          <button type="button" className="hm-btn ink" onClick={() => setWatching(true)}>
+            <span aria-hidden="true">▶</span> Watch how it works
+          </button>
         </div>
+        {watching && (
+          <Suspense fallback={null}>
+            <HowItWorks onClose={() => setWatching(false)} onGo={() => (setWatching(false), navigate("/customizable"))} />
+          </Suspense>
+        )}
         <ol className="hm-steps" data-reveal="steps" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {steps.map(([t, d], i) => (
             <li key={t} className="hm-step" style={{ "--i": i }}>
@@ -740,7 +548,7 @@ export function HomeCollections({ rows }) {
             <h2>
               Pick your <span className="word">story</span>
             </h2>
-            <p>Finished tees from our collections, printed big and true to size. Every one can be customized: add a name or a photo, make it yours.</p>
+            <p>Finished tees, ready to order. Add your name or photo to any of them.</p>
           </div>
           <div className="hm-cx-tabs" role="tablist" aria-label="Collections" onKeyDown={onKeys}>
             {rows.map((r, i) => {
@@ -818,115 +626,6 @@ export function HomeCollections({ rows }) {
           </div>
         </div>
         <p className="hm-cx-foot">✎ Customize any tee · Free shipping on {SHOPS.shop.name} orders</p>
-      </div>
-    </section>
-  );
-}
-
-/* ---------- style outlook: the three videos (Admin → Video banners) ---------- */
-export function HomeOutlook({ main, side1, side2 }) {
-  // gentle depth: each video drifts at its own speed while scrolling
-  useEffect(() => {
-    if (reduceMotion()) return;
-    const vids = [...document.querySelectorAll(".hm-vid video[data-par]")];
-    let raf = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() =>
-        vids.forEach((v) => {
-          const r = v.parentElement.getBoundingClientRect();
-          if (r.bottom < 0 || r.top > window.innerHeight) return;
-          v.style.transform = `translateY(${(r.top + r.height / 2 - window.innerHeight / 2) * Number(v.dataset.par)}px)`;
-        }),
-      );
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      cancelAnimationFrame(raf);
-    };
-  }, []);
-  return (
-    <section className="hm-sec" style={{ paddingTop: 0 }} aria-label="Style outlook">
-      <div className="hm-wrap">
-        <div className="hm-head" data-reveal>
-          <div>
-            <p className="hm-eyebrow">Style outlook</p>
-            <h2>Simplicity, made bold</h2>
-          </div>
-          <p>Crafted essentials with an excellent purpose.</p>
-        </div>
-        <div className="hm-ed">
-          <Vid src={main} par={-0.06} />
-          <div className="hm-ed-side">
-            <Vid src={side1} par={-0.1} />
-            <Vid src={side2} par={-0.04} />
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// (14 Dec 2026, phones) The three videos (about 7 MB together) used to download as soon as the home page opened, even
-// far below the screen. Now a video loads only when it comes near the screen and plays only while it is on screen;
-// on a phone set to save data, or on a very slow (2G) connection, it doesn't load at all (the box keeps its colour).
-const slowOrSaving = () => {
-  const c = typeof navigator !== "undefined" ? navigator.connection : null;
-  return Boolean(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || "")));
-};
-function Vid({ src, par }) {
-  const ref = useRef(null);
-  // (a very old browser that can't tell when the video is near: loads it at once, as before)
-  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined" && !slowOrSaving());
-  useEffect(() => {
-    const v = ref.current;
-    if (!v || slowOrSaving() || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting) {
-          setNear(true);
-          v.play?.()?.catch?.(() => {});
-        } else v.pause?.();
-      },
-      { rootMargin: "300px 0px" },
-    );
-    io.observe(v);
-    return () => io.disconnect();
-  }, [src]);
-  return (
-    <div className="hm-vid">
-      <video ref={ref} key={src} src={near ? src : undefined} autoPlay={near} muted loop playsInline preload="none" data-par={par} />
-    </div>
-  );
-}
-
-/* ---------- closing band ---------- */
-export function HomeFinal({ photos }) {
-  const half = Math.ceil(photos.length / 2);
-  const a = photos.slice(0, half);
-  const b = photos.slice(half).length ? photos.slice(half) : photos;
-  const col = (list) => [...list, ...list, ...list].map((src, i) => <img key={src + i} src={imageUrl(src, 500)} alt="" loading="lazy" />);
-  return (
-    <section className="hm-sec hm-final" aria-label={SHOPS.create.name}>
-      <div className="hm-wrap">
-        <div data-reveal>
-          <p className="hm-eyebrow">Your style, your story</p>
-          <h2>
-            Walk into the <em>design room.</em>
-          </h2>
-          <p>Drop in your artwork, place it, turn the tee around and see it exactly as it will be printed.</p>
-          <Link className="hm-btn gold" to={SHOPS.create.to}>
-            Start designing <span className="arr">→</span>
-          </Link>
-        </div>
-        {photos.length > 1 && (
-          <div className="hm-cols" aria-hidden="true">
-            <div className="hm-col">{col(a)}</div>
-            <div className="hm-col down">{col(b)}</div>
-          </div>
-        )}
       </div>
     </section>
   );

@@ -252,7 +252,8 @@ export default function ReadyDesignPage() {
   const changeIt = () =>
     run("change", async () => {
       const copy = await myCopy("change", true);
-      if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`);
+      // (25 Dec 2026) customizeTee: the design room shows "Make this tee yours", its video, the first time
+      if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`, { state: { customizeTee: true } });
     });
   // "Put my photo on it": their copy, with the trend's assistant asking for the photo (DesignRoomPage startTrend)
   const photoIt = () =>
