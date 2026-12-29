@@ -5005,9 +5005,6 @@ export default function DesignRoomPage() {
                   </button>
                 )}
               </div>
-              <div className="dr-credit">
-                <a href={model?.credit.href} target="_blank" rel="noopener noreferrer">{model?.credit.text}</a>
-              </div>
             </>
           )}
         </div>
@@ -5754,7 +5751,6 @@ export default function DesignRoomPage() {
               enterRoom();
               openPhotoStudio();
             }}
-            credit={model?.credit}
             // (a trend's first screen: no "Continue it" — the trend starts a new tee; the one in progress is in Chats)
             earlier={trendWaiting ? null : earlier}
             onContinue={continueEarlier}
@@ -5959,7 +5955,7 @@ function FindSizeLink({ onClick }) {
 const unfinishedWords = (e) => (e.elements.length ? `${e.elements.length} item${e.elements.length === 1 ? "" : "s"}${e.name ? ` · ${e.name}` : ""}` : "your chat with the Assistant");
 
 // trend ("Trending now", 23 Nov 2026): the customer came for a trend ("GTA style") — one way in, to its own assistant
-function Fitting({ garment, colours, colour, onColour, sizes, size, onSize, onFindSize, onEnter: enter, onAssistant: assistant, onPhoto: photo, credit, earlier, onContinue, trend = null }) {
+function Fitting({ garment, colours, colour, onColour, sizes, size, onSize, onFindSize, onEnter: enter, onAssistant: assistant, onPhoto: photo, earlier, onContinue, trend = null }) {
   // with an unfinished design waiting, starting a new one replaces it — so ask first
   const [asking, setAsking] = useState(null); // the way in that was pressed
   const guard = (go) => () => (earlier ? setAsking(() => go) : go());
@@ -6051,7 +6047,6 @@ function Fitting({ garment, colours, colour, onColour, sizes, size, onSize, onFi
         )}
         <div className="dr-fitfoot">
           {garment.basePrice > 0 && <PriceTag price={garment.basePrice} was={garment.comparePrice} size={14} offer />}
-          {credit && <a href={credit.href} target="_blank" rel="noopener noreferrer">{credit.text}</a>}
         </div>
       </div>
       {/* asked in front of everything when a way in is pressed (at the top of the panel it was scrolled out of

@@ -62,9 +62,6 @@
 .dr-area span { color: var(--muted); font-weight: 500; }
 .dr-area.on { border-color: var(--gold); background: var(--gold-soft); }
 .dr-area.used::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--gold-deep); margin-left: 6px; vertical-align: 2px; }
-.dr-credit { position: absolute; right: 16px; bottom: 56px; z-index: 2; font-size: 10.5px; }
-.dr-credit a { color: var(--muted); text-decoration: none; }
-.dr-credit a:hover { text-decoration: underline; }
 
 /* dock */
 .dr-dock { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
@@ -175,7 +172,7 @@
   .dr-rail.left { top: auto; bottom: 12px; left: 12px; right: 12px; transform: none; flex-direction: row; overflow-x: auto; border-radius: 16px; max-height: none; }
   .dr-rail.right { top: 64px; right: 10px; transform: none; }
   .dr-cam { min-width: 0; padding: 7px 10px; font-size: 12px; }
-  .dr-hint, .dr-credit { display: none; }
+  .dr-hint { display: none; }
   .dr-sizechip { top: 10px; padding: 4px 6px 4px 12px; }
   .dr-sizechip .m { display: none; }
   .dr-areas { bottom: 66px; inset-inline: 0; padding-inline: 12px; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
@@ -332,7 +329,6 @@
 /* the 3D view */
 .dr-view { grid-column: 3; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 35%, #FAF7F0 0%, #EFE9DC 70%, #E7DFCF 100%); }
 .dr-hint { top: auto; bottom: 62px; background: none; color: var(--muted); }
-.dr-credit { right: 14px; top: 12px; bottom: auto; max-width: 40%; text-align: right; }
 .dr-undo { position: absolute; left: 14px; top: 14px; z-index: 3; display: flex; gap: 2px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
 .dr-undo button { width: 34px; height: 32px; border: 0; border-radius: 9px; background: none; font-size: 17px; line-height: 1; }
 .dr-undo button:hover:not(:disabled) { background: #F3EFE6; }
@@ -954,7 +950,6 @@ html.dr-open, html.dr-open body { overflow: hidden; height: 100%; overscroll-beh
 /* dark studio: only the 3D stage changes — the panels stay light, so words and settings stay easy to read */
 .dr-stage[data-dark] > .dr-view { background: radial-gradient(120% 90% at 50% 35%, #241E18 0%, #17130F 70%, #110E0B 100%); }
 .dr-stage[data-dark] .dr-room[data-room="studio"]::after { background: radial-gradient(120% 95% at 50% 42%, transparent 50%, rgba(0, 0, 0, .42) 100%); }
-.dr-stage[data-dark] .dr-credit a { color: #A99C86; }
 .dr-stage[data-dark] .dr-hint { background: rgba(20, 17, 14, .72); color: #E9DCC0; }
 .dr-stage[data-dark] .dr-hotchip { background: #F6EEDC; color: var(--ink); }
 .dr-stage[data-dark] .dr-hotchip span { color: var(--ink-soft); }
