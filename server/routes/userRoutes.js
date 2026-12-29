@@ -7,6 +7,9 @@ import {
   requestLoginOtp,
   verifyLoginOtp,
   completeOtpSignup,
+  googleLogin,
+  linkLogin,
+  loginOptions,
   saveContactPhone,
   getUserProfile,
   updateUserProfile,
@@ -29,6 +32,9 @@ import rateLimit from "../middleware/rateLimit.js";
 
 // Per-IP cap on top of the per-identifier limits in the OTP controller.
 const otpIpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30 });
+// (29 Dec 2026) typing the code counts apart from asking for one: a mobile network puts many customers behind one
+// address, and together they used up the 30. Guessing is still stopped by the 5 tries each code has.
+const otpAnswerLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 150 });
 
 // (14 Dec 2026) the customer list (emails, phones, addresses) is for admins only — it was open to any seller, while
 // one customer's page (GET /:id) was already admin-only. The owner: sellers never see customers' personal data.
@@ -45,8 +51,11 @@ const profileLimit = rateLimit({
 
 // Login is OTP-only (email or mobile). See userControler.js for the flow.
 router.post("/otp/request", otpIpLimiter, requestLoginOtp);
-router.post("/otp/verify", otpIpLimiter, verifyLoginOtp);
-router.post("/otp/complete", otpIpLimiter, completeOtpSignup);
+router.post("/otp/verify", otpAnswerLimiter, verifyLoginOtp);
+router.post("/otp/complete", otpAnswerLimiter, completeOtpSignup);
+router.get("/login-options", loginOptions); // which logins are switched on
+router.post("/google", otpAnswerLimiter, googleLogin);
+router.post("/link-login", protect, profileLimit, linkLogin); // a second proved login on the same account
 router.post("/contact-phone", protect, profileLimit, saveContactPhone); // the login page asks a customer without one
 router.route("/favorites/:id").post(protect, toggleFavorite);
 router.route("/getfavorites").get(protect, getFavorites);

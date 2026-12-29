@@ -5,7 +5,7 @@ import User from "../models/userModel.js";
 import Product, { REVIEW_VOTERS_HIDDEN } from "../models/productModel.js";
 import jwt from "jsonwebtoken";
 import OtpChallenge from "../models/otpChallengeModel.js";
-import { deliverOtp } from "../services/otpSender.js";
+import { checkWidgetOtp, deliverOtp, phoneLoginEnabled, startWidgetOtp, widgetSends } from "../services/otpSender.js";
 import {
   normalizeIdentifier,
   generateOtp,
@@ -24,6 +24,10 @@ import { mailer, fromAddress } from "../utils/mailer.js";
 import ShippingCost from "../models/shippingcostModel.js";
 import { addressProblem } from "../utils/address.js";
 import { cleanContactPhone, PHONE_MSG, setOffers, shouldAskPhone, suggestedPhone } from "../utils/contactPhone.js";
+import SmsCounter from "../models/smsCounterModel.js";
+import { claimSms } from "../utils/smsCaps.js";
+import { readGoogleTicket } from "../utils/googleToken.js";
+import { emailOnly, numberToConfirm, onlyTyped, shouldConfirmPhone, TEAM_MSG } from "../utils/loginRules.js";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
@@ -33,6 +37,12 @@ import crypto from "crypto";
  *    { needsProfile, signupToken } when no account exists yet
  * 3. POST /api/users/otp/complete { signupToken, name, contactPhone, whatsappOffers } -> account created
  *    (25 Dec 2026: the mobile number is how we reach them; it is not a login name and is not checked with a code)
+ *
+ * (29 Dec 2026) The mobile number is the main login, Google and the email code are the other two (the owner's wish).
+ * GET  /api/users/login-options  -> which of them are switched on; the login page shows only those
+ * POST /api/users/google { credential } -> the same answers as /otp/verify
+ * POST /api/users/link-login { proofToken } (logged in) -> puts a second proved login on the same account
+ * Who may log in how: utils/loginRules.js
  */
 
 const authPayload = (user) => ({
@@ -50,9 +60,27 @@ const authPayload = (user) => ({
 const findUserByIdentifier = (identifier, channel) =>
   User.findOne(channel === "email" ? { email: identifier } : { phone: identifier });
 
-// Phone login is built but off until an SMS provider is set up.
-// Turn on with PHONE_LOGIN_ENABLED=true (and VITE_PHONE_LOGIN=true on the frontend).
-const phoneLoginEnabled = () => process.env.PHONE_LOGIN_ENABLED === "true";
+const googleClientId = () => String(process.env.GOOGLE_CLIENT_ID || "").trim();
+
+// @desc   Which logins the page may offer
+// @route  GET /api/users/login-options
+// @access Public
+const loginOptions = (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ email: true, phone: phoneLoginEnabled(), google: googleClientId() });
+};
+
+// a login that was proved (a code typed, or Google's ticket), kept by the page for up to 15 minutes
+const proofFor = (purpose, { identifier, channel, googleId }) =>
+  jwt.sign({ purpose, identifier, channel, ...(googleId ? { googleId } : {}) }, process.env.JWT_SECRET, { expiresIn: "15m" });
+const readProof = (token, purposes) => {
+  try {
+    const d = jwt.verify(String(token || ""), process.env.JWT_SECRET);
+    return purposes.includes(d?.purpose) && d.identifier && d.channel ? d : null;
+  } catch {
+    return null;
+  }
+};
 
 const parseIdentifier = (req, res) => {
   const parsed = normalizeIdentifier(req.body.identifier);
@@ -83,18 +111,35 @@ const requestLoginOtp = asyncHandler(async (req, res) => {
     throw new Error(claim.message);
   }
 
-  const code = generateOtp();
+  // an SMS costs money: the day's limits, per number and for the whole shop
+  const sms = channel === "phone" ? await claimSms(SmsCounter, identifier, now) : null;
+  if (sms && !sms.ok) {
+    await releaseOtpSend(OtpChallenge, { identifier, now, previousSentAt: claim.previousSentAt }).catch(() => {});
+    res.status(429);
+    throw new Error(sms.message);
+  }
+
+  const byWidget = channel === "phone" && widgetSends(); // MSG91 makes the code itself
+  const code = byWidget ? "" : generateOtp();
+  let requestId = "";
 
   // Deliver first: if sending fails no code is stored, the claim is given back, and the user can retry.
   try {
-    await deliverOtp(channel, identifier, code);
+    if (byWidget) requestId = await startWidgetOtp(identifier);
+    else await deliverOtp(channel, identifier, code);
   } catch (err) {
+    await sms?.undo().catch(() => {});
     await releaseOtpSend(OtpChallenge, { identifier, now, previousSentAt: claim.previousSentAt }).catch(() => {});
     res.status(err.status || 502);
     throw err;
   }
 
-  await storeOtpCode(OtpChallenge, { identifier, channel, codeHash: hashOtp(identifier, code), expiresAt: new Date(now + OTP_TTL_MS) });
+  await storeOtpCode(OtpChallenge, {
+    identifier,
+    channel,
+    ...(byWidget ? { requestId } : { codeHash: hashOtp(identifier, code) }),
+    expiresAt: new Date(now + OTP_TTL_MS),
+  });
 
   res.json({
     message: `Code sent to ${maskIdentifier(identifier, channel)}`,
@@ -112,7 +157,7 @@ const verifyLoginOtp = asyncHandler(async (req, res) => {
 
   const challenge = await OtpChallenge.findOne({ identifier });
 
-  if (!challenge?.codeHash || challenge.expiresAt < new Date()) {
+  if (!(challenge?.codeHash || challenge?.requestId) || challenge.expiresAt < new Date()) {
     res.status(400);
     throw new Error("Code expired or not requested. Please request a new one.");
   }
@@ -122,56 +167,184 @@ const verifyLoginOtp = asyncHandler(async (req, res) => {
     throw new Error("Too many wrong attempts. Please request a new code.");
   }
 
-  if (!otpMatches(identifier, otp, challenge.codeHash)) {
-    challenge.attempts += 1;
-    await challenge.save();
-    const left = MAX_VERIFY_ATTEMPTS - challenge.attempts;
+  const wrongCode = (attempts) => {
+    const left = MAX_VERIFY_ATTEMPTS - attempts;
     res.status(400);
     throw new Error(
       left > 0
         ? `Incorrect code. ${left} attempt${left === 1 ? "" : "s"} left.`
         : "Too many wrong attempts. Please request a new code.",
     );
+  };
+
+  if (challenge.requestId) {
+    if (!/^\d{4,8}$/.test(otp)) {
+      res.status(400);
+      throw new Error("Enter the code from the SMS.");
+    }
+    // the try is counted first, in one database step, so many guesses at the same moment can't pass the limit
+    const { requestId } = challenge;
+    const mine = await OtpChallenge.findOneAndUpdate(
+      { identifier, requestId, attempts: { $lt: MAX_VERIFY_ATTEMPTS } },
+      { $inc: { attempts: 1 } },
+      { returnDocument: "after" },
+    );
+    if (!mine) wrongCode(MAX_VERIFY_ATTEMPTS);
+    let good;
+    try {
+      good = await checkWidgetOtp(requestId, otp);
+    } catch (err) {
+      await OtpChallenge.updateOne({ identifier, requestId, attempts: { $gt: 0 } }, { $inc: { attempts: -1 } }).catch(() => {}); // MSG91 didn't answer: not their mistake
+      res.status(err.status || 502);
+      throw err;
+    }
+    if (!good) wrongCode(mine.attempts);
+    // Single use: only one request can take it off
+    const used = await OtpChallenge.findOneAndUpdate({ identifier, requestId }, { $unset: { requestId: 1, expiresAt: 1 } });
+    if (!used) {
+      res.status(400);
+      throw new Error("Code expired or not requested. Please request a new one.");
+    }
+  } else {
+    if (!otpMatches(identifier, otp, challenge.codeHash)) {
+      challenge.attempts += 1;
+      await challenge.save();
+      wrongCode(challenge.attempts);
+    }
+
+    // Single use: clear the code but keep the doc so send rate limits still apply.
+    challenge.codeHash = undefined;
+    challenge.expiresAt = undefined;
+    await challenge.save();
   }
 
-  // Single use: clear the code but keep the doc so send rate limits still apply.
-  challenge.codeHash = undefined;
-  challenge.expiresAt = undefined;
-  await challenge.save();
+  // a logged-in customer confirming a number: only the proof, never somebody else's account
+  if (req.body.proofOnly === true) return res.json({ proofToken: proofFor("proof", { identifier, channel }) });
+  return answerLogin(res, { identifier, channel });
+});
 
-  const user = await findUserByIdentifier(identifier, channel);
+// What a proved email, number or Google ticket gets: the login, a question, or the start of a new account
+const answerLogin = async (res, { identifier, channel, googleId, suggestName }) => {
+  const byGoogle = googleId ? await User.findOne({ googleId }) : null;
+  const user = byGoogle || (await findUserByIdentifier(identifier, channel));
 
   // name "temp" = half-finished signup from the old flow: ask for the name again.
   if (user && user.name !== "temp") {
-    const verifiedField = channel === "email" ? "isEmailVerified" : "isPhoneVerified";
-    user[verifiedField] = true;
+    if ((channel === "phone" || googleId) && emailOnly(user)) {
+      res.status(403);
+      throw new Error(TEAM_MSG);
+    }
+    // the email was only typed on a mobile account: proving the email doesn't open that account
+    if (channel === "email" && !byGoogle && onlyTyped(user)) {
+      return res.json({
+        usesPhone: true,
+        phoneHint: maskIdentifier(user.phone, "phone"),
+        signupToken: proofFor("signup", { identifier, channel, googleId }),
+        suggestName,
+        channel,
+      });
+    }
+    if (channel === "phone") user.isPhoneVerified = true;
+    else if (user.email === identifier) user.isEmailVerified = true;
+    if (googleId && !user.googleId) user.googleId = googleId;
     user.lastLoginAt = new Date();
     await user.save({ validateBeforeSave: false });
+    // mobile login is on: ask them to confirm a number, so they can log in with it from now on
+    if (phoneLoginEnabled()) {
+      const askPhone = shouldConfirmPhone(user);
+      return res.json({ ...authPayload(user), ...(askPhone ? { askPhone, confirmPhone: true, suggestPhone: numberToConfirm(user) } : {}) });
+    }
     // a customer from before the number was asked for: the login page asks once ("Later" is fine)
     const askPhone = shouldAskPhone(user);
     return res.json({ ...authPayload(user), ...(askPhone ? { askPhone, suggestPhone: suggestedPhone(user) } : {}) });
   }
 
   // New user: hand back a short-lived token proving this identifier was verified.
-  const signupToken = jwt.sign(
-    { purpose: "signup", identifier, channel },
-    process.env.JWT_SECRET,
-    { expiresIn: "15m" },
-  );
-  res.json({ needsProfile: true, signupToken, channel });
+  // (a number that is on somebody's email account, not proved: the page says how to put the two together)
+  const knownNumber = channel === "phone" ? Boolean(await User.exists({ contactPhone: identifier })) : undefined;
+  res.json({ needsProfile: true, signupToken: proofFor("signup", { identifier, channel, googleId }), channel, suggestName, knownNumber });
+};
+
+// @desc   Log in or sign up with Google
+// @route  POST /api/users/google  { credential }
+// @access Public
+const googleLogin = asyncHandler(async (req, res) => {
+  const clientId = googleClientId();
+  if (!clientId) {
+    res.status(503);
+    throw new Error("Google login isn't available yet. Please use your email.");
+  }
+  let g;
+  try {
+    g = await readGoogleTicket(req.body?.credential, clientId);
+  } catch (err) {
+    console.error("[google login] couldn't reach Google:", err.message);
+    res.status(502);
+    throw new Error("Couldn't reach Google just now. Please try again, or use your email.");
+  }
+  if (!g) {
+    res.status(401);
+    throw new Error("Google login didn't work. Please try again.");
+  }
+  // an address Google doesn't run itself: known here already, or proved with our own email code
+  if (!g.sure && !(await User.exists({ googleId: g.googleId }))) {
+    res.status(400);
+    throw new Error("Please log in with a code sent to this email instead.");
+  }
+  return answerLogin(res, { identifier: g.email, channel: "email", googleId: g.googleId, suggestName: g.name });
+});
+
+// @desc   Put a second proved login (a number or an email) on the account that is logged in
+// @route  POST /api/users/link-login  { proofToken }
+// @access Private
+const linkLogin = asyncHandler(async (req, res) => {
+  const proof = readProof(req.body?.proofToken, ["proof", "signup"]);
+  if (!proof) {
+    res.status(400);
+    throw new Error("That took too long. Please ask for a new code.");
+  }
+  const user = await User.findById(req.user._id);
+  if (!user) {
+    res.status(404);
+    throw new Error("User not found");
+  }
+  if (emailOnly(user)) {
+    res.status(403);
+    throw new Error(TEAM_MSG);
+  }
+  const { identifier, channel } = proof;
+  const refuse = (msg) => {
+    res.status(409);
+    throw new Error(msg);
+  };
+  if (channel === "phone") {
+    if (user.phone && user.phone !== identifier) refuse("This account already logs in with another mobile number.");
+    if (await User.exists({ phone: identifier, _id: { $ne: user._id } })) refuse("This mobile number already has its own IDENTEE account.");
+    user.phone = identifier;
+    user.isPhoneVerified = true;
+    if (!user.contactPhone) user.contactPhone = identifier;
+  } else {
+    if (user.email && user.email !== identifier && user.isEmailVerified) refuse("This account already logs in with another email.");
+    if (await User.exists({ email: identifier, _id: { $ne: user._id } })) refuse("This email already has its own IDENTEE account.");
+    user.email = identifier;
+    user.isEmailVerified = true;
+    if (proof.googleId && !user.googleId && !(await User.exists({ googleId: proof.googleId }))) user.googleId = proof.googleId;
+  }
+  try {
+    await user.save({ validateBeforeSave: false });
+  } catch (err) {
+    if (err?.code === 11000) refuse("Another IDENTEE account already uses it.");
+    throw err;
+  }
+  res.json(authPayload(user));
 });
 
 // @desc   Create the account for a verified identifier
 // @route  POST /api/users/otp/complete
 // @access Public (requires signupToken from verify)
 const completeOtpSignup = asyncHandler(async (req, res) => {
-  let decoded;
-  try {
-    decoded = jwt.verify(String(req.body.signupToken || ""), process.env.JWT_SECRET);
-  } catch {
-    decoded = null;
-  }
-  if (decoded?.purpose !== "signup") {
+  const decoded = readProof(req.body.signupToken, ["signup"]);
+  if (!decoded) {
     res.status(401);
     throw new Error("Your verification expired. Please log in again.");
   }
@@ -189,11 +362,32 @@ const completeOtpSignup = asyncHandler(async (req, res) => {
     throw new Error(PHONE_MSG);
   }
 
-  const { identifier, channel } = decoded;
+  const { identifier, channel, googleId } = decoded;
 
   // Double submit / race: the account may already exist — just log in.
   const existing = await findUserByIdentifier(identifier, channel);
-  if (existing) {
+  if (existing && (channel === "phone" || googleId) && emailOnly(existing)) {
+    res.status(403);
+    throw new Error(TEAM_MSG);
+  }
+  if (existing && channel === "email" && onlyTyped(existing)) {
+    // their email was typed on somebody else's mobile account. They said "that isn't my number": the email is
+    // taken off that account (its owner still logs in with the number) and is theirs from here on.
+    if (req.body.notMine !== true) {
+      res.status(409);
+      throw new Error("This email is on an account that logs in with a mobile number.");
+    }
+    existing.email = undefined;
+    try {
+      await existing.save({ validateBeforeSave: false });
+    } catch (err) {
+      // (a database that still has the old email index allows one account without an email only:
+      // scripts/migrateUserAuthIndexes.js)
+      console.error("[login] couldn't free an email:", err.message);
+      res.status(409);
+      throw new Error("We couldn't free this email. Please contact us and we'll sort it out.");
+    }
+  } else if (existing) {
     if (existing.name === "temp") {
       // Legacy half-finished signup: claim it (its old password is discarded).
       existing.name = name;
@@ -211,17 +405,50 @@ const completeOtpSignup = asyncHandler(async (req, res) => {
     return res.json(authPayload(existing));
   }
 
+  // the other login, when it was proved too (a new number, then "I already have an account" with a new email)
+  const held = readProof(req.body.heldToken, ["signup", "proof"]);
+  const other = held && held.channel !== channel && !(await findUserByIdentifier(held.identifier, held.channel)) ? held : null;
+
+  // a mobile sign-up also gives an email, for the order emails. It isn't checked, so it opens nothing (loginRules.js)
+  let typedEmail = "";
+  if (channel === "phone" && !other) {
+    const parsed = normalizeIdentifier(req.body.email);
+    typedEmail = parsed?.channel === "email" && parsed.identifier.length <= 254 ? parsed.identifier : "";
+    if (!typedEmail) {
+      res.status(400);
+      throw new Error("Enter a valid email address");
+    }
+    if (await User.exists({ email: typedEmail })) {
+      return res.status(409).json({ emailTaken: true, message: "This email already has an IDENTEE account." });
+    }
+  }
+  const phone = channel === "phone" ? identifier : other?.channel === "phone" ? other.identifier : "";
+  const email = channel === "email" ? identifier : other?.channel === "email" ? other.identifier : typedEmail;
+
   const fields = {
     name,
-    ...(channel === "email"
-      ? { email: identifier, isEmailVerified: true }
-      : { phone: identifier, isPhoneVerified: true }),
-    ...(contactPhone ? { contactPhone } : {}),
+    email,
+    isEmailVerified: !typedEmail,
+    ...(phone ? { phone, isPhoneVerified: true } : {}),
+    ...(googleId || other?.googleId ? { googleId: googleId || other.googleId } : {}),
+    ...(contactPhone || phone ? { contactPhone: contactPhone || phone } : {}),
     addresses: [],
     lastLoginAt: new Date(),
   };
   setOffers(fields, req.body.whatsappOffers);
-  const user = await User.create(fields);
+  let user;
+  try {
+    user = await User.create(fields);
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+    // pressed twice at the same moment: the first one made the account
+    user = await findUserByIdentifier(identifier, channel);
+    if (!user || (channel === "email" && onlyTyped(user))) {
+      res.status(409);
+      throw new Error("Another account already uses this email or number.");
+    }
+    return res.json(authPayload(user));
+  }
 
   res.status(201).json(authPayload(user));
 });
@@ -241,7 +468,7 @@ const saveContactPhone = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("User not found");
   }
-  if (later) user.contactPhoneAskedAt = new Date();
+  if (later) user.contactPhoneAskedAt = user.phoneAskedAt = new Date();
   else {
     user.contactPhone = contactPhone;
     setOffers(user, req.body.whatsappOffers);
@@ -511,6 +738,7 @@ const saveProfile = async (req, res) => {
 export const tickValue = (v) => (v === true || v === "true" ? true : v === false || v === "false" ? false : undefined);
 // full admin access = what the admin-only pages accept (middleware/authMiddleware.js adminOnly)
 export const fullAdmin = (u) => Boolean(u?.isAdmin && !u?.isSeller);
+const UNPROVED_TEAM = "This email was typed on a mobile account and never confirmed. Ask the person to log in once with an email code, then try again.";
 
 // @desc Update user user
 // @route PUT /api/users/:id
@@ -537,6 +765,11 @@ const updateUser = asyncHandler(async (req, res) => {
     if (next.isAdmin && next.isSeller) {
       res.status(400);
       throw new Error("Someone can be an admin or a seller, not both. An admin already has full access — untick Seller.");
+    }
+    // (29 Dec 2026) an email that was only typed at a mobile sign-up: whoever holds that number would get the access
+    if ((next.isAdmin || next.isSeller) && !emailOnly(user) && onlyTyped(user)) {
+      res.status(400);
+      throw new Error(UNPROVED_TEAM);
     }
     const losesAdmin = fullAdmin(user) && !fullAdmin(next);
     if (losesAdmin && String(user._id) === String(req.user._id)) {
@@ -772,6 +1005,10 @@ const addTeamMember = asyncHandler(async (req, res) => {
       res.status(400);
       throw new Error(`${user.name || email} is ${user.isAdmin ? "an admin" : "a seller"}. Someone can be an admin or a seller, not both — change their access on their Edit page.`);
     }
+    if (role !== "delivery" && onlyTyped(user)) {
+      res.status(400);
+      throw new Error(UNPROVED_TEAM);
+    }
     user[field] = true;
     await user.save({ validateBeforeSave: false });
   } else {
@@ -848,9 +1085,12 @@ export {
   addTeamMember,
   startTestVisit,
   claimTestVisit,
+  loginOptions,
   requestLoginOtp,
   verifyLoginOtp,
   completeOtpSignup,
+  googleLogin,
+  linkLogin,
   saveContactPhone,
   getUserProfile,
   updateUserProfile,

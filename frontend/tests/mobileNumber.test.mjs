@@ -39,7 +39,7 @@ test("the team sees the number given, else the login number, else the one on the
 
 test("the offers tick starts empty, and the number is not kept in the browser with the login", () => {
   assert.match(read("pages/LoginPage.jsx"), /\[offers, setOffers\] = useState\(false\)/);
-  assert.match(read("services/authService.js"), /const \{ askPhone, suggestPhone, \.\.\.user \} = response\.data/);
+  assert.match(read("services/authService.js"), /const \{ askPhone, confirmPhone, suggestPhone, \.\.\.user \} = data/);
 });
 
 test("the privacy page says the number is asked for and that offers need the tick", () => {

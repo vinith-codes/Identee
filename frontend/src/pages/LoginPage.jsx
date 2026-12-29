@@ -7,31 +7,18 @@ import { APP, adminHref } from "../utils/siteUrls";
 import { isTeamAccount } from "../utils/teamAccount";
 import { safeNextPath } from "../utils/fc2aPageHelpers";
 import { loginWhy } from "../utils/loginWhy";
-import { isMobile, MOBILE_MSG, typedMobile } from "../utils/mobileNumber";
+import { isMobile, MOBILE_MSG, showMobile, typedMobile } from "../utils/mobileNumber";
+import { cleanOptions, EMAIL_ONLY, insideAnApp, keepOptions, keptOptions } from "../utils/loginOptions";
+import GoogleButton from "../components/GoogleButton";
 
 const gold = "#C9A24B";
 const goldBright = "#F0D585";
 
 const EMAIL_RX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Mirrors normalizeIdentifier on the server (10-digit Indian mobile, optional +91/0).
-const PHONE_RX = /^(?:\+?91|0)?[6-9]\d{9}$/;
 
-// Phone login is built but off until an SMS provider is set up (see server
-// PHONE_LOGIN_ENABLED). Set VITE_PHONE_LOGIN=true to show it.
-const PHONE_LOGIN = import.meta.env.VITE_PHONE_LOGIN === "true";
-const ID_LABEL = PHONE_LOGIN ? "Email or mobile number" : "Email address";
-const ID_ERROR = PHONE_LOGIN
-  ? "Enter a valid email address or 10-digit mobile number."
-  : "Enter a valid email address.";
-
-const isValidIdentifier = (value) => {
-  const v = value.trim();
-  if (!PHONE_LOGIN) return EMAIL_RX.test(v);
-  return v.includes("@")
-    ? EMAIL_RX.test(v)
-    : PHONE_RX.test(v.replace(/[\s\-()]/g, ""));
-};
-
+// (29 Dec 2026, the owner) the mobile number is the main login in the shop; Google and an email code are the other two.
+// The backend says which are switched on (utils/loginOptions.js); with none of the new ones on, this is the email page
+// as before. The admin website always logs in with email.
 const apiError = (err) =>
   err.response?.data?.message || err.message || "Something went wrong";
 
@@ -93,8 +80,8 @@ const PrimaryButton = ({ onClick, loading, children, loadingText }) => (
   </button>
 );
 
-// (25 Dec 2026) the mobile number the shop reaches the customer on — not a login and not checked with a code
-function MobileBox({ inputRef, value, onChange, onEnter, error, offers, onOffers }) {
+// a mobile number: to log in with, or (25 Dec 2026) the one the shop reaches the customer on
+function MobileBox({ inputRef, value, onChange, onEnter, error, note, autoFocus }) {
   return (
     <>
       <Label htmlFor="login-mobile">Mobile number</Label>
@@ -106,29 +93,71 @@ function MobileBox({ inputRef, value, onChange, onEnter, error, offers, onOffers
           type="tel"
           inputMode="numeric"
           autoComplete="tel-national"
+          autoFocus={autoFocus}
           value={value}
           onChange={(e) => onChange(typedMobile(e.target.value))}
           onKeyDown={(e) => e.key === "Enter" && onEnter()}
           placeholder="98765 43210"
           aria-invalid={!!error}
-          aria-describedby="login-mobile-note"
+          aria-describedby={note ? "login-mobile-note" : undefined}
           className="flex-1 min-w-0 px-3.5 py-2.5 text-sm outline-none"
           style={{ background: "transparent", color: "#F3EFE6" }}
         />
       </div>
       <ErrorText>{error}</ErrorText>
-      <p id="login-mobile-note" className="text-xs mt-1.5" style={{ color: "#B9B4A8" }}>
-        For delivery updates about your order.
-      </p>
-      <label className="flex items-center gap-2.5 text-sm mt-2 cursor-pointer" style={{ color: "#F3EFE6", padding: "10px 0" }}>
-        <input type="checkbox" checked={offers} onChange={(e) => onOffers(e.target.checked)} style={{ width: 18, height: 18, accentColor: gold, flexShrink: 0 }} />
-        Send me offers on WhatsApp
-      </label>
+      {note && (
+        <p id="login-mobile-note" className="text-xs mt-1.5" style={{ color: "#B9B4A8" }}>
+          {note}
+        </p>
+      )}
     </>
   );
 }
 
-// Steps: "identifier" -> "otp" -> ("profile" for new users, "phone" once for customers without a number)
+const OffersTick = ({ on, onChange }) => (
+  <label className="flex items-center gap-2.5 text-sm mt-2 cursor-pointer" style={{ color: "#F3EFE6", padding: "10px 0" }}>
+    <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} style={{ width: 18, height: 18, accentColor: gold, flexShrink: 0 }} />
+    Send me offers on WhatsApp
+  </label>
+);
+
+const SecondButton = ({ onClick, disabled, children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    className="w-full text-sm font-medium rounded-lg transition-all active:scale-[0.98] disabled:opacity-60"
+    style={{ minHeight: 44, background: "transparent", border: "1px solid #3A3A40", color: "#F3EFE6", cursor: "pointer" }}
+  >
+    {children}
+  </button>
+);
+
+const TextButton = ({ onClick, disabled, children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    className="mt-3 w-full text-sm underline underline-offset-4"
+    style={{ background: "none", border: 0, padding: "12px 0", color: "#F3EFE6", cursor: "pointer" }}
+  >
+    {children}
+  </button>
+);
+
+const Or = () => (
+  <div className="flex items-center gap-3 my-5 text-xs" style={{ color: "#B9B4A8" }}>
+    <span className="flex-1" style={{ height: 1, background: "#3A3A40" }} />
+    or
+    <span className="flex-1" style={{ height: 1, background: "#3A3A40" }} />
+  </div>
+);
+
+// Steps: "identifier" -> "otp" -> logged in, or one of
+//   "profile"  a new customer: name, and the email or mobile number that is still missing
+//   "phone"    an email / Google customer without a mobile login: asked for the number ("Later" is fine) -> "confirm"
+//   "mine"     the email is on somebody's mobile account, only typed there: is that their number?
+// `held` is a login proved on the way (a number or an email) that goes on the account they log in to next.
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -141,7 +170,19 @@ export default function LoginPage() {
   const [mobile, setMobile] = useState("");
   const [offers, setOffers] = useState(false); // never ticked for them
   const [mobileError, setMobileError] = useState("");
-  const [waiting, setWaiting] = useState(null); // logged in, being asked for a number (step "phone")
+  const [waiting, setWaiting] = useState(null); // logged in, being asked for a number (steps "phone" and "confirm")
+  const [options, setOptions] = useState(() => (APP === "admin" ? EMAIL_ONLY : keptOptions()));
+  const [picked, setPicked] = useState(""); // "phone" / "email" once they chose; before that the main login
+  const [loginMobile, setLoginMobile] = useState("");
+  const [email, setEmail] = useState(""); // a mobile customer's email, for the order emails
+  const [emailError, setEmailError] = useState("");
+  const [emailTaken, setEmailTaken] = useState(false);
+  const [googleError, setGoogleError] = useState("");
+  const [signup, setSignup] = useState({ channel: "email" }); // { channel, knownNumber, notMine }
+  const [phoneHint, setPhoneHint] = useState("");
+  const [held, setHeld] = useState(null); // { token, channel, text }
+  const touched = useRef(false); // typed or chose something: the page doesn't change under their fingers
+  const emailRef = useRef(null);
   const [signupToken, setSignupToken] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [resendIn, setResendIn] = useState(0);
@@ -165,13 +206,37 @@ export default function LoginPage() {
   const goBack = () => (why.reason && window.history.state?.idx > 0 ? navigate(-1) : navigate(why.back.to, { replace: true }));
 
   useEffect(() => {
+    if (APP === "admin") return;
+    let left = false;
+    const use = (o) => !left && !touched.current && setOptions(o);
+    const slow = setTimeout(() => setOptions((o) => o || EMAIL_ONLY), 2500); // the email code always works
+    authService
+      .loginOptions()
+      .then((d) => {
+        const o = cleanOptions(d);
+        keepOptions(o);
+        use(o);
+      })
+      .catch((err) => use(err.response?.status === 404 ? EMAIL_ONLY : keptOptions() || EMAIL_ONLY)) // (404: a backend from before this)
+      .finally(() => clearTimeout(slow));
+    return () => {
+      left = true;
+      clearTimeout(slow);
+    };
+  }, []);
+
+  const way = picked || (options?.phone && held?.channel !== "phone" ? "phone" : "email");
+  const loginWith = way === "phone" ? loginMobile : identifier.trim();
+  const googleOn = Boolean(options?.google) && held?.channel !== "email" && !insideAnApp();
+
+  useEffect(() => {
     if (resendIn <= 0) return;
     const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [resendIn]);
 
   useEffect(() => {
-    if (step === "otp") otpRef.current?.focus();
+    if (step === "otp" || step === "confirm") otpRef.current?.focus();
     if (step === "profile") nameRef.current?.focus();
     if (step === "phone") mobileRef.current?.focus();
   }, [step]);
@@ -207,19 +272,24 @@ export default function LoginPage() {
     }, 600);
   };
 
+  const send = async (to, nextStep) => {
+    const data = await authService.requestOtp(to);
+    setSentTo(data.message);
+    setResendIn(data.resendAfter || 30);
+    setOtp("");
+    setStep(nextStep);
+  };
+
   const sendCode = async () => {
-    if (!isValidIdentifier(identifier)) {
-      setError(ID_ERROR);
+    if (way === "phone" ? !isMobile(loginMobile) : !EMAIL_RX.test(loginWith)) {
+      setError(way === "phone" ? `${MOBILE_MSG}.` : "Enter a valid email address.");
       return;
     }
     setError("");
+    setGoogleError("");
     setLoading(true);
     try {
-      const data = await authService.requestOtp(identifier.trim());
-      setSentTo(data.message);
-      setResendIn(data.resendAfter || 30);
-      setOtp("");
-      setStep("otp");
+      await send(loginWith, "otp");
     } catch (err) {
       setError(apiError(err));
     } finally {
@@ -227,60 +297,141 @@ export default function LoginPage() {
     }
   };
 
-  const verifyCode = async () => {
-    if (!/^\d{6}$/.test(otp)) {
+  // what the backend says after a code or a Google login that was right
+  const goOn = async (data) => {
+    if (data.usesPhone) {
+      setHeld(null);
+      setSignupToken(data.signupToken);
+      setPhoneHint(data.phoneHint);
+      if (data.suggestName) setName((n) => n || data.suggestName);
+      return setStep("mine");
+    }
+    if (data.needsProfile) {
+      setSignupToken(data.signupToken);
+      setSignup({ channel: data.channel || "email", knownNumber: data.knownNumber });
+      if (data.suggestName) setName((n) => n || data.suggestName);
+      if (held?.channel === "phone") setMobile(held.text);
+      setMobileError("");
+      setEmailError("");
+      setEmailTaken(false);
+      return setStep("profile");
+    }
+    const { askPhone, confirmPhone, suggestPhone, ...loggedIn } = data;
+    let user = loggedIn;
+    let ask = askPhone && APP !== "admin";
+    if (held && !isTeamAccount(user)) {
+      try {
+        user = { ...user, ...(await authService.linkLogin(user.token, held.token)) };
+        if (user.phone) ask = false;
+      } catch (err) {
+        showToast(apiError(err)); // they are logged in all the same
+      }
+      setHeld(null);
+    }
+    if (!ask) return finishLogin(user);
+    // a customer without a mobile login: asked, "Later" is fine
+    setWaiting({ user, confirm: Boolean(confirmPhone) });
+    setMobile(typedMobile(suggestPhone));
+    setMobileError("");
+    setStep("phone");
+  };
+
+  const verifyCode = async (typed) => {
+    const code = typeof typed === "string" ? typed : otp;
+    if (!/^\d{6}$/.test(code)) {
       setError("Enter the 6-digit code.");
       return;
     }
+    if (loading) return;
     setError("");
     setLoading(true);
     try {
-      const data = await authService.verifyOtp(identifier.trim(), otp);
-      if (data.needsProfile) {
-        setSignupToken(data.signupToken);
-        setMobileError("");
-        setStep("profile");
-      } else if (data.askPhone && APP !== "admin") {
-        // a customer from before 25 Dec 2026: asked once, "Later" is fine
-        setWaiting({ ...data, askPhone: undefined, suggestPhone: undefined });
-        setMobile(typedMobile(data.suggestPhone));
-        setMobileError("");
-        setStep("phone");
-      } else {
-        finishLogin(data);
-      }
+      if (step === "confirm") {
+        const proof = await authService.provePhone(mobile, code);
+        finishLogin({ ...waiting.user, ...(await authService.linkLogin(waiting.user.token, proof)) });
+      } else await goOn(await authService.verifyOtp(loginWith, code));
     } catch (err) {
       setError(apiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const googleTicket = async (credential) => {
+    touched.current = true;
+    setError("");
+    setGoogleError("");
+    setLoading(true);
+    try {
+      await goOn(await authService.google(credential));
+    } catch (err) {
+      setGoogleError(apiError(err));
     } finally {
       setLoading(false);
     }
   };
 
   const createAccount = async () => {
+    const byPhone = signup.channel === "phone";
     const noName = name.trim().length < 2;
-    const noMobile = !isMobile(mobile);
+    const noOther = byPhone ? !EMAIL_RX.test(email.trim()) : !isMobile(mobile);
     setError(noName ? "Please enter your name." : "");
-    setMobileError(noMobile ? `${MOBILE_MSG}.` : "");
-    if (noName || noMobile) {
-      (noName ? nameRef : mobileRef).current?.focus();
+    setEmailTaken(false);
+    setMobileError(noOther && !byPhone ? `${MOBILE_MSG}.` : "");
+    setEmailError(noOther && byPhone ? "Enter a valid email address." : "");
+    if (noName || noOther) {
+      (noName ? nameRef : byPhone ? emailRef : mobileRef).current?.focus();
       return;
     }
     setLoading(true);
     try {
-      const user = await authService.completeSignup(signupToken, name.trim(), mobile, offers);
+      const user = await authService.completeSignup(signupToken, {
+        name: name.trim(),
+        whatsappOffers: offers,
+        ...(byPhone ? { email: email.trim() } : { contactPhone: mobile }),
+        ...(held?.channel === "phone" ? { heldToken: held.token } : {}),
+        ...(signup.notMine ? { notMine: true } : {}),
+      });
       finishLogin(user);
     } catch (err) {
       const msg = apiError(err);
+      if (err.response?.data?.emailTaken) {
+        setEmailTaken(true);
+        setEmailError(msg);
+        return;
+      }
       // Signup token expired — start over.
       if (err.response?.status === 401) {
         setStep("identifier");
         setOtp("");
         setSignupToken("");
+        setHeld(null);
       }
       setError(msg);
     } finally {
       setLoading(false);
     }
+  };
+
+  // a new number, but they have an account already: they log in to it, and the number goes on it
+  const haveAccount = () => {
+    setHeld({ token: signupToken, channel: "phone", text: loginMobile });
+    setIdentifier(emailTaken ? email.trim() : "");
+    setPicked("email");
+    setGoogleError("");
+    changeIdentifier();
+  };
+  // an email that is on their own mobile account: they log in with the number, and the email is confirmed on it
+  const isMine = () => {
+    setHeld({ token: signupToken, channel: "email", text: identifier.trim() });
+    setPicked("phone");
+    changeIdentifier();
+  };
+  const notMine = () => {
+    setSignup({ channel: "email", notMine: true });
+    setMobileError("");
+    setError("");
+    setStep("profile");
   };
 
   // step "phone": they are logged in already, so nothing here may keep them from going on
@@ -293,23 +444,47 @@ export default function LoginPage() {
     setMobileError("");
     setLoading(true);
     try {
-      await authService.saveContactPhone(waiting.token, { contactPhone: mobile, whatsappOffers: offers });
-      finishLogin(waiting);
+      await authService.saveContactPhone(waiting.user.token, { contactPhone: mobile, whatsappOffers: offers });
+      if (!waiting.confirm) return finishLogin(waiting.user);
+      setError("");
+      await send(mobile, "confirm");
     } catch (err) {
       setMobileError(`${apiError(err)}. Try again, or tap Later.`.replace("..", "."));
     } finally {
       setLoading(false);
     }
   };
+  const resendConfirm = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      await send(mobile, "confirm");
+    } catch (err) {
+      setError(apiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
   const skipMobile = () => {
-    authService.saveContactPhone(waiting.token, { later: true }).catch(() => {}); // not saved: asked again next login
-    finishLogin(waiting);
+    authService.saveContactPhone(waiting.user.token, { later: true }).catch(() => {}); // not saved: asked again next login
+    finishLogin(waiting.user);
   };
 
   const changeIdentifier = () => {
     setStep("identifier");
     setOtp("");
     setError("");
+  };
+  const startAgain = () => {
+    setHeld(null);
+    setPicked("");
+    changeIdentifier();
+  };
+  const changeWay = (to) => {
+    touched.current = true;
+    setPicked(to);
+    setError("");
+    setGoogleError("");
   };
 
   const onEnter = (action) => (e) => {
@@ -318,10 +493,19 @@ export default function LoginPage() {
 
   const headings = {
     // (the admin website: only the team logs in there — a new account is made by an admin, Customers → Add an admin)
-    identifier: APP === "admin" ? ["IDENTEE Admin", "Team members log in with their email"] : ["Welcome", `Log in or sign up with your ${ID_LABEL.toLowerCase()}`],
+    identifier:
+      APP === "admin"
+        ? ["IDENTEE Admin", "Team members log in with their email"]
+        : held?.channel === "phone"
+          ? ["Log in to your account", `We add ${showMobile(held.text)} to it, so next time your number is enough`]
+          : held
+            ? ["Log in with your number", "We confirm your email on that account, so both work next time"]
+            : ["Welcome", way === "phone" ? "Log in or sign up with your mobile number" : "Log in or sign up with your email address"],
     otp: ["Enter the code", sentTo],
-    profile: ["Almost there", "Your name and mobile number, and your account is ready"],
-    phone: ["Your mobile number", "So we can reach you about your order. You still log in with your email."],
+    profile: ["Almost there", signup.channel === "phone" ? "Your name and email, and your account is ready" : "Your name and mobile number, and your account is ready"],
+    phone: ["Your mobile number", waiting?.confirm ? "Confirm it once, and next time you can log in with it" : "So we can reach you about your order. You still log in with your email."],
+    confirm: ["Enter the code", sentTo],
+    mine: ["Is this your number?", `This email is on an account that logs in with ${phoneHint}`],
     team: ["This is a team account", "IDENTEE team accounts log in on the admin website, not in the shop"],
   };
 
@@ -434,7 +618,7 @@ export default function LoginPage() {
             </span>
           </div>
 
-          {APP !== "admin" && step !== "team" && step !== "phone" && (
+          {APP !== "admin" && !["team", "phone", "confirm"].includes(step) && (
             <button type="button" onClick={goBack} className="text-sm mb-4 hover:underline" style={{ background: "none", border: 0, padding: "10px 0", color: goldBright, cursor: "pointer" }}>
               ← {why.back.label}
             </button>
@@ -454,7 +638,7 @@ export default function LoginPage() {
           <p className="text-sm mb-8" style={{ color: "#8A877F" }}>
             {headings[step][1]}
           </p>
-          {APP !== "admin" && why.reason && step !== "team" && step !== "phone" && (
+          {APP !== "admin" && why.reason && !["team", "phone", "confirm"].includes(step) && (
             <p role="status" className="text-sm mb-6" style={{ color: "#F3EFE6", background: "#C9A24B1A", border: "1px solid #C9A24B55", borderRadius: 10, padding: "10px 12px", lineHeight: 1.5 }}>
               <strong style={{ color: "#F0D585" }}>{why.reason}</strong> {why.then}
             </p>
@@ -465,65 +649,111 @@ export default function LoginPage() {
             </p>
           )}
 
-          {step === "identifier" && (
+          {step === "identifier" && !options && (
+            <div role="status" aria-label="Loading" className="animate-pulse" style={{ height: 118, borderRadius: 10, background: "#16161A" }} />
+          )}
+
+          {step === "identifier" && options && (
             <>
               <div className="mb-6">
-                <Label>{ID_LABEL}</Label>
-                <input
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  onKeyDown={onEnter(sendCode)}
-                  type={PHONE_LOGIN ? "text" : "email"}
-                  placeholder={
-                    PHONE_LOGIN ? "you@example.com or 98765 43210" : "you@example.com"
-                  }
-                  autoComplete="username"
-                  autoFocus
-                  className="w-full px-3.5 py-2.5 rounded-lg border text-sm outline-none transition-all"
-                  style={inputStyle(!!error)}
-                />
-                <ErrorText>{error}</ErrorText>
+                {way === "phone" ? (
+                  <MobileBox
+                    key="login"
+                    value={loginMobile}
+                    onChange={(v) => {
+                      touched.current = true;
+                      setLoginMobile(v);
+                    }}
+                    onEnter={sendCode}
+                    error={error}
+                    autoFocus
+                  />
+                ) : (
+                  <>
+                    <Label htmlFor="login-email">Email address</Label>
+                    <input
+                      id="login-email"
+                      value={identifier}
+                      onChange={(e) => {
+                        touched.current = true;
+                        setIdentifier(e.target.value);
+                      }}
+                      onKeyDown={onEnter(sendCode)}
+                      type="email"
+                      placeholder="you@example.com"
+                      autoComplete="username"
+                      autoFocus
+                      className="w-full px-3.5 py-2.5 rounded-lg border text-sm outline-none transition-all"
+                      style={inputStyle(!!error)}
+                    />
+                    <ErrorText>{error}</ErrorText>
+                  </>
+                )}
               </div>
               <PrimaryButton
                 onClick={sendCode}
                 loading={loading}
-                loadingText="Sending code…"
+                loadingText={options.google ? "Please wait…" : "Sending code…"}
               >
-                Continue
+                {way === "phone" ? "Get code by SMS" : "Continue"}
               </PrimaryButton>
-              <p
-                className="text-xs text-center mt-6 leading-relaxed"
-                style={{ color: "#B9B4A8" }} // (24 Dec 2026) was #5A5852, 2.8 : 1 on this black: hard to read
-              >
-                {APP === "admin"
-                  ? "Not on the team list yet? Ask an IDENTEE admin to add your email."
-                  : "New to IDENTEE? We'll create your account after you verify the code."}
-              </p>
+              {(googleOn || (options.phone && !held)) && <Or />}
+              {googleOn && (
+                <div className="mb-3">
+                  <GoogleButton clientId={options.google} onTicket={googleTicket} busy={loading} />
+                  <ErrorText>{googleError}</ErrorText>
+                </div>
+              )}
+              {options.phone && !held && (
+                <SecondButton onClick={() => changeWay(way === "phone" ? "email" : "phone")} disabled={loading}>
+                  {way === "phone" ? "Use email instead" : "Use mobile number instead"}
+                </SecondButton>
+              )}
+              {held ? (
+                <TextButton onClick={startAgain} disabled={loading}>
+                  Start again
+                </TextButton>
+              ) : (
+                <p
+                  className="text-xs text-center mt-6 leading-relaxed"
+                  style={{ color: "#B9B4A8" }} // (24 Dec 2026) was #5A5852, 2.8 : 1 on this black: hard to read
+                >
+                  {APP === "admin"
+                    ? "Not on the team list yet? Ask an IDENTEE admin to add your email."
+                    : "New to IDENTEE? We'll create your account after you verify the code."}
+                </p>
+              )}
             </>
           )}
 
-          {step === "otp" && (
+          {(step === "otp" || step === "confirm") && (
             <>
               <div className="mb-6">
                 <div className="flex justify-between items-baseline">
-                  <Label>6-digit code</Label>
+                  <Label htmlFor="login-code">6-digit code</Label>
                   <button
                     type="button"
-                    onClick={changeIdentifier}
-                    className="text-xs hover:underline mb-1.5"
-                    style={{ color: goldBright }}
+                    onClick={step === "confirm" ? () => setStep("phone") : changeIdentifier}
+                    className="text-xs hover:underline"
+                    style={{ color: goldBright, padding: "14px 0 14px 24px", margin: "-14px 0 -8px" }}
                   >
                     Change
                   </button>
                 </div>
                 <input
+                  id="login-code"
                   ref={otpRef}
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   maxLength={6}
                   value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                  onChange={(e) => {
+                    const code = e.target.value.replace(/\D/g, "");
+                    setOtp(code);
+                    // the phone fills the code in from the SMS: nothing more to press
+                    if (code.length === 6 && otp.length < 6) verifyCode(code);
+                  }}
                   onKeyDown={onEnter(verifyCode)}
                   placeholder="••••••"
                   className="w-full px-3.5 py-2.5 rounded-lg border text-lg tracking-[0.5em] text-center outline-none transition-all"
@@ -532,16 +762,16 @@ export default function LoginPage() {
                 <ErrorText>{error}</ErrorText>
                 <div className="flex justify-end mt-2">
                   {resendIn > 0 ? (
-                    <span className="text-xs" style={{ color: "#5A5852" }}>
+                    <span className="text-xs" style={{ color: "#B9B4A8" }}>
                       Resend code in {resendIn}s
                     </span>
                   ) : (
                     <button
                       type="button"
-                      onClick={sendCode}
+                      onClick={step === "confirm" ? resendConfirm : sendCode}
                       disabled={loading}
                       className="text-xs hover:underline disabled:opacity-60"
-                      style={{ color: goldBright }}
+                      style={{ color: goldBright, padding: "14px 0 14px 24px", margin: "-14px 0" }}
                     >
                       Resend code
                     </button>
@@ -555,11 +785,32 @@ export default function LoginPage() {
               >
                 Verify & continue
               </PrimaryButton>
+              {step === "confirm" && (
+                <TextButton onClick={skipMobile} disabled={loading}>
+                  Later
+                </TextButton>
+              )}
+              {step === "otp" && way === "phone" && !held && (
+                <TextButton
+                  onClick={() => {
+                    changeWay("email");
+                    changeIdentifier();
+                  }}
+                  disabled={loading}
+                >
+                  No SMS? Use email instead
+                </TextButton>
+              )}
             </>
           )}
 
           {step === "profile" && (
             <>
+              {signup.knownNumber && (
+                <p role="status" className="text-sm mb-5" style={{ color: "#F3EFE6", background: "#C9A24B1A", border: "1px solid #C9A24B55", borderRadius: 10, padding: "10px 12px", lineHeight: 1.5 }}>
+                  This number is already written on an IDENTEE account. If it is yours, tap <strong style={{ color: "#F0D585" }}>I already have an account</strong> below, and your orders and designs stay together.
+                </p>
+              )}
               <div className="mb-5">
                 <Label htmlFor="login-name">Your name</Label>
                 <input
@@ -570,8 +821,8 @@ export default function LoginPage() {
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter") return;
-                    if (mobile) createAccount();
-                    else mobileRef.current?.focus();
+                    if (signup.channel === "phone" ? email : mobile) createAccount();
+                    else (signup.channel === "phone" ? emailRef : mobileRef).current?.focus();
                   }}
                   placeholder="Full name"
                   autoComplete="name"
@@ -582,7 +833,36 @@ export default function LoginPage() {
                 <ErrorText>{error}</ErrorText>
               </div>
               <div className="mb-4">
-                <MobileBox inputRef={mobileRef} value={mobile} onChange={setMobile} onEnter={createAccount} error={mobileError} offers={offers} onOffers={setOffers} />
+                {signup.channel === "phone" ? (
+                  <>
+                    <Label htmlFor="signup-email">Email address</Label>
+                    <input
+                      id="signup-email"
+                      ref={emailRef}
+                      type="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setEmailTaken(false);
+                        setEmailError("");
+                      }}
+                      onKeyDown={(e) => e.key === "Enter" && createAccount()}
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      maxLength={254}
+                      aria-invalid={!!emailError}
+                      className="w-full px-3.5 py-2.5 rounded-lg border text-sm outline-none transition-all"
+                      style={inputStyle(!!emailError)}
+                    />
+                    <ErrorText>{emailError}</ErrorText>
+                    <p className="text-xs mt-1.5" style={{ color: "#B9B4A8" }}>
+                      {emailTaken ? "Is it yours? Tap “I already have an account” below." : "For your order confirmation and updates."}
+                    </p>
+                  </>
+                ) : (
+                  <MobileBox key="signup" inputRef={mobileRef} value={mobile} onChange={setMobile} onEnter={createAccount} error={mobileError} note="For delivery updates about your order." />
+                )}
+                <OffersTick on={offers} onChange={setOffers} />
               </div>
               <PrimaryButton
                 onClick={createAccount}
@@ -591,36 +871,42 @@ export default function LoginPage() {
               >
                 Create account
               </PrimaryButton>
+              {signup.channel === "phone" && (
+                <div className="mt-3">
+                  <SecondButton onClick={haveAccount} disabled={loading}>
+                    I already have an account
+                  </SecondButton>
+                </div>
+              )}
               {/* a way back from the name step: wrong email or number, or someone else's */}
-              <button
-                type="button"
-                onClick={changeIdentifier}
-                disabled={loading}
-                className="mt-4 w-full text-sm underline underline-offset-4"
-                style={{ background: "none", border: 0, color: "#6B6559", cursor: "pointer" }}
-              >
+              <TextButton onClick={startAgain} disabled={loading}>
                 Not you? Start again
-              </button>
+              </TextButton>
             </>
           )}
 
           {step === "phone" && (
             <>
               <div className="mb-4">
-                <MobileBox inputRef={mobileRef} value={mobile} onChange={setMobile} onEnter={saveMobile} error={mobileError} offers={offers} onOffers={setOffers} />
+                <MobileBox key="ask" inputRef={mobileRef} value={mobile} onChange={setMobile} onEnter={saveMobile} error={mobileError} note={waiting?.confirm ? "We send a code by SMS to confirm it. Also used for delivery updates." : "For delivery updates about your order."} />
+                <OffersTick on={offers} onChange={setOffers} />
               </div>
-              <PrimaryButton onClick={saveMobile} loading={loading} loadingText="Saving…">
-                Save and continue
+              <PrimaryButton onClick={saveMobile} loading={loading} loadingText={waiting?.confirm ? "Sending code…" : "Saving…"}>
+                {waiting?.confirm ? "Get code by SMS" : "Save and continue"}
               </PrimaryButton>
-              <button
-                type="button"
-                onClick={skipMobile}
-                disabled={loading}
-                className="mt-3 w-full text-sm underline underline-offset-4"
-                style={{ background: "none", border: 0, padding: "12px 0", color: "#F3EFE6", cursor: "pointer" }}
-              >
+              <TextButton onClick={skipMobile} disabled={loading}>
                 Later
-              </button>
+              </TextButton>
+            </>
+          )}
+
+          {step === "mine" && (
+            <>
+              <PrimaryButton onClick={isMine}>Yes, log in with that number</PrimaryButton>
+              <div className="mt-3">
+                <SecondButton onClick={notMine}>No, that isn't my number</SecondButton>
+              </div>
+              <TextButton onClick={startAgain}>Start again</TextButton>
             </>
           )}
 
@@ -642,7 +928,7 @@ export default function LoginPage() {
                 onClick={() => {
                   setIdentifier("");
                   setTeamWho("");
-                  changeIdentifier();
+                  startAgain();
                 }}
                 className="mt-4 w-full text-sm underline underline-offset-4"
                 style={{ background: "none", border: 0, color: "#8A877F", cursor: "pointer" }}

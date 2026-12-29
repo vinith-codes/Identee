@@ -7,6 +7,7 @@
 //
 // siteGuide(live) → one text block for the Assistant's prompt.
 import Setting from "../models/settingModel.js";
+import { phoneLoginEnabled } from "../services/otpSender.js";
 
 // the same as PolicyPage.jsx RULES (tests/siteKnowledge.test.mjs reads that file and compares)
 export const POLICY_RULES = {
@@ -33,8 +34,8 @@ const POLICIES = [
   // Terms (/terms) and Privacy (/privacy-policy)
   `PAYMENT (/terms): prices in rupees, GST included; delivery charges shown at checkout before paying. Pay online through Razorpay (cards, UPI, net banking, wallets) or cash on delivery where offered. We never see or store card or bank details. Cart and checkout need sign-in. One coupon code at checkout (facts.offer has the current one). An order is confirmed by our confirmation email. Prices include GST; a GST invoice is emailed by our team — ask us if you need one. Custom items are made only for you: check design, size and quantity before paying. If a price was clearly wrong by mistake, we tell you before printing and you can cancel for a full refund.`,
   `YOUR DESIGNS (/terms): you may print your own text, pictures and logos if you own them or have permission, and they aren't offensive or unlawful; we may refuse such an order and refund it. The screen is a preview — printed colours can differ slightly. AI pictures can have small mistakes (check spelling before ordering).`,
-  `ACCOUNT AND PRIVACY (/privacy-policy): sign in with a 6-digit code sent to your email — no password, no Google sign-in; the code works for 10 minutes and can be sent again after 30 seconds (check spam if it doesn't come); a new customer then types their name. The Account page has the profile, saved addresses and orders.`,
-  `PRIVACY: we keep name, email, phone, address, orders and your designs; we never sell them. Emails are only about the account and orders; offers on WhatsApp only if the customer ticked “Send me offers on WhatsApp” (untick it in Account). The mobile number asked at sign-up is for delivery updates and help; login stays the email code. To get a copy, correct it, or delete the account and designs, write to us (reply within 30 days). Under 18: order with a parent's help.`,
+  `ACCOUNT AND PRIVACY (/privacy-policy): %LOGIN% The Account page has the profile, saved addresses and orders.`,
+  `PRIVACY: we keep name, email, phone, address, orders and your designs; we never sell them. Emails are only about the account and orders; offers on WhatsApp only if the customer ticked “Send me offers on WhatsApp” (untick it in Account). %NUMBER% To get a copy, correct it, or delete the account and designs, write to us (reply within 30 days). Under 18: order with a parent's help.`,
 ];
 
 const SITE = [
@@ -65,9 +66,30 @@ const contacts = (live) => {
   return `CONTACT US (/contact-us): ${parts.length ? parts.join(", ") : "the Contact us page"}.`;
 };
 
-/** The website guide for the Assistant's prompt. live: { shopOpen, wallOpen, email, phone, whatsapp } */
+// (29 Dec 2026) the logins that are switched on now (userControler.js loginOptions); the text above has a place for them
+const loginText = ({ phoneLogin, googleLogin }) => {
+  const email = "a 6-digit code sent to your email (it works for 10 minutes and can be sent again after 30 seconds; check spam if it doesn't come)";
+  if (!phoneLogin && !googleLogin)
+    return {
+      how: `sign in with ${email} — no password, no Google sign-in; a new customer then types their name.`,
+      number: "The mobile number asked at sign-up is for delivery updates and help; login stays the email code.",
+    };
+  const ways = [
+    phoneLogin && "a 6-digit code sent by SMS to your Indian mobile number (the main way; it works for 10 minutes, a new one after 30 seconds)",
+    googleLogin && "Continue with Google",
+    email,
+  ].filter(Boolean);
+  return {
+    how: `sign in with ${ways.join(", or ")} — no password. A new customer then types their name${phoneLogin ? " (and an email, for order emails)" : ""}.${phoneLogin ? " Someone who already has an account with their email logs in with that email once and confirms their mobile number: after that both open the same account." : ""}`,
+    number: phoneLogin ? "The mobile number is for logging in, delivery updates and help." : "The mobile number asked at sign-up is for delivery updates and help.",
+  };
+};
+
+/** The website guide for the Assistant's prompt. live: { shopOpen, wallOpen, email, phone, whatsapp, phoneLogin, googleLogin } */
 export function siteGuide(live = {}) {
-  return ["Website guide — answer questions about IDENTEE from this, in your own words (mention the page when it helps):", ...POLICIES, ...SITE, switches(live), contacts(live)].join("\n");
+  const login = loginText(live);
+  const policies = POLICIES.map((t) => t.replace("%LOGIN%", login.how).replace("%NUMBER%", login.number));
+  return ["Website guide — answer questions about IDENTEE from this, in your own words (mention the page when it helps):", ...policies, ...SITE, switches(live), contacts(live)].join("\n");
 }
 
 const LIVE_KEYS = ["general.shopOpen", "general.wallOpen", "general.storeEmail", "general.phoneNumber", "general.whatsappNumber"];
@@ -82,7 +104,7 @@ export async function liveSite() {
     .catch(() => []);
   const v = (k) => rows.find((r) => r.key === k)?.value;
   const str = (x) => (typeof x === "string" ? x.trim().slice(0, 80) : "");
-  cached = { shopOpen: v("general.shopOpen") === true, wallOpen: v("general.wallOpen") === true, email: str(v("general.storeEmail")), phone: str(v("general.phoneNumber")), whatsapp: str(v("general.whatsappNumber")) };
+  cached = { shopOpen: v("general.shopOpen") === true, wallOpen: v("general.wallOpen") === true, email: str(v("general.storeEmail")), phone: str(v("general.phoneNumber")), whatsapp: str(v("general.whatsappNumber")), phoneLogin: phoneLoginEnabled(), googleLogin: Boolean(String(process.env.GOOGLE_CLIENT_ID || "").trim()) };
   cachedAt = Date.now();
   return cached;
 }

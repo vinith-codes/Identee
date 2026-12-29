@@ -6,6 +6,10 @@ import axios from "axios";
 // SMS provider is picked with SMS_PROVIDER in .env:
 //   console (default) — prints the code to the server console. Development only;
 //                       in production phone login is reported as unavailable.
+//   msg91widget       — (29 Dec 2026) MSG91's OTP widget, called from this server. MSG91 makes the code, sends it and
+//                       checks it; its default message works before our own is DLT-approved. Needs MSG91_WIDGET_ID and
+//                       MSG91_WIDGET_TOKEN, and "Mobile integration" ON in the widget. (Their website script is not
+//                       used on purpose: it loads a tracker of another company and hands it the customer's number.)
 //   msg91             — needs MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID (a DLT-approved
 //                       template whose variable is named "otp").
 // To add another provider, add a function to smsProviders below.
@@ -88,8 +92,69 @@ const smsProviders = {
   },
 };
 
+/* ---- MSG91's widget: it keeps the code, we keep its request id ---- */
+
+const WIDGET_API = "https://control.msg91.com/api/v5/widget";
+const providerName = () => String(process.env.SMS_PROVIDER || "console").trim().toLowerCase();
+const env = (name) => String(process.env[name] || "").trim();
+
+export const widgetSends = () => providerName() === "msg91widget";
+
+/** is the SMS side really set up? (a half-finished setup must not show a mobile login that can't work) */
+export const smsReady = () => {
+  if (widgetSends()) return Boolean(env("MSG91_WIDGET_ID") && env("MSG91_WIDGET_TOKEN"));
+  if (providerName() === "msg91") return Boolean(env("MSG91_AUTH_KEY") && env("MSG91_OTP_TEMPLATE_ID"));
+  return providerName() === "console" && !isProduction;
+};
+
+// Mobile login shows only when it is switched on AND the SMS side is set up. The website asks for this
+// (GET /api/users/login-options), so switching it needs no new website build.
+export const phoneLoginEnabled = () => env("PHONE_LOGIN_ENABLED") === "true" && smsReady();
+
+const widgetCall = async (path, body) => {
+  const { data } = await axios.post(
+    `${WIDGET_API}/${path}`,
+    { widgetId: env("MSG91_WIDGET_ID"), tokenAuth: env("MSG91_WIDGET_TOKEN"), ...body },
+    // (it answers some refusals with 200 and some with 4xx: both are read the same way)
+    { timeout: 12000, validateStatus: (s) => s < 500 },
+  );
+  return data && typeof data === "object" ? data : {};
+};
+const said = (d) => `${d.code || ""} ${typeof d.message === "string" ? d.message : JSON.stringify(d.message || d.errors || "")}`.trim().slice(0, 200);
+
+/** @returns {Promise<string>} MSG91's id for this code */
+export const startWidgetOtp = async (phone) => {
+  let d;
+  try {
+    d = await widgetCall("sendOtpMobile", { identifier: phone.replace("+", "") });
+  } catch (err) {
+    console.error("[OTP] MSG91 send failed:", err.message);
+    throw new OtpDeliveryError("Couldn't send the SMS. Please try again, or use your email.");
+  }
+  // ("invisible" checking has no code to type: it would prove this server's network, not the customer's phone)
+  if (d.type !== "success" || typeof d.message !== "string" || !d.message || d.invisibleVerified) {
+    console.error("[OTP] MSG91 refused to send:", said(d));
+    throw new OtpDeliveryError("Couldn't send the SMS. Please try again, or use your email.");
+  }
+  return d.message;
+};
+
+/** @returns {Promise<boolean>} was that the code? */
+export const checkWidgetOtp = async (requestId, code) => {
+  let d;
+  try {
+    d = await widgetCall("verifyOtp", { reqId: requestId, otp: String(code) });
+  } catch (err) {
+    console.error("[OTP] MSG91 check failed:", err.message);
+    throw new OtpDeliveryError("Couldn't check the code just now. Please try again.");
+  }
+  if (d.type === "success") return true;
+  console.warn("[OTP] MSG91 didn't accept a code:", said(d));
+  return false;
+};
+
 const sendSmsOtp = async (phone, code) => {
-  const name = (process.env.SMS_PROVIDER || "console").toLowerCase();
+  const name = providerName();
   const provider = smsProviders[name];
   if (!provider) throw new OtpDeliveryError(`Unknown SMS_PROVIDER "${name}"`, 500);
   await provider(phone, code);

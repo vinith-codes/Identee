@@ -7,6 +7,7 @@ const otpChallengeSchema = mongoose.Schema(
     identifier: { type: String, required: true, unique: true },
     channel: { type: String, enum: ["email", "phone"], required: true },
     codeHash: { type: String },
+    requestId: { type: String }, // MSG91 made the code and checks it: its name for this one (29 Dec 2026)
     expiresAt: { type: Date },
     attempts: { type: Number, default: 0 },
     lastSentAt: { type: Date },

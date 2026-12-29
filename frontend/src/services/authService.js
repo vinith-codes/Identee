@@ -36,19 +36,39 @@ const requestOtp = async (identifier) => {
   return response.data;
 };
 
+// (29 Dec 2026) which logins are switched on: { email, phone, google }
+const loginOptions = async () => (await axios.get(`${API_URL}/login-options`, { timeout: 8000 })).data;
+
+// what /otp/verify and /google answer: the logged-in user, or a question for the login page.
+// (25 Dec 2026) "ask this customer for a mobile number" is for the login page only: not kept in the browser
+const loggedIn = (data) => {
+  const { askPhone, confirmPhone, suggestPhone, ...user } = data || {};
+  if (user.token) saveUser(user);
+  return askPhone ? { ...user, askPhone, confirmPhone, suggestPhone } : user;
+};
+
+const google = async (credential) => loggedIn((await axios.post(`${API_URL}/google`, { credential }, { timeout: 20000 })).data);
+
+// a number typed by somebody who is logged in already: only the proof that the code was right
+const provePhone = async (identifier, otp) => (await axios.post(`${API_URL}/otp/verify`, { identifier, otp, proofOnly: true })).data.proofToken;
+
+// puts a second proved login (a number, or an email) on the account that is logged in
+const linkLogin = async (token, proofToken) => {
+  const response = await axios.post(`${API_URL}/link-login`, { proofToken }, { headers: { Authorization: `Bearer ${token}` }, timeout: 15000 });
+  return saveUser(response.data);
+};
+
 // OTP LOGIN — step 2: returns the logged-in user, or
 // { needsProfile, signupToken } for a new account
 const verifyOtp = async (identifier, otp) => {
   const response = await axios.post(`${API_URL}/otp/verify`, { identifier, otp });
-  // (25 Dec 2026) "ask this customer for a mobile number" is for the login page only: not kept in the browser
-  const { askPhone, suggestPhone, ...user } = response.data || {};
-  if (user.token) saveUser(user);
-  return askPhone ? { ...user, askPhone, suggestPhone } : user;
+  return loggedIn(response.data);
 };
 
-// OTP LOGIN — step 3 (new users only): create the account, with the mobile number we reach them on
-const completeSignup = async (signupToken, name, contactPhone, whatsappOffers) => {
-  const response = await axios.post(`${API_URL}/otp/complete`, { signupToken, name, contactPhone, whatsappOffers });
+// OTP LOGIN — step 3 (new users only): create the account. An email or Google customer gives the mobile number we reach
+// them on, a mobile customer the email for the order emails. (`more`: heldToken, notMine — see LoginPage)
+const completeSignup = async (signupToken, more) => {
+  const response = await axios.post(`${API_URL}/otp/complete`, { signupToken, ...more });
   return saveUser(response.data);
 };
 
@@ -94,8 +114,12 @@ const logout = () => {
 };
 
 const authService = {
+  loginOptions,
   requestOtp,
   verifyOtp,
+  google,
+  provePhone,
+  linkLogin,
   completeSignup,
   saveContactPhone,
   logout,

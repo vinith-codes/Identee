@@ -41,6 +41,8 @@ const userSchema = mongoose.Schema(
       sparse: true,
     },
     isPhoneVerified: { type: Boolean, default: false },
+    phoneAskedAt: { type: Date }, // (29 Dec 2026) asked to confirm a number and said "Later": asked again after 30 days
+    googleId: { type: String, unique: true, sparse: true }, // (29 Dec 2026) "Continue with Google": Google's own id for them
     // (25 Dec 2026) how the shop reaches the customer: given at sign-up, not checked with a code and not a login name
     // (utils/contactPhone.js) — so not unique, and never copied into `phone`
     contactPhone: { type: String }, // E.164, e.g. +919876543210

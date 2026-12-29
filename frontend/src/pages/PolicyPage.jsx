@@ -71,7 +71,7 @@ const PAGES = {
         <p>This website is run by <strong>{b.legal}</strong> ({b.legalType}), trading under the brand <strong>{b.name}</strong>{b.address ? <>, {b.address.replace(/\s*,?\s*\n\s*/g, ", ")}</> : null}. When these terms say “we” or “us”, they mean {b.legal} ({b.name}); “you” means the person using the site or placing the order.</p>
       </>],
       ["Your account", <>
-        <p>You sign in with a one-time code sent to your email. Keep your email account safe — anyone who can read it can sign in as you. Please give us correct details (name, phone, delivery address), as we use them to make and deliver your order.</p>
+        <p>You sign in with a one-time code sent to your mobile number or your email, or with Google, as offered on the login page. Keep your phone, email and Google account safe — anyone who can use them can sign in as you. Please give us correct details (name, phone, delivery address), as we use them to make and deliver your order.</p>
       </>],
       ["Custom designs", <>
         <p>With our design tools you can put your own text, pictures and logos on a garment. When you upload or use any artwork, you confirm that:</p>
@@ -112,7 +112,7 @@ const PAGES = {
     sections: (b) => [
       ["What we collect", <>
         <ul>
-          <li><strong>Account details:</strong> your name, email address and mobile number. We ask for the mobile number when you sign up.</li>
+          <li><strong>Account details:</strong> your name, email address and mobile number. We ask for the mobile number when you sign up. If you choose “Continue with Google”, Google gives us your name, your email address and an ID number for your Google account — never your password.</li>
           <li><strong>Order details:</strong> delivery address, the items you order, and payment status (not your card or bank details).</li>
           <li><strong>Your designs:</strong> the text, pictures and logos you upload or create, and preview pictures of your design.</li>
           <li><strong>Messages:</strong> what you send us through the contact form, email or WhatsApp.</li>
@@ -124,7 +124,7 @@ const PAGES = {
         <ul>
           <li>to make, print and deliver your order, and to send you order updates;</li>
           <li>to call or message you on your mobile number about your order and its delivery;</li>
-          <li>to send your sign-in codes by email;</li>
+          <li>to send your sign-in codes by SMS or email;</li>
           <li>to answer your questions and handle returns or refunds;</li>
           <li>to keep the site safe and stop misuse;</li>
           <li>to meet tax and legal requirements (for example, keeping invoices).</li>
@@ -140,6 +140,8 @@ const PAGES = {
           <li><strong>Google</strong> — when you use the AI design assistant, your request (and any photo you give it) is sent to Google’s AI service to make the picture, and to xAI (Grok) when Google can’t make it;</li>
           <li><strong>WhatsApp</strong> — when we message you there, it carries the message to your number;</li>
           <li><strong>our email provider</strong> — to send sign-in codes and order emails;</li>
+          <li><strong>MSG91</strong> — our SMS provider: your mobile number, to send and check your sign-in code when you log in with it;</li>
+          <li><strong>Google sign-in</strong> — only if you use “Continue with Google”: Google then knows that you logged in here;</li>
           <li><strong>Google Analytics and Meta (Facebook)</strong> — see “Analytics and advertising cookies” below;</li>
           <li>government authorities, when the law requires it.</li>
         </ul>

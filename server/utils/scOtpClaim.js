@@ -62,6 +62,8 @@ export async function releaseOtpSend(OtpChallenge, { identifier, now, previousSe
 }
 
 /** The code went out: store it (only the one claimed send reaches this, so the stored code is the one emailed). */
-export async function storeOtpCode(OtpChallenge, { identifier, channel, codeHash, expiresAt }) {
-  await OtpChallenge.updateOne({ identifier }, { $set: { channel, codeHash, expiresAt, attempts: 0 } });
+export async function storeOtpCode(OtpChallenge, { identifier, channel, codeHash, requestId, expiresAt }) {
+  // our own code, or MSG91's id for a code it made: never both, so an older code can't still be used
+  const kept = requestId ? { $set: { channel, requestId, expiresAt, attempts: 0 }, $unset: { codeHash: 1 } } : { $set: { channel, codeHash, expiresAt, attempts: 0 }, $unset: { requestId: 1 } };
+  await OtpChallenge.updateOne({ identifier }, kept);
 }
