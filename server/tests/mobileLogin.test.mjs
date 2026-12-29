@@ -336,3 +336,9 @@ test("the Assistant tells the logins that are on", () => {
   assert.ok(!/no Google sign-in|login stays the email code|%LOGIN%|%NUMBER%/.test(both));
   assert.ok(!/%LOGIN%|%NUMBER%/.test(siteGuide({})));
 });
+
+test("(30 Dec 2026) a product address with a wrong id is 'not found', not a crash", async () => {
+  const { getProductFullById } = await import("../controllers/productControler.js");
+  const r = await run(getProductFullById, {}, { params: { id: "123" }, query: {} });
+  assert.deepEqual([r.status, r.body.message, r.error], [404, "Product not found", ""]);
+});

@@ -16,6 +16,7 @@ import OfferStrip from "./OfferStrip";
 import NotifyStrip from "./NotifyStrip";
 import TestModeBand from "./TestModeBand";
 import { imageUrl } from "../utils/imageUrl";
+import { whatsappLink } from "../utils/mobileNumber";
 import { useBackClose } from "../utils/backClose";
 import { signOutOfShop } from "../utils/signOut";
 import { useStillPage } from "../utils/lockScroll";
@@ -55,6 +56,11 @@ const getInitial = (user) => {
   if (user.name) return user.name.charAt(0).toUpperCase();
   if (user.email) return user.email.charAt(0).toUpperCase();
   return "?";
+};
+
+const ChatLink = ({ number, ...rest }) => {
+  const wa = whatsappLink(number);
+  return wa ? <a href={wa} target="_blank" rel="noreferrer" {...rest} /> : <Link to="/contact-us" {...rest} />;
 };
 
 // ── Main Navbar ──────────────────────────────────────────────────
@@ -275,8 +281,9 @@ export default function Navbar() {
                 <span style={{ color: THEME.border }}>|</span>
               </>
             )}
-            <Link
-              to="/chat"
+            {/* (30 Dec 2026) it went to /chat, a page that doesn't exist: now WhatsApp, or the Contact page without a number */}
+            <ChatLink
+              number={publicSettings["general.whatsappNumber"] || displayPhone}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -296,7 +303,7 @@ export default function Navbar() {
                 <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
               </svg>
               CHAT WITH US
-            </Link>
+            </ChatLink>
           </div>
 
           {/* Centre: Logo */}

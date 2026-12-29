@@ -9,7 +9,7 @@
 // "More from Ayyappa" under it shows the next tees — all without going back to the grid.
 // (25 Nov 2026) a design made in several tees (Oversized, Round Neck Men's, Round Neck Women's) shows once in the shop;
 // here the customer picks Style: Oversized / Round Neck and Men / Women, just above the sizes (design.versions).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import readyDesignService from "../services/readyDesignService";
@@ -18,6 +18,7 @@ import customizationService from "../services/customizationService";
 import { fetchCart } from "../redux/slices/cartWishlistSlice";
 import PriceTag from "../components/PriceTag";
 import { imageUrl } from "../utils/imageUrl";
+import { keepForLogin, takeAfterLogin } from "../utils/afterLogin";
 import ShopComingSoon from "../components/ShopComingSoon";
 import { useShopOpen } from "../utils/shopOpen";
 import { SHOPS } from "../utils/shopNames";
@@ -96,6 +97,8 @@ export default function ReadyDesignPage() {
   const [qtys, setQtys] = useState({});
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState(null); // { text, bad }
+  const [goOn, setGoOn] = useState(null); // asked for before the login: { slug, why, colour, items }
+  const msgRef = useRef(null);
   // a trend's tee ("GTA · …", 23 Nov 2026): the customer can put their own photo on the back in the trend's look
   const trend = useTrend(collectionOf(design?.name));
 
@@ -111,7 +114,14 @@ export default function ReadyDesignPage() {
         setMsg(null);
         setDesign(d);
         teeViewed(readyTee(d, collectionOf(d.name)), d.price); // Google Analytics (25 Dec 2026)
-        setQtys({}); // (24 Dec 2026) no size chosen for them: M was already 1, so adding one L ordered two tees
+        // (24 Dec 2026) no size chosen for them: M was already 1, so adding one L ordered two tees.
+        // (30 Dec 2026) back from the login: the sizes they had picked, and what they asked for goes on (below)
+        const asked = takeAfterLogin(slug);
+        const sold = asked?.items.filter((x) => (d.sizes || []).includes(x.size)) || [];
+        setQtys(Object.fromEntries(sold.map((x) => [x.size, x.qty])));
+        // (only straight from the login page, `back=1`: opening the tee again later just has the sizes filled in)
+        const fromLogin = new URLSearchParams(window.location.search).get("back") === "1";
+        if (fromLogin && sold.length && sold.length === asked.items.length && token()) setGoOn({ ...asked, slug });
       })
       .catch(() => alive && setMissing(true));
     return () => {
@@ -123,6 +133,54 @@ export default function ReadyDesignPage() {
   // its collection's tees of its style
   const from = location.state?.from;
   const key = collectionOf(design?.name);
+
+  const run = async (label, fn) => {
+    setBusy(label);
+    setMsg(null);
+    try {
+      await fn();
+    } catch (err) {
+      setMsg({ text: apiError(err), bad: true });
+    } finally {
+      setBusy("");
+    }
+  };
+  // the tee, exactly as shown, into the cart or on to Buy now (logged in)
+  const orderIt = async (why, items, colour) => {
+    const gaTee = readyTee(design, key);
+    const copy = await readyDesignService.copy(design.slug, colour.slug);
+    noteTee(copy?.customizationId, gaTee);
+    if (!copy) return;
+    if (why === "buy") {
+      const front = (colour.mockups || design.mockups)?.front;
+      navigate(`/buy-now/${copy.customizationId}`, {
+        state: {
+          product: { _id: copy.customizationId, brandname: design.name, images: front ? [front] : [], price: design.price, shopTee: true },
+          items,
+          isCustomization: true,
+        },
+      });
+      return;
+    }
+    const added = await customizationService.addDesignToCart(copy.customizationId, items);
+    designAddedToCart(copy.customizationId, gaTee, items, added?.cartItems);
+    dispatch(fetchCart(token()));
+    const n = items.reduce((sum, x) => sum + x.qty, 0);
+    setMsg({ text: `Added ${n} piece${n === 1 ? "" : "s"} to your cart.` });
+  };
+  // back from the login: finish what they had asked for, and show it (the page opens at its top)
+  useEffect(() => {
+    if (!goOn || design?.slug !== goOn.slug) return undefined;
+    const list = design.colours?.length ? design.colours : [{ slug: design.color, mockups: design.mockups }];
+    const soon = setTimeout(() => {
+      setGoOn(null);
+      run(goOn.why, async () => {
+        await orderIt(goOn.why, goOn.items, list.find((c) => c.slug === goOn.colour) || list[0]);
+        setTimeout(() => msgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+      });
+    }, 0);
+    return () => clearTimeout(soon);
+  }, [goOn, design]); // eslint-disable-line react-hooks/exhaustive-deps
   // its collection's theme, when the admin set it to show on tee pages (Collection themes, 1 Dec 2026): a strip on top
   const teeTheme = useShopTheme(key);
   const fromGrid = gridQuery(from?.to);
@@ -202,63 +260,40 @@ export default function ReadyDesignPage() {
   // the customer's own copy (login needed: it is kept in their account)
   // (14 Dec 2026) "Add to cart" / "Buy now" used to get back the copy changed in "Customize this tee" (their photo, new
   // words), so a different tee from the one shown was ordered. Now the cart and Buy now get a copy still exactly as
-  // shown; changing it (forChange) goes back to the copy they were changing.
-  const myCopy = async (why, forChange = false) => {
-    if (!token()) {
-      // (24 Dec 2026) the login says why, and comes back to the tee in the colour on screen
-      const q = new URLSearchParams(location.search);
-      q.set("colour", picked.slug);
-      navigate("/login", { state: { from: `${location.pathname}?${q}`, why, of: "tee" } });
-      return null;
-    }
-    const copy = await (forChange ? copyToChange(design.slug, picked.slug) : readyDesignService.copy(design.slug, picked.slug));
+  // shown (orderIt above); changing it (copyForChange) goes back to the copy they were changing.
+  const askLogin = (why) => {
+    // (24 Dec 2026) the login says why, and comes back to the tee in the colour on screen
+    const q = new URLSearchParams(location.search);
+    q.set("colour", picked.slug);
+    if (why === "cart" || why === "buy") q.set("back", "1");
+    else q.delete("back");
+    navigate("/login", { state: { from: `${location.pathname}?${q}`, why, of: "tee" } });
+  };
+  const copyForChange = async (why) => {
+    if (!token()) return askLogin(why);
+    const copy = await copyToChange(design.slug, picked.slug);
     noteTee(copy?.customizationId, gaTee());
     return copy;
   };
-  const run = async (label, fn) => {
-    setBusy(label);
-    setMsg(null);
-    try {
-      await fn();
-    } catch (err) {
-      setMsg({ text: apiError(err), bad: true });
-    } finally {
-      setBusy("");
-    }
-  };
-  const addToCart = () =>
-    run("cart", async () => {
+  const order = (why) =>
+    run(why, async () => {
       if (!pieces) return setMsg({ text: PICK_SIZE, bad: true });
-      const copy = await myCopy("cart");
-      if (!copy) return;
-      const added = await customizationService.addDesignToCart(copy.customizationId, chosen);
-      designAddedToCart(copy.customizationId, gaTee(), chosen, added?.cartItems);
-      dispatch(fetchCart(token()));
-      setMsg({ text: `Added ${pieces} piece${pieces === 1 ? "" : "s"} to your cart.` });
+      if (token()) return orderIt(why, chosen, picked);
+      keepForLogin({ slug, colour: picked.slug, why, items: chosen });
+      askLogin(why);
     });
-  const buyNow = () =>
-    run("buy", async () => {
-      if (!pieces) return setMsg({ text: PICK_SIZE, bad: true });
-      const copy = await myCopy("buy");
-      if (!copy) return;
-      navigate(`/buy-now/${copy.customizationId}`, {
-        state: {
-          product: { _id: copy.customizationId, brandname: design.name, images: mockups?.front ? [mockups.front] : [], price: design.price, shopTee: true },
-          items: chosen,
-          isCustomization: true,
-        },
-      });
-    });
+  const addToCart = () => order("cart");
+  const buyNow = () => order("buy");
   const changeIt = () =>
     run("change", async () => {
-      const copy = await myCopy("change", true);
+      const copy = await copyForChange("change");
       // (25 Dec 2026) customizeTee: the design room shows "Make this tee yours", its video, the first time
       if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`, { state: { customizeTee: true } });
     });
   // "Put my photo on it": their copy, with the trend's assistant asking for the photo (DesignRoomPage startTrend)
   const photoIt = () =>
     run("photo", async () => {
-      const copy = await myCopy("photoOn", true);
+      const copy = await copyForChange("photoOn");
       if (copy) navigate(`/customize/${copy.garmentType}?design=${copy.customizationId}`, { state: { trend: { key: trend.key, name: trend.name, colours: trend.colours || [] } } });
     });
   const ownTee = isOwnTee(design);
@@ -418,7 +453,7 @@ export default function ReadyDesignPage() {
           <p className="rd-note">Free shipping</p>
           {/* (24 Dec 2026) above the buttons: under them it came below the screen (a laptop) or behind the bottom bar (a phone) */}
           {msg && (
-            <p role={msg.bad ? "alert" : "status"} className={`rd-msg${msg.bad ? " rd-msg-bad" : ""}`}>
+            <p ref={msgRef} role={msg.bad ? "alert" : "status"} className={`rd-msg${msg.bad ? " rd-msg-bad" : ""}`}>
               {msg.text} {!msg.bad && <Link to="/cart">See your cart →</Link>}
             </p>
           )}

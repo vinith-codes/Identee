@@ -15,7 +15,7 @@ import { useShopOpen } from "../utils/shopOpen";
 import { useShippingRule } from "../utils/sitePricing";
 import { moreForFree } from "../utils/fc2Shop";
 import { useQuote } from "../utils/useQuote";
-import { arrivesIn, itemKind } from "../utils/policyRules";
+import { cartDelivery, arrivesIn, itemKind } from "../utils/policyRules";
 
 
 const C = {
@@ -196,11 +196,7 @@ export default function CartPage() {
   const total = price?.subtotal ?? cartItems.reduce((sum, item) => sum + item.price, 0);
   const pieces = cartItems.reduce((n, it) => n + it.qty, 0);
   const kinds = cartItems.map(itemKind);
-  const deliveryRule = kinds.every((k) => k === "ready")
-    ? "Free"
-    : shipRule
-      ? pieces >= shipRule.freeFrom ? "Free" : `₹${shipRule.rate}, added at checkout`
-      : "Added at checkout";
+  const deliveryRule = cartDelivery(cartItems, shipRule);
 
   // group design lines by design (one card each); keep cart order
   const designGroups = [];
@@ -229,7 +225,7 @@ export default function CartPage() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, margin: "-12px 0 8px", flexWrap: "wrap" }}>
           <span style={{ fontSize: 13, color: C.muted }}>
             {designGroups.length ? `${designGroups.length} design${designGroups.length === 1 ? "" : "s"} · ` : ""}
-            {pieces} pieces
+            {pieces} piece{pieces === 1 ? "" : "s"}
           </span>
           <Link to="/customizable" style={{ fontSize: 13, fontWeight: 700, color: C.ink, border: `1px solid ${C.border}`, borderRadius: 999, padding: "7px 14px", textDecoration: "none" }}>
             + Add another design
@@ -337,7 +333,7 @@ export default function CartPage() {
                   </Link>
                 )}
                 <span style={{ color: C.muted }}>
-                  {g.items.reduce((n, it) => n + it.qty, 0)} pcs · ₹ {g.items.reduce((n, it) => n + it.price, 0)}
+                  {g.items.reduce((n, it) => n + it.qty, 0)} {g.items.reduce((n, it) => n + it.qty, 0) === 1 ? "pc" : "pcs"} · ₹ {g.items.reduce((n, it) => n + it.price, 0)}
                 </span>
               </div>
             </div>

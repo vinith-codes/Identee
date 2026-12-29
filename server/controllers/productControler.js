@@ -1391,6 +1391,8 @@ const deleteReviewById = async (req, res) => {
 // filtering / rating breakdown as getProductById, since this is the
 // endpoint the product detail page actually calls.
 const getProductFullById = asyncHandler(async (req, res) => {
+  // (30 Dec 2026) a mistyped address: "not found", not a crash ("Something went wrong")
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Product not found" });
   const product = await Product.findById(req.params.id)
     .populate({ path: "reviews.user", select: "name profilePicture" })
     .lean();

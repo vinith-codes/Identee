@@ -91,7 +91,9 @@ test("3: a new list starts with the customer's own words from the tee, never the
 test("4: no size is chosen for the customer, and the button says how many are added", () => {
   const ready = page("pages/ReadyDesignPage.jsx");
   const sets = [...ready.matchAll(/setQtys\(([^\n]*)/g)].map((m) => m[1]);
-  assert.ok(sets.some((s) => s.startsWith("{});")), "starts empty");
+  // (30 Dec 2026) only the sizes the customer picked themselves before the login come back; else it starts empty
+  assert.ok(sets.some((s) => s.startsWith("Object.fromEntries(sold.map((x) => [x.size, x.qty])));")), "starts with nothing of ours");
+  assert.match(ready, /const sold = asked\?\.items\.filter\([^\n]*\) \|\| \[\];/);
   assert.ok(!sets.some((s) => /\]: 1 \}/.test(s)), "no size preselected");
   assert.match(ready, /Add \$\{pieces\} to cart/);
 });

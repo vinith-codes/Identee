@@ -77,8 +77,9 @@ export const SHOP_CSS = `
      filter's 28 → 40 px); they look the same */
   @media (pointer: coarse) {
     .sh-dot { position: relative; }
-    .sh-dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+    .sh-dot::after { content: ""; position: absolute; inset: -11px -7px; border-radius: 14px; } /* (30 Dec 2026) 40 × 32 px on a card */
     .sh-dot.big::after { inset: -6px; }
+    .sh-dots { gap: 14px; }
   }
   .sh-more { font-size: 12px; color: var(--muted); }
   /* Men / Women on a design sold for both (31 Oct 2026); 36px tall so a thumb hits it on a phone */
