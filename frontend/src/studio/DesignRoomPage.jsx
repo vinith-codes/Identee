@@ -4406,6 +4406,29 @@ export default function DesignRoomPage() {
   useBackClose(Boolean(worn?.photos), () => closeWorn());
   useBackClose(Boolean(tryOnAsk), () => setTryOnAsk(null));
   useBackClose(narrow && step === "design" && areasOpen, () => setAreasOpen(false));
+  // phones (30 Dec 2026, the owner): the Assistant and "Where to print" at half height covered the lower half of the tee.
+  // The 3D view is told how many of its pixels are left above the panel, and shows the whole tee there (teeInView.js).
+  const freeRef = useRef(null);
+  const halfPanel = !narrow || step !== "design" || active || anywhere ? "" : assist ? (assistSmall ? ".dr-editor.dr-assist" : "") : areasOpen && !panelBig ? ".dr-side" : "";
+  useEffect(() => {
+    const panelEl = halfPanel && document.querySelector(`.dr-app ${halfPanel}`);
+    if (!panelEl) return undefined;
+    const measure = () => {
+      const view = document.querySelector(".dr-stage canvas")?.getBoundingClientRect();
+      if (view?.height) freeRef.current = panelEl.getBoundingClientRect().top - view.top;
+    };
+    measure();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    watch?.observe(panelEl);
+    const later = [150, 350, 700, 1500].map((ms) => setTimeout(measure, ms)); // it slides in, and the 3D view may still be starting
+    window.addEventListener("resize", measure);
+    return () => {
+      watch?.disconnect();
+      later.forEach(clearTimeout);
+      window.removeEventListener("resize", measure);
+      freeRef.current = null;
+    };
+  }, [halfPanel]);
   useBackClose(narrow && step === "design" && Boolean(activePos) && !assist, () => activePos && goView(activePos.side));
   useBackClose(narrow && step === "design" && assist, () => setAssist(false));
 
@@ -4897,6 +4920,7 @@ export default function DesignRoomPage() {
                 areas={areas3D}
                 onPickArea={(k) => step === "design" && pickAreaByHand(k)}
                 camRequest={camRequest}
+                freeRef={freeRef}
                 interactive={step === "design"}
                 // (phones, 23 Oct 2026: the Assistant covers the tee when it is full-screen, so the tee stops redrawing every
                 // frame behind it — it kept the phone busy and made the chat lag; with "Show the tee" it moves as before)
@@ -5039,7 +5063,7 @@ export default function DesignRoomPage() {
               <div>
                 <div className="eyebrow">AI design</div>
                 {/* (a trend's own assistant — the GTA Studio, 23 Nov 2026 — says what it is, not "Tell me what you want") */}
-                <h2>{chatState.studio ? chatState.studioName || "Trending now" : "Tell me what you want"}</h2>
+                <h2>{chatState.studio ? chatState.studioName || "Trending now" : narrow ? "Assistant" : "Tell me what you want"}</h2>
                 <div className="sub">
                   {chatState.studio
                     ? "The logo is on the front. For the back, send your photo or pick a ready design."

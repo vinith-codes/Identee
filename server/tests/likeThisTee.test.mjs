@@ -77,8 +77,7 @@ test("mock brain: a whole-tee picture + 'like this' (or 'new inspired designs') 
 test("the sheet: tees fill the frame, small numerals, both sleeves named; the reference line only with a picture", () => {
   const concepts = [{ title: "A", front: "logo", sleeve: "words", sleeve2: "band" }, { title: "B", front: "x" }, { title: "C", front: "y" }];
   const p = sheetPrompt({ concepts, reference: true });
-  assert.match(p, /FILL THE FRAME/);
-  assert.match(p, /about 80% of its height/);
+  assert.match(p, /ONE ROW ONLY/);
   assert.match(p, /no taller than one-tenth/);
   assert.match(p, /left sleeve, right sleeve/);
   assert.match(p, /EXACTLY/);

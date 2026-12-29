@@ -43,6 +43,8 @@ export function sheetPrompt({ concepts, garment = "t-shirt", teeColour = "white"
   const wordsOf = (c) => (backOnly ? `back: ${c.back || "nothing"}` : conceptWords(c));
   const list = concepts.map((c, i) => `${numberFrom + i}) "${clean(c.title, 50)}" — ${wordsOf(c)}`).join(" ");
   const twoSleeves = concepts.some((c) => c.sleeve2);
+  // every tee of the one row, in order: "concept 1 front, concept 1 back, concept 2 front …"
+  const row = concepts.flatMap((_, i) => (backOnly ? ["back"] : ["front", "back"]).map((side) => `concept ${numberFrom + i} ${side}`));
   return (
     `A clean product concept sheet on a plain light grey studio background, landscape, showing ${concepts.length} different t-shirt design concepts side by side as flat catalogue mockups. ` +
     // (backOnly, 23 Nov 2026: a trend's mockup — its front is the same fixed picture on every tee, so the sheet shows
@@ -53,7 +55,11 @@ export function sheetPrompt({ concepts, garment = "t-shirt", teeColour = "white"
     // (21 Nov 2026 real test: insets drawn twice; a tiny neck label drawn inside the collar)
     `Draw no neck label, size tag, hem tag or brand tab on the tees — only the printed artwork the concept describes. ` +
     // (21 Nov 2026: the sheet used to give half its height to huge numerals over tiny tees)
-    `FILL THE FRAME: the tees are the main subject and take up most of the picture — about 80% of its height, edge to edge with only a small margin. Each concept is labelled with a small, bold, black numeral (${concepts.map((_, i) => numberFrom + i).join(", ")}) in the top-left corner just above its tees, no taller than one-tenth of the picture's height. No big empty space anywhere. ` +
+    // (30 Dec 2026, the owner's screenshot: the tees came twice, a faded row above the real one.) It asked for six tees
+    // side by side AND for tees 80% of the picture's height with no empty space: six in a row can't be that tall, so the
+    // AI filled the room with a second, ghostly row. Now: one row, every tee once, and empty background is right.
+    `ONE ROW ONLY: exactly ${row.length} t-shirts in a single horizontal row, from left to right: ${row.join(", ")}. Every t-shirt is drawn once, solid and complete, as large as fits side by side with a small margin. Above and below the row there is only plain, empty background: never a second row, and never a faded, ghosted, blurred, mirrored or repeated copy of a t-shirt. ` +
+    `Each concept is labelled with a small, bold, black numeral (${concepts.map((_, i) => numberFrom + i).join(", ")}) in the top-left corner just above its tees, no taller than one-tenth of the picture's height. ` +
     `The printed artwork must be clearly visible and large on each tee${teeIsDark ? ", in inks that stand out on the dark fabric" : ""}. The concepts: ${list}. ` +
     `Consistent lighting, no people, no hangers, no extra text anywhere except the numerals and the words that are printed on the tees — no titles, no concept names, no captions, no "FRONT" / "BACK" labels${twoSleeves ? " (only a tiny \"L\" and \"R\" beside the two sleeve insets)" : ""}. Every word printed on a tee must be spelled exactly as given. ` +
     // (21 Nov 2026: "stencil typography" was printed as the word STENCIL, "technical box logo" as TECHNICAL LOGO)

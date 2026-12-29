@@ -9,6 +9,7 @@ import { Environment, Lightformer, OrbitControls, PerformanceMonitor, Sparkles, 
 import { GatedReflectorMaterial } from "./GatedReflectorMaterial";
 import * as THREE from "three";
 import { decalNear, hitAlong } from "./decalNear";
+import { teeInView } from "./teeInView";
 import { areaCentreRaw, fitDistance, sideAtPoint, unwidenX, widenDepth, widenX } from "./teeModel";
 import { dipFrontNeck } from "./neckDip";
 import { LABEL_VIEW, labelCloser, labelSpot, pressLabel } from "./neckLabel";
@@ -1429,7 +1430,7 @@ function Tee({ model, colour, areas, onPickArea, interactive, still, spotsRef, t
 }
 
 /* ---------- camera ---------- */
-function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }) {
+function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest, freeRef }) {
   const { camera, controls, gl, scene, size, invalidate, get } = useThree();
   const anim = useRef(null);
   // the room shown right now, for snapshot() to put back afterwards. (The page may hold on to an older copy of the
@@ -1461,6 +1462,31 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
   };
   const labelCamera = (l, closer = 1) => l.point.clone().add(new THREE.Vector3(0, LABEL_VIEW.up, LABEL_VIEW.out).multiplyScalar(l.scale * closer));
   const refit = useRef(null); // a Front / Back view asked for before the tee was there
+  // Phones: a half-height panel covers the lower part of the view (freeRef: the pixels left above it). The whole tee is
+  // shown smaller in what is left (teeInView.js), gliding there and back.
+  const whole = useRef(null);
+  const glide = useRef({ scale: 1, y: 0 });
+  const fitUnderPanel = (dt) => {
+    const free = freeRef?.current ?? null;
+    const g = glide.current;
+    if (free == null && g.scale === 1 && g.y === 0) return;
+    let goal = null;
+    const tee = free != null && whole.current ? scene.getObjectByName("tee") : null;
+    const box = tee?.userData.shape?.boundingBox || (tee?.userData.shape && (tee.userData.shape.computeBoundingBox(), tee.userData.shape.boundingBox));
+    if (box) {
+      const s = tee.userData.baseScale || TEE_SCALE;
+      const px = size.height / (2 * whole.current.dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))); // pixels per metre
+      const at = (y) => size.height / 2 - (tee.position.y + y * s - whole.current.y) * px;
+      goal = teeInView({ width: size.width, height: size.height, free, top: at(box.max.y), bottom: at(box.min.y) });
+    }
+    const to = goal || { scale: 1, y: 0 };
+    const k = 1 - Math.exp(-Math.min(dt, 0.05) * 9);
+    g.scale += (to.scale - g.scale) * k;
+    g.y += (to.y - g.y) * k;
+    if (Math.abs(to.scale - g.scale) < 0.002 && Math.abs(to.y - g.y) < 0.5) Object.assign(g, { scale: to.scale, y: to.y });
+    if (g.scale === 1 && g.y === 0) camera.clearViewOffset();
+    else camera.setViewOffset(size.width, size.height, size.width / 2 - size.width / (2 * g.scale), g.y, size.width / g.scale, size.height / g.scale);
+  };
   const start = (request) => {
     refit.current = null;
     let to;
@@ -1541,6 +1567,8 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
     }
     if (request.from) camera.position.set(...request.from);
     anim.current = { from: camera.position.clone(), to, tf: controls.target.clone(), tt: look, at: 0, ms: request.ms || 900 };
+    // a view of the whole tee (not a close-up): how far off it stands and where it looks, for the fit under a panel below
+    whole.current = request.view && request.view !== "shorts" ? { dist: to.distanceTo(look), y: look.y } : request.position && !request.look ? { dist: to.distanceTo(look), y: look.y } : null;
   };
   useEffect(() => {
     if (request && controls) start(request);
@@ -1574,6 +1602,7 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
   }, [controls]);
 
   useFrame((frame, dt) => {
+    fitUnderPanel(dt);
     if (awake.current > 0) awake.current -= 1;
     if (awake.current > 0 || anim.current || pending.current || refit.current) invalidate();
     const p = pending.current;
@@ -1622,6 +1651,8 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
       invalidate();
     },
     snapshot(view) {
+      const offset = camera.view?.enabled ? { ...camera.view } : null; // (the tee made small above a phone's panel: not in a picture)
+      if (offset) camera.clearViewOffset();
       const keepP = camera.position.clone();
       const keepT = controls ? controls.target.clone() : new THREE.Vector3();
       // mockup pictures are always taken in the bright studio with the tee
@@ -1719,6 +1750,7 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
       // Draw the real view again straight away. The picture above was drawn on
       // the visible canvas; without this, the bright studio shot could show
       // for a moment in the middle of the Review reveal.
+      if (offset) camera.setViewOffset(offset.fullWidth, offset.fullHeight, offset.offsetX, offset.offsetY, offset.width, offset.height);
       gl.render(scene, camera);
       return url;
     },
@@ -1734,7 +1766,7 @@ function CameraRig({ request, getSpot, apiRef, wakeKey, room, dark, setNearest }
 // tapMode + onTapPoint ("Anywhere", free placement phase 3): while on, a tap (not a drag to turn) on the tee says where
 // it landed — onTapPoint({ raw: [x, y, z] model metres, side }) — instead of picking a print area
 // widen: how much wider the tee is drawn for the size picked, so its shape is the size chart's (teeModel.js widenFor)
-const Room3D = forwardRef(function Room3D({ model, colour, areas, onPickArea, camRequest, interactive = true, still = false, room = "studio", spin = false, face = null, spinSpeed = 1.6, unfoldKey = 0, onLit, onDrawn, hotspots, glowKey = null, activeKey = null, onHoverArea, popKey = 0, showcase = false, twirlKey = 0, dark = false, neckLabel = null, tapMode = false, onTapPoint, widen = 1 }, ref) {
+const Room3D = forwardRef(function Room3D({ model, colour, areas, onPickArea, camRequest, freeRef = null, interactive = true, still = false, room = "studio", spin = false, face = null, spinSpeed = 1.6, unfoldKey = 0, onLit, onDrawn, hotspots, glowKey = null, activeKey = null, onHoverArea, popKey = 0, showcase = false, twirlKey = 0, dark = false, neckLabel = null, tapMode = false, onTapPoint, widen = 1 }, ref) {
   const boutique = room === "boutique";
   const spotsRef = useRef(() => null);
   // the camera's nearest distance: 1, or nearer only while the neck label is shown close up on a small view
@@ -1779,7 +1811,7 @@ const Room3D = forwardRef(function Room3D({ model, colour, areas, onPickArea, ca
         // (in the dressing room a drag turns the tee instead — see Tee's turnDrag)
         enableRotate={!boutique}
       />
-      <CameraRig request={camRequest} getSpot={(k) => spotsRef.current(k)} apiRef={ref} room={room} dark={dark} setNearest={setNearest} wakeKey={`${dark}|${colour}|${widen}|${still}|${interactive}|${glowKey}|${popKey}|${twirlKey}|${areas.map((a) => `${a.key}:${a.version}`).join(",")}`} />
+      <CameraRig freeRef={freeRef} request={camRequest} getSpot={(k) => spotsRef.current(k)} apiRef={ref} room={room} dark={dark} setNearest={setNearest} wakeKey={`${dark}|${colour}|${widen}|${still}|${interactive}|${glowKey}|${popKey}|${twirlKey}|${areas.map((a) => `${a.key}:${a.version}`).join(",")}`} />
     </Canvas>
   );
 });

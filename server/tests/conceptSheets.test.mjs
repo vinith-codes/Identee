@@ -18,9 +18,11 @@ test("the sheet instruction numbers the concepts, names the garment and colour, 
   assert.match(p, /VORTEX arched in bold letters/);
   assert.match(p, /stand out on the dark fabric/);
   assert.match(p, /numerals? \(1, 2, 3\)/i);
-  // (21 Nov 2026) the tees fill the sheet; the numerals are small labels
-  assert.match(p, /FILL THE FRAME/);
-  assert.match(p, /about 80% of its height/);
+  // (30 Dec 2026) one row, each tee once. Six side by side can't be 80% of the height: asking for both brought a second,
+  // faded row of the same tees. The numerals are small labels (21 Nov 2026).
+  assert.match(p, /ONE ROW ONLY: exactly 6 t-shirts in a single horizontal row, from left to right: concept 1 front, concept 1 back, concept 2 front/);
+  assert.match(p, /never a second row, and never a faded, ghosted, blurred, mirrored or repeated copy/);
+  assert.doesNotMatch(p, /80%|FILL THE FRAME|No big empty space/);
   assert.match(p, /small, bold, black numeral/);
   assert.match(p, /front: nothing|back: nothing|sleeve: nothing/);
 });
@@ -29,6 +31,9 @@ test("a second sheet continues the numbering", () => {
   const p = sheetPrompt({ concepts, numberFrom: 4 });
   assert.match(p, /4\) "Cosmic Swirl"/);
   assert.match(p, /\(4, 5, 6\)/);
+  assert.match(p, /concept 4 front, concept 4 back/);
+  // a trend's sheet shows only the backs: three tees, not six
+  assert.match(sheetPrompt({ concepts, backOnly: true }), /exactly 3 t-shirts in a single horizontal row, from left to right: concept 1 back, concept 2 back, concept 3 back\./);
 });
 
 test("the develop instruction asks for one piece of one concept, alone, on a plain background, no mockup", () => {
