@@ -74,10 +74,10 @@ export default function ReadyMadePage() {
     };
   }, [shop.open]);
 
-  if (!shop.open) return <div style={{ background: "#FFFFFF", minHeight: "70vh" }}>{shop.known && <ShopComingSoon />}</div>;
+  if (!shop.open) return <div style={{ background: "#FFFFFF", minHeight: "100vh" }}>{shop.known && <ShopComingSoon />}</div>;
 
   return (
-    <div style={{ background: "#FFFFFF", minHeight: "70vh" }}>
+    <div style={{ background: "#FFFFFF", minHeight: "100vh" }}>
       <main className="sh-wrap" style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 20px 64px" }}>
         <style>{SHOP_CSS}</style>
         <ThemeCss />

@@ -4,7 +4,8 @@
 // price, and — when a coupon is set to show on the site (Admin → Offers) — "Extra 10% off with code …".
 import { useSiteOffer } from "../utils/sitePricing";
 
-const rupees = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
+const inIndia = new Intl.NumberFormat("en-IN"); // (one for all prices: see utils/money.js)
+const rupees = (n) => `₹${inIndia.format(Number(n))}`;
 
 /**
  * @param price    what it costs now (₹699)

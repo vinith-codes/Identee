@@ -16,6 +16,29 @@ const GA_ID = "G-DVJZNRPVXM"; // IDENTEE's Google Analytics (the shop only); the
 const META_PIXEL_ID = "1864766031328724"; // IDENTEE's Meta (Facebook/Instagram) Pixel (the shop only)
 
 // https://vite.dev/config/
+// whenQuiet(job): runs a job in a pause: the page has loaded, and for 1.6 seconds nobody has scrolled, tapped or typed
+// (2.5 seconds after loading, when most people start to scroll). After 20 seconds without a pause it runs anyway. One
+// job at a time, with a pause between them. (Measured: with 1.2 and 8 seconds the jobs ran in the middle of scrolling.)
+const WHEN_QUIET = `(function (w, d) {
+        var jobs = [], on = false, last = 0, since = 0;
+        ['pointerdown', 'touchmove', 'scroll', 'wheel', 'keydown'].forEach(function (e) {
+          w.addEventListener(e, function () { last = Date.now(); }, { passive: true, capture: true });
+        });
+        function look() {
+          var now = Date.now();
+          if (!jobs.length) { on = false; return; }
+          if (now - last > 1600 || now - since > 20000) { last = since = now; jobs.shift()(); }
+          setTimeout(look, 200);
+        }
+        function start() {
+          if (on || !jobs.length) return;
+          on = true; since = Date.now(); last = since + 900; look();
+        }
+        w.whenQuiet = function (job) { jobs.push(job); if (d.readyState === 'complete') start(); };
+        w.addEventListener('load', start);
+        setTimeout(start, 7000);
+      })(window, document);`;
+
 export default defineConfig(({ command, mode }) => {
   const app = mode === "shop" || mode === "admin" ? mode : "all";
   const dir = fileURLToPath(new URL(".", import.meta.url));
@@ -73,6 +96,10 @@ export default defineConfig(({ command, mode }) => {
   // Meta doesn't get these. Page views and the events the shop sends are still counted.
   // (14 Dec 2026) Neither counts the first page when it is /test-visit: that address carries the team's one-time
   // test-mode code (?code=…), which the page itself removes only once the app has started — after these tags ran.
+  // (29 Dec 2026, "I am facing some lag") On a slow phone Google's and Meta's code froze the page for 2.5 seconds, just as
+  // it was opening. Both now wait until the page has loaded and nobody has touched it for a moment, one after the other
+  // (WHEN_QUIET above). What happens before that waits in their own queues and is sent then, so orders and steps are
+  // all counted; only a visitor who leaves again within the first seconds is not.
   const shopPage = {
     name: "identee-shop-page",
     transformIndexHtml(html) {
@@ -81,9 +108,17 @@ export default defineConfig(({ command, mode }) => {
         .replace(
           "<head>",
           `<head>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=${GA_ID}"></script>
     <script>
+      ${WHEN_QUIET}
+    </script>
+    <!-- Google tag (gtag.js) -->
+    <script>
+      whenQuiet(function () {
+        var s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtag/js?id=${GA_ID}';
+        document.head.appendChild(s);
+      });
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
@@ -97,9 +132,9 @@ export default defineConfig(({ command, mode }) => {
       {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
       n.callMethod.apply(n,arguments):n.queue.push(arguments)};
       if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-      n.queue=[];t=b.createElement(e);t.async=!0;
+      n.queue=[];whenQuiet(function(){t=b.createElement(e);t.async=!0;
       t.src=v;s=b.getElementsByTagName(e)[0];
-      s.parentNode.insertBefore(t,s)}(window, document,'script',
+      s.parentNode.insertBefore(t,s)})}(window, document,'script',
       'https://connect.facebook.net/en_US/fbevents.js');
       fbq('set', 'autoConfig', false, '${META_PIXEL_ID}'); // (25 Dec 2026) Meta must not read what is typed
       fbq('init', '${META_PIXEL_ID}');
@@ -117,8 +152,23 @@ export default defineConfig(({ command, mode }) => {
     },
   };
 
+  // the design room's files, for apps/shopRoutes.jsx: the shop pages download them quietly without running them
+  const roomFiles = {
+    name: "identee-room-files",
+    transformIndexHtml: {
+      order: "post",
+      handler(html, ctx) {
+        const all = Object.values(ctx?.bundle || {});
+        const room = all.find((c) => c.type === "chunk" && /\/studio\/StudioRoute\.jsx$/.test(String(c.facadeModuleId || "").replace(/\\/g, "/")));
+        if (!room) return html;
+        const files = [room.fileName, ...room.imports, ...(room.viteMetadata?.importedCss || [])].filter((f, i, a) => a.indexOf(f) === i && !html.includes(f));
+        return html.replace("</head>", `  <meta name="identee-room" content="${files.map((f) => `/${f}`).join(" ")}" />\n  </head>`);
+      },
+    },
+  };
+
   return {
-    plugins: [react(), tailwindcss(), adminPage, shopPage],
+    plugins: [react(), tailwindcss(), adminPage, shopPage, roomFiles],
     // main.jsx imports "@identee-app": the shop, the admin, or both, depending on the mode
     resolve: { alias: { "@identee-app": fileURLToPath(new URL(APPS[app], import.meta.url)) } },
     define,

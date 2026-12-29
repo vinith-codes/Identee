@@ -32,7 +32,7 @@ const runTags = (html, pathname) => {
   const document = { createElement: () => ({}), getElementsByTagName: () => [fakeScript] };
   const ctx = vm.createContext({ window, document, location: window.location, dataLayer: window.dataLayer });
   ctx.window = ctx;
-  Object.assign(ctx, { document, location: window.location, dataLayer: window.dataLayer });
+  Object.assign(ctx, { document, location: window.location, dataLayer: window.dataLayer, addEventListener() {}, setTimeout() {} });
   for (const [, body] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(body, ctx);
   for (const q of ctx.fbq?.queue || []) calls.push(["fbq", ...q]);
   return calls;

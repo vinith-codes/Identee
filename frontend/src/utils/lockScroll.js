@@ -29,5 +29,28 @@ export function useLockBodyScroll(active = true) {
   }, [active]);
 }
 
+// The same for the shop's phone menu, which hangs from the top bar (29 Dec 2026). The bar is "sticky": locking <body>
+// as above would let it slide away with the page, so only <html> is locked. Older iPhones move the page all the same,
+// so a swipe is stopped too, unless it scrolls the menu itself (scroller: a ref to the part that may scroll).
+export function useStillPage(active, scroller) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const html = document.documentElement;
+    const was = html.style.overflow;
+    html.style.overflow = "hidden";
+    const hold = (e) => {
+      if (e.touches.length > 1) return; // two fingers: zooming in is still theirs
+      const box = scroller.current;
+      if (box?.contains(e.target) && box.scrollHeight > box.clientHeight) return;
+      if (e.cancelable) e.preventDefault();
+    };
+    document.addEventListener("touchmove", hold, { passive: false });
+    return () => {
+      html.style.overflow = was;
+      document.removeEventListener("touchmove", hold);
+    };
+  }, [active, scroller]);
+}
+
 // the visible screen height on phones (100vh there includes the part under the browser's bottom bar)
 export const SCREEN_H = typeof CSS !== "undefined" && CSS.supports?.("height", "100dvh") ? "100dvh" : "100vh";

@@ -1,5 +1,5 @@
 // components/Navbar.jsx
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import logo from "../assets/identee-logo.png"; // adjust path
@@ -18,6 +18,7 @@ import TestModeBand from "./TestModeBand";
 import { imageUrl } from "../utils/imageUrl";
 import { useBackClose } from "../utils/backClose";
 import { signOutOfShop } from "../utils/signOut";
+import { useStillPage } from "../utils/lockScroll";
 
 
 const slugify = (s) => s.toLowerCase().replace(/\s+/g, "-");
@@ -60,6 +61,43 @@ const getInitial = (user) => {
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   useBackClose(mobileOpen, () => setMobileOpen(false)); // on a phone, Back folds the menu (16 Nov 2026)
+  // (29 Dec 2026, the owner) a swipe in the open menu moved the page behind it. The menu now fills the screen below the
+  // bar and scrolls by itself; the page behind stays still.
+  const headerRef = useRef(null);
+  const menuRef = useRef(null);
+  const [menuTop, setMenuTop] = useState(0);
+  useStillPage(mobileOpen, menuRef);
+  useLayoutEffect(() => {
+    if (!mobileOpen) return undefined;
+    const place = () => setMenuTop(Math.max(0, Math.round(headerRef.current?.getBoundingClientRect().bottom || 0)));
+    place();
+    const wide = window.matchMedia("(min-width: 901px)"); // turned to a wide screen: the menu isn't shown there
+    const close = () => setMobileOpen(false);
+    const onWide = (e) => e.matches && close();
+    const onKey = (e) => e.key === "Escape" && close();
+    window.addEventListener("resize", place);
+    window.addEventListener("keydown", onKey);
+    wide.addEventListener?.("change", onWide);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("keydown", onKey);
+      wide.removeEventListener?.("change", onWide);
+    };
+  }, [mobileOpen]);
+  // phones: "Sign out" is in the bar, one tap from the menu button, and it clears an unsaved design: it asks first
+  const [askOut, setAskOut] = useState(false);
+  const outRef = useRef(null);
+  useEffect(() => {
+    if (!askOut) return undefined;
+    const away = (e) => !outRef.current?.contains(e.target) && setAskOut(false);
+    const onKey = (e) => e.key === "Escape" && setAskOut(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [askOut]);
   const [mobileProductsOpen, setMobileProductsOpen] = useState(false);
   const [mobileItemOpen, setMobileItemOpen] = useState(null); // which sub-item's subcategories are expanded (mobile)
   const [user, setUser] = useState(getUserInfo());
@@ -175,6 +213,7 @@ export default function Navbar() {
       <OfferStrip adminText={activeOffer?.offerText} />
 
       <header
+        ref={headerRef}
         style={{
           position: "sticky",
           top: 0,
@@ -263,6 +302,7 @@ export default function Navbar() {
           {/* Centre: Logo */}
           <Link
             to="/"
+            onClick={() => setMobileOpen(false)}
             style={{
               display: "flex",
               alignItems: "center",
@@ -329,9 +369,10 @@ export default function Navbar() {
             {/* Account icon */}
             <Link
               to={user ? "/account" : "/login"}
+              onClick={() => setMobileOpen(false)}
               aria-label="Account"
               data-tooltip={user ? "Account" : "Sign In"}
-              className="navbar-icon"
+              className={`navbar-icon${user ? "" : " navbar-guest-account"}`}
               style={{ color: THEME.ink, display: "flex" }}
             >
               <svg
@@ -353,7 +394,7 @@ export default function Navbar() {
                 to="/my-designs"
                 aria-label="My designs"
                 data-tooltip="My designs"
-                className="navbar-icon"
+                className="navbar-icon navbar-in-menu"
                 style={{ color: THEME.ink, display: "flex" }}
               >
                 <svg viewBox="0 0 24 24" fill="none" width={20} height={20} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -368,7 +409,7 @@ export default function Navbar() {
                 to="/orders"
                 aria-label="My Orders"
                 data-tooltip="My Orders"
-                className="navbar-icon"
+                className="navbar-icon navbar-in-menu"
                 style={{
                   color: THEME.ink,
                   display: "flex",
@@ -392,6 +433,7 @@ export default function Navbar() {
             {/* Wishlist icon */}
             <Link
               to="/favorites"
+              onClick={() => setMobileOpen(false)}
               aria-label="Wishlist"
               data-tooltip="Wishlist"
               className="navbar-icon"
@@ -431,7 +473,7 @@ export default function Navbar() {
               to="/cart"
               aria-label="Cart"
               data-tooltip="Cart"
-              className="navbar-icon"
+              className="navbar-icon navbar-in-menu"
               style={{
                 position: "relative",
                 color: THEME.ink,
@@ -529,9 +571,33 @@ export default function Navbar() {
               </Link>
             )}
 
+            {/* Phones and tablets: Sign in / Sign out in the bar itself, not only in the menu (29 Dec 2026, the owner) */}
+            {user ? (
+              <div className="navbar-phone-auth" ref={outRef}>
+                <button type="button" className="navbar-pill" aria-expanded={askOut} aria-haspopup="dialog" onClick={() => setAskOut((v) => !v)}>
+                  Sign out
+                </button>
+                {askOut && (
+                  <div role="dialog" aria-label="Sign out?" className="navbar-ask">
+                    <strong>Sign out of IDENTEE?</strong>
+                    <p>A design you haven’t saved will be cleared from this device.</p>
+                    <div>
+                      <button type="button" onClick={() => setAskOut(false)}>Stay</button>
+                      <button type="button" className="yes" onClick={handleLogout}>Sign out</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link to="/login" onClick={() => setMobileOpen(false)} className="navbar-phone-auth navbar-pill solid">
+                Sign in
+              </Link>
+            )}
+
             {/* Mobile hamburger */}
             <button
               onClick={() => setMobileOpen((v) => !v)}
+              aria-expanded={mobileOpen}
               className="navbar-burger"
               style={{
                 display: "none",
@@ -543,10 +609,10 @@ export default function Navbar() {
               aria-label="Menu"
             >
               <svg
-                viewBox="0 0 28 28"
+                viewBox="0 0 20 20"
                 fill="currentColor"
-                width={26}
-                height={26}
+                width={24}
+                height={24}
               >
                 {mobileOpen ? (
                   <path
@@ -657,7 +723,16 @@ export default function Navbar() {
         {mobileOpen && (
           <div
             className="nav-mobile-menu"
+            ref={menuRef}
             style={{
+              position: "fixed",
+              top: menuTop,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+              WebkitOverflowScrolling: "touch",
               borderTop: `1px solid ${THEME.border}`,
               padding: "12px 32px 20px",
               display: "flex",
@@ -827,6 +902,14 @@ export default function Navbar() {
               );
             })}
 
+            <Link
+              to="/cart"
+              onClick={() => setMobileOpen(false)}
+              style={{ display: "block", padding: "14px 0", borderBottom: `1px solid ${THEME.border}`, fontSize: 17, fontWeight: 600, color: THEME.ink, textDecoration: "none" }}
+            >
+              Cart{cartCount > 0 ? ` (${cartCount})` : ""}
+            </Link>
+
             {/* My designs — mobile menu (only when logged in) */}
             {user && (
               <Link
@@ -877,7 +960,7 @@ export default function Navbar() {
                   textDecoration: "none",
                 }}
               >
-                Sign In
+                Sign in
               </Link>
             ) : (
               <button
@@ -895,7 +978,7 @@ export default function Navbar() {
                   cursor: "pointer",
                 }}
               >
-                Logout
+                Sign out
               </button>
             )}
           </div>
@@ -927,6 +1010,21 @@ export default function Navbar() {
           flex-shrink: 0;
           user-select: none;
         }
+
+        .navbar-phone-auth { display: none; position: relative; }
+        .navbar-pill { align-items: center; justify-content: center; min-height: 36px; padding: 0 13px; border-radius: 999px; border: 1.5px solid ${THEME.ink};
+          background: transparent; color: ${THEME.ink}; font: 700 13px/1 ${THEME.fontBody}; white-space: nowrap; text-decoration: none; cursor: pointer; }
+        .navbar-pill.solid { background: ${THEME.ink}; color: #fff; }
+        /* a thumb-sized (44 px) tap area round the pill */
+        .navbar-pill { position: relative; }
+        .navbar-pill::after { content: ""; position: absolute; inset: -5px 0; }
+        .navbar-ask { position: absolute; top: calc(100% + 12px); right: -44px; z-index: 230; width: min(280px, calc(100vw - 24px)); padding: 16px; border-radius: 14px;
+          background: #fff; border: 1px solid ${THEME.border}; box-shadow: 0 16px 40px rgba(0,0,0,.18); color: ${THEME.ink}; font: 400 14px/1.5 ${THEME.fontBody}; }
+        .navbar-ask strong { font-size: 16px; }
+        .navbar-ask p { margin: 6px 0 14px; color: #5B564C; }
+        .navbar-ask div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .navbar-ask button { min-height: 44px; border-radius: 10px; border: 1.5px solid ${THEME.border}; background: #fff; color: ${THEME.ink}; font: 700 14px/1 ${THEME.fontBody}; cursor: pointer; }
+        .navbar-ask button.yes { background: ${THEME.ink}; border-color: ${THEME.ink}; color: #fff; }
 
         /* ── Icon hover tooltips ── */
         .navbar-icon {
@@ -1112,7 +1210,13 @@ export default function Navbar() {
           }
                   .navbar-logo { height: 56px !important; width: auto !important; }
           .navbar-right { gap: 16px !important; font-size: 13px !important; }
-          .navbar-auth-block { display: none !important; }
+          .navbar-auth-block, .navbar-guest-account { display: none !important; }
+          .navbar-phone-auth { display: flex; margin: 0 4px; }
+        }
+        /* phones: the cart is in the bar at the bottom; it, My designs and My orders are in the menu too. That leaves the
+           room for Sign in / Sign out. */
+        @media (max-width: 760px) {
+          .navbar-in-menu { display: none !important; }
         }
 
         @media (min-width: 901px) {

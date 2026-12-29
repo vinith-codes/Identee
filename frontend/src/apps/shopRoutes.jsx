@@ -3,7 +3,7 @@
 // is added in one place only. shopRoutes() returns <Route> elements to put inside <Routes>.
 /* eslint-disable react-refresh/only-export-components -- a list of pages, not a page: editing it reloads the page in dev */
 import { lazy, Suspense, useEffect } from "react";
-import { Route, Navigate, Link, Outlet, useSearchParams } from "react-router-dom";
+import { Route, Navigate, Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import SiteFooter from "../components/SiteFooter";
 import MobileTabBar from "../components/MobileTabBar";
@@ -17,7 +17,7 @@ const CategoryProductsPage = lazy(() => import("../pages/CategoryProductsPage"))
 const SingleProductPage = lazy(() => import("../pages/SingleProductPage"));
 // The design studio (3D + editor libraries) loads only when it is opened.
 // (the design room is big — about 360 KB to download — so the shop pages fetch it in the background, below:
-// tapping "Start designing" then opens it at once instead of leaving the old page on screen while it downloads)
+// tapping "Start designing" then opens it soon instead of leaving the old page on screen while it downloads)
 const loadStudio = () => import("../studio/StudioRoute");
 const StudioRoute = lazy(loadStudio);
 const BuyNowPage = lazy(() => import("../pages/BuyNowPage"));
@@ -93,12 +93,38 @@ const NotFound = () => (
 );
 
 // ── Customer layout: Navbar + page content (+ the phones' bottom bar) ──────
-// a few seconds after a shop page has loaded (and the phone is idle), the design room is fetched in the background
+// (29 Dec 2026, "I am facing some lag") A few seconds after any shop page had loaded, the design room was fetched AND
+// started in the background, with its 1.7 MB 3D tee: on a slow phone the page froze for most of a second, just when
+// somebody was reading or opening the menu. Now the pages only download its code, without running it. It starts
+//   · on the pages where the tee is picked (the next tap opens the room), as before
+//   · when a finger goes down on a link into the room, wherever that is
+const PICK_PAGES = ["/customizable", "/team-orders"];
+let roomDownloaded = false;
+const downloadRoom = () => {
+  if (roomDownloaded || navigator.connection?.saveData) return;
+  roomDownloaded = true;
+  const files = document.querySelector('meta[name="identee-room"]')?.content.split(" ").filter(Boolean) || []; // (vite.config.js)
+  files.forEach((f) => fetch(f, { priority: "low" }).then((r) => r.blob()).catch(() => {})); // into the browser's own store
+};
+const whenQuiet = (job) => (window.whenQuiet || ((fn) => setTimeout(fn, 2500)))(job); // (index.html, vite.config.js)
 const usePreloadStudio = () => {
+  const picking = PICK_PAGES.includes(useLocation().pathname);
   useEffect(() => {
+    if (!picking) {
+      whenQuiet(downloadRoom);
+      return undefined;
+    }
     const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1));
-    const timer = setTimeout(() => idle(() => loadStudio().catch(() => {})), 2500);
+    const timer = setTimeout(() => idle(() => loadStudio().catch(() => {})), 1500);
     return () => clearTimeout(timer);
+  }, [picking]);
+  useEffect(() => {
+    const down = (e) => {
+      const link = e.target.closest?.("a[href]");
+      if (link && link.origin === window.location.origin && link.pathname.startsWith("/customize/")) loadStudio().catch(() => {});
+    };
+    document.addEventListener("pointerdown", down, { passive: true });
+    return () => document.removeEventListener("pointerdown", down);
   }, []);
 };
 

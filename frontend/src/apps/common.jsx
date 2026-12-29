@@ -39,7 +39,7 @@ export const lazyPage = (load) =>
 
 // While a page downloads (each page loads only when it is opened — the first download stays small for phones)
 export const PageLoading = () => (
-  <div role="status" aria-label="Loading" style={{ minHeight: "70vh", display: "grid", placeItems: "center" }}>
+  <div role="status" aria-label="Loading" style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
     <span className="page-loading-dot" />
   </div>
 );
