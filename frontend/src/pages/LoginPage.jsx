@@ -145,6 +145,20 @@ const TextButton = ({ onClick, disabled, children }) => (
   </button>
 );
 
+// MSG91 can take 10 seconds and more to answer: say so, or the customer thinks it hangs and goes away
+function SlowNote() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setShow(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <p role="status" className="text-sm text-center mt-3" style={{ color: "#F0D585", minHeight: 20 }}>
+      {show ? "Sending your SMS. This can take up to 20 seconds." : ""}
+    </p>
+  );
+}
+
 const Or = () => (
   <div className="flex items-center gap-3 my-5 text-xs" style={{ color: "#B9B4A8" }}>
     <span className="flex-1" style={{ height: 1, background: "#3A3A40" }} />
@@ -187,6 +201,7 @@ export default function LoginPage() {
   const [sentTo, setSentTo] = useState("");
   const [resendIn, setResendIn] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [sendingSms, setSendingSms] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState({ show: false, msg: "" });
   const [teamWho, setTeamWho] = useState(""); // a team account that tried the shop's login (step "team")
@@ -273,7 +288,13 @@ export default function LoginPage() {
   };
 
   const send = async (to, nextStep) => {
-    const data = await authService.requestOtp(to);
+    setSendingSms(!to.includes("@"));
+    let data;
+    try {
+      data = await authService.requestOtp(to);
+    } finally {
+      setSendingSms(false);
+    }
     setSentTo(data.message);
     setResendIn(data.resendAfter || 30);
     setOtp("");
@@ -693,10 +714,11 @@ export default function LoginPage() {
               <PrimaryButton
                 onClick={sendCode}
                 loading={loading}
-                loadingText={options.google ? "Please wait…" : "Sending code…"}
+                loadingText={sendingSms || !options.google ? "Sending code…" : "Please wait…"}
               >
                 {way === "phone" ? "Get code by SMS" : "Continue"}
               </PrimaryButton>
+              {sendingSms && <SlowNote />}
               {(googleOn || (options.phone && !held)) && <Or />}
               {googleOn && (
                 <div className="mb-3">
@@ -781,10 +803,11 @@ export default function LoginPage() {
               <PrimaryButton
                 onClick={verifyCode}
                 loading={loading}
-                loadingText="Verifying…"
+                loadingText={sendingSms ? "Sending code…" : "Verifying…"}
               >
                 Verify & continue
               </PrimaryButton>
+              {sendingSms && <SlowNote />}
               {step === "confirm" && (
                 <TextButton onClick={skipMobile} disabled={loading}>
                   Later
@@ -894,6 +917,7 @@ export default function LoginPage() {
               <PrimaryButton onClick={saveMobile} loading={loading} loadingText={waiting?.confirm ? "Sending code…" : "Saving…"}>
                 {waiting?.confirm ? "Get code by SMS" : "Save and continue"}
               </PrimaryButton>
+              {sendingSms && <SlowNote />}
               <TextButton onClick={skipMobile} disabled={loading}>
                 Later
               </TextButton>

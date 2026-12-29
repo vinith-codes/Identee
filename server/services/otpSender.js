@@ -111,12 +111,12 @@ export const smsReady = () => {
 // (GET /api/users/login-options), so switching it needs no new website build.
 export const phoneLoginEnabled = () => env("PHONE_LOGIN_ENABLED") === "true" && smsReady();
 
-const widgetCall = async (path, body) => {
+const widgetCall = async (path, body, timeout) => {
   const { data } = await axios.post(
     `${WIDGET_API}/${path}`,
     { widgetId: env("MSG91_WIDGET_ID"), tokenAuth: env("MSG91_WIDGET_TOKEN"), ...body },
     // (it answers some refusals with 200 and some with 4xx: both are read the same way)
-    { timeout: 12000, validateStatus: (s) => s < 500 },
+    { timeout, validateStatus: (s) => s < 500 },
   );
   return data && typeof data === "object" ? data : {};
 };
@@ -126,7 +126,9 @@ const said = (d) => `${d.code || ""} ${typeof d.message === "string" ? d.message
 export const startWidgetOtp = async (phone) => {
   let d;
   try {
-    d = await widgetCall("sendOtpMobile", { identifier: phone.replace("+", "") });
+    // (29 Dec 2026, measured on the live server: 12.3 seconds.) Giving up early is the worst answer: the SMS is paid for
+    // and still arrives, but its code can't be used because we never got MSG91's id for it.
+    d = await widgetCall("sendOtpMobile", { identifier: phone.replace("+", "") }, 40000);
   } catch (err) {
     console.error("[OTP] MSG91 send failed:", err.message);
     throw new OtpDeliveryError("Couldn't send the SMS. Please try again, or use your email.");
@@ -143,7 +145,7 @@ export const startWidgetOtp = async (phone) => {
 export const checkWidgetOtp = async (requestId, code) => {
   let d;
   try {
-    d = await widgetCall("verifyOtp", { reqId: requestId, otp: String(code) });
+    d = await widgetCall("verifyOtp", { reqId: requestId, otp: String(code) }, 15000);
   } catch (err) {
     console.error("[OTP] MSG91 check failed:", err.message);
     throw new OtpDeliveryError("Couldn't check the code just now. Please try again.");

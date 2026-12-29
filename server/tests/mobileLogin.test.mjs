@@ -70,8 +70,8 @@ beforeEach(() => {
   });
   stub(SmsCounter, "findOne", async ({ key }) => ({ count: counters.get(key) || 0 }));
   stub(SmsCounter, "updateOne", async ({ key }) => counters.set(key, counters.get(key) - 1));
-  stub(axios, "post", async (url, body) => {
-    calls.push([url.split("/").pop(), body]);
+  stub(axios, "post", async (url, body, options) => {
+    calls.push([url.split("/").pop(), body, options]);
     const a = url.endsWith("sendOtpMobile") ? msg91.send : msg91.verify;
     if (a instanceof Error) throw a;
     return { data: a };
@@ -133,6 +133,12 @@ test("a new mobile customer: MSG91 sends and checks, then name + email make the 
   const again = await byPhone();
   assert.ok(again.body.token);
   assert.equal(again.body.askPhone, undefined);
+});
+
+test("a slow MSG91 is waited for (it took 12.3 seconds on the live server)", async () => {
+  await byPhone();
+  assert.ok(calls[0][2].timeout >= 30000, "sending");
+  assert.ok(calls[1][2].timeout >= 10000, "checking");
 });
 
 test("a code is good once, wrong codes are counted, and MSG91 being down isn't the customer's mistake", async () => {
